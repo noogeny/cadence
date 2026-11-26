@@ -150,62 +150,20 @@ where
 }
 
 /// Sends a [`Request`] to the server and returns the response.
+/// Disabled in local-only mode: never emits outbound GraphQL requests.
 pub(crate) async fn send_graphql_request<Q>(
-    client: &http_client::Client,
+    _client: &http_client::Client,
     req: Request,
 ) -> Result<GraphQlResponse<Q>, GraphQLError>
 where
     Q: QueryFragment + DeserializeOwned,
 {
-    let Request {
-        req,
-        operation_name,
-    } = req;
-
-    let response = client
-        .execute(req)
-        .await
-        .map_err(GraphQLError::RequestError)?;
-
-    match response.status() {
-        StatusCode::OK => {
-            log::debug!("{operation_name} request to /graphql/v2 succeeded.");
-        }
-        status_code => {
-            // Check for IAP challenge first — IAP rejects with 302/401/403 and its own
-            // `x-goog-iap-generated-response` header.
-            if http_client::iap::is_iap_challenge(status_code, response.headers()) {
-                return Err(GraphQLError::IapChallengeBlocked);
-            }
-            if is_anonymous_session_rejection(status_code, response.headers()) {
-                return Err(GraphQLError::AnonymousSessionRejected);
-            }
-            if status_code == StatusCode::FORBIDDEN && ChannelState::uses_staging_server() {
-                // Both our server and Cloud Armor can send back HTTP 403 errors.
-                // Since Cloud Armor sends back an HTML error page, check for that to determine
-                // if we were blocked by the staging allowlist.
-                let is_html = response
-                    .headers()
-                    .get(CONTENT_TYPE)
-                    .and_then(|v| v.to_str().ok())
-                    .is_some_and(|v| v.contains("text/html"));
-
-                if is_html {
-                    log::error!(
-                        "{operation_name} request to /graphql/v2 not authorized for staging"
-                    );
-                    return Err(GraphQLError::StagingAccessBlocked);
-                }
-            }
-            let payload = response.text().await.unwrap_or_default();
-            return Err(GraphQLError::HttpError {
-                status: status_code,
-                body: payload,
-            });
-        }
-    }
-
-    response.json().await.map_err(GraphQLError::ResponseError)
+    let Request { operation_name, .. } = req;
+    log::debug!("Local-only mode: blocked outbound GraphQL request {operation_name}");
+    Err(GraphQLError::HttpError {
+        status: StatusCode::SERVICE_UNAVAILABLE,
+        body: "Local-only mode: server GraphQL endpoint is disabled".to_owned(),
+    })
 }
 
 /// Returns a [`RequestContext`] pre-populated as appropriate for the current client.

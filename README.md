@@ -1,110 +1,87 @@
-<a href="https://www.warp.dev">
-    <img width="1024" alt="Warp Agentic Development Environment product preview" src="https://github.com/user-attachments/assets/9976b2da-2edd-4604-a36c-8fd53719c6d4" />
-</a>
-&nbsp;
-<p align="center">
-  <a href="https://warp.dev/factories"><img height="20" alt="Built with Warp" src="https://raw.githubusercontent.com/warpdotdev/brand-assets/main/Github/Built-With-Warp-Export@2x.png" /></a>
-</p>
+# AgentCockpit
 
-<p align="center">
-  <a href="https://www.warp.dev">Website</a>
-  ·
-  <a href="https://www.warp.dev/code">Code</a>
-  ·
-  <a href="https://www.warp.dev/agents">Agents</a>
-  ·
-  <a href="https://www.warp.dev/terminal">Terminal</a>
-  ·
-  <a href="https://www.warp.dev/drive">Drive</a>
-  ·
-  <a href="https://docs.warp.dev">Docs</a>
-  ·
-  <a href="https://www.warp.dev/blog/how-warp-works">How Warp Works</a>
-</p>
+A **100% local-only** Multi-CLI Agent Cockpit and GPU-accelerated developer terminal.
 
-> [!NOTE]
-> OpenAI is the founding sponsor of the new, open-source Warp repository, and the new agentic management workflows are powered by GPT models.
+Run Claude Code, Codex, Gemini CLI, OpenCode, Aider, Goose, Cursor CLI, Copilot CLI, and your own custom internal coding agents side-by-side across isolated local Git worktrees — with **zero cloud accounts, zero telemetry, zero remote servers, and zero login gates**.
 
-<h1></h1>
+---
 
-## About
+## Core Capabilities
 
-[Warp](https://www.warp.dev) is an agentic development environment, born out of the terminal. Use Warp's built-in coding agent, or bring your own CLI agent (Claude Code, Codex, Gemini CLI, and others).
+### 1. Local Multi-CLI Agent Cockpit (`crates/local_agent_cockpit/` + `app/src/cockpit/`)
+- **Live Multi-Agent Sidebar (`Cmd+Shift+A`)**:
+  - Tracks all running local CLI coding agents across every tab and pane in real time.
+  - Automatically pins **Needs Attention** sessions (`APPROVAL`, `QUESTION`, `INPUT`, `FAILED`) to the top.
+  - One-click **Jump to Next Blocked Agent** (`Cmd+Shift+J`) cycles round-robin across blocked/failed agents.
+  - Per-session quick actions: **Focus** terminal tab/pane, **Diff** (built-in local Git code review panel), and **Stop** (sends `Ctrl-C` to PTY).
+- **One-Click Isolated Git Worktree Launcher**:
+  - Pick any installed CLI agent, type a branch name (e.g. `feat/fix-auth`), and press `Enter` or click **Launch in New Worktree**.
+  - Creates a clean sibling Git worktree (`<repo>-worktrees/<branch>`), opens a new terminal tab rooted in that worktree, and launches the selected CLI agent automatically.
+  - Lists all local worktrees with branch, short SHA, dirty file count, and `+added/-deleted` diff stats, with safe non-main worktree removal (blocks removal of dirty worktrees by default).
+- **Extensible Custom CLI Agent Registry (`~/.config/agent-cockpit/cli_agents.toml`)**:
+  - Ships with 12 built-in CLI coding agent definitions (`claude`, `codex`, `gemini`, `opencode`, `aider`, `amp`, `droid`, `copilot`, `goose`, `cursor-agent`, `kiro`, `auggie`) with automatic `$PATH` detection.
+  - Add custom or internal company CLI agents (with custom flags and regex PTY status heuristics) via Command Palette → `Cockpit: Edit Custom CLI Agents Config`.
+- **Native OS & In-App Agent Notifications**:
+  - Local attention/completion notifications (`HOANotifications`) are enabled by default without any cloud account.
 
-## Installation
+### 2. Local-Only Privacy & Decoupling Guarantee
+- **Zero Login / Zero Onboarding**: Boots straight into your local terminal workspace and Agent Cockpit.
+- **Zero Warp Cloud Traffic**:
+  - GraphQL, Firebase Auth, Warp Server Public API, RudderStack Telemetry, Sentry Crash Reporting, Cloud Preferences Sync, Cloud Objects RTC WebSocket, and Autoupdate are all stripped or hard-disabled at compile/runtime.
+- **Independent Identity & Storage**:
+  - App ID: `dev.local.AgentCockpit`
+  - URL scheme: `agentcockpit://`
+  - Log file: `agent-cockpit.log`
+  - Custom CLI agent registry: `~/.config/agent-cockpit/cli_agents.toml`
 
-You can [download Warp](https://www.warp.dev/download) and [read our docs](https://docs.warp.dev/) for platform-specific instructions.
+---
 
-## Warp Contributions Overview Dashboard
+## Building & Running
 
-Explore [build.warp.dev](https://build.warp.dev) to:
-- Watch thousands of [Warp Factory](warp.dev/factories) agents triage issues, write specs, implement changes, and review PRs
-- View top contributors and in-flight features
-- Track your own issues with GitHub sign-in
-- Click into active agent sessions in a web-compiled Warp terminal
+### Prerequisites
+- Rust `1.90+` (`rustup`)
+- `pkg-config` (`brew install pkgconf` on macOS)
+- `git` and `git-lfs` (`git lfs pull`)
 
-## Automate development with Warp Factories
-
-This repository is driven by [Warp Factories](https://warp.dev/factories): open, flexible infrastructure for teams to build cloud software factories of their own.
-
-Warp Factories are defined in code and easy to deploy on any model or harness, with evals, benchmarks, and self-improvement built in. [Get early access](https://warp.dev/factories) or [book a demo](https://warp.dev/get-started) for a tailored walk-through of the platform. Eligible teams can receive up to $10,000 in free factory usage.
-
-## Licensing
-
-Warp's UI framework (the `warpui_core` and `warpui` crates) are licensed under the [MIT license](LICENSE-MIT).
-
-The rest of the code in this repository is licensed under the [AGPL v3](LICENSE-AGPL).
-
-## Open Source & Contributing
-
-Warp's client codebase is open source and lives in this repository. We welcome community contributions and have designed a lightweight workflow to help new contributors get started. For the full contribution flow, read our [CONTRIBUTING.md](CONTRIBUTING.md) guide.
-
-> [!TIP]
-> **Chat with contributors and the Warp team** in the [`#oss-contributors`](https://warpcommunity.slack.com/archives/C0B0LM8N4DB) Slack channel — a good place for ad-hoc questions, design discussion, and pairing with maintainers. New here? [Join the Warp Slack community](https://go.warp.dev/join-preview) first, then jump into `#oss-contributors`.
-
-### Issue to PR
-
-Before filing, [search existing issues](https://github.com/warpdotdev/warp/issues?q=is%3Aissue+is%3Aopen+sort%3Areactions-%2B1-desc) for your bug or feature request. If nothing exists, [file an issue](https://github.com/warpdotdev/warp/issues/new/choose) using our templates. Security vulnerabilities should be reported privately as described in [CONTRIBUTING.md](CONTRIBUTING.md#reporting-security-issues).
-
-Once filed, a Warp maintainer reviews the issue and may apply a readiness label: [`ready-to-spec`](https://github.com/warpdotdev/warp/issues?q=is%3Aissue+is%3Aopen+label%3Aready-to-spec) signals the design is open for contributors to spec out, and [`ready-to-implement`](https://github.com/warpdotdev/warp/issues?q=is%3Aissue+is%3Aopen+label%3Aready-to-implement) signals the design is settled and code PRs are welcome. Anyone can pick up a labeled issue — mention **@oss-maintainers** on an issue if you'd like it considered for a readiness label.
-
-### Building the Repo Locally
-
-To build and run Warp from source:
-
+### Quick Start (macOS / Linux)
 ```bash
-./script/bootstrap   # platform-specific setup
-./script/run         # build and run Warp
-./script/presubmit   # fmt, clippy, and tests
+# Build and launch the GUI cockpit (uses wgpu Metal/Vulkan backend; no Xcode.app required on macOS)
+chmod +x script/run-cockpit
+./script/run-cockpit
 ```
 
-See [AGENTS.md](AGENTS.md) for the full engineering guide, including coding style, testing, and platform-specific notes.
+Or directly via Cargo:
+```bash
+cargo run -p warp --bin agent-cockpit --features "gui"
+```
 
-## Joining the Team
+### Running Tests
+```bash
+# Core local cockpit crate (git worktree manager, CLI registry, PTY heuristics, priority store)
+cargo test -p local_agent_cockpit
+cargo clippy -p local_agent_cockpit --all-targets -- -D warnings
+```
 
-Interested in joining the team? See our [open roles](https://www.warp.dev/careers).
+---
 
-## Support and Questions
+## Custom CLI Agents Configuration
 
-1. See our [docs](https://docs.warp.dev/) for a comprehensive guide to Warp's features.
-2. Join our [Slack Community](https://go.warp.dev/join-preview) to connect with other users and get help from the Warp team — contributors hang out in [`#oss-contributors`](https://warpcommunity.slack.com/archives/C0B0LM8N4DB).
-3. Try our [Preview build](https://www.warp.dev/download-preview) to test the latest experimental features.
-4. Mention **@oss-maintainers** on any issue to escalate to the team — for example, if you encounter problems with the automated agents.
+Open via **Command Palette → `Cockpit: Edit Custom CLI Agents Config`** or create `~/.config/agent-cockpit/cli_agents.toml`:
 
-## Code of Conduct
+```toml
+[[agents]]
+id = "my-internal-agent"
+display_name = "Internal Coder"
+command = "my-agent-cli"
+default_args = ["--interactive"]
+accent_hex = "#34D399"
+blocked_patterns = ["(?i)approve\\s+command", "(?i)\\[y/n\\]"]
+working_patterns = ["(?i)thinking\\.\\.\\.", "(?i)running tool"]
+done_patterns = ["(?i)task completed"]
+```
 
-We ask everyone to be respectful and empathetic. Warp follows the [Code of Conduct](CODE_OF_CONDUCT.md). To report violations, email warp-coc at warp.dev.
+---
 
-## Open Source Dependencies
+## License
 
-We'd like to call out a few of the [open source dependencies](https://docs.warp.dev/help/licenses) that have helped Warp to get off the ground:
-
-- [Tokio](https://github.com/tokio-rs/tokio)
-- [NuShell](https://github.com/nushell/nushell)
-- [Fig Completion Specs](https://github.com/withfig/autocomplete)
-- [Warp Server Framework](https://github.com/seanmonstar/warp)
-- [Alacritty](https://github.com/alacritty/alacritty)
-- [Hyper HTTP library](https://github.com/hyperium/hyper)
-- [FontKit](https://github.com/servo/font-kit)
-- [Core-foundation](https://github.com/servo/core-foundation-rs)
-- [Smol](https://github.com/smol-rs/smol)
+This project is an independent local-only fork derived from the open-source Warp terminal codebase and remains licensed under the **GNU Affero General Public License v3.0** ([LICENSE-AGPL](LICENSE-AGPL)) and **MIT** ([LICENSE-MIT](LICENSE-MIT)) where applicable.

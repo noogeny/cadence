@@ -37,21 +37,26 @@ pub struct ChannelState {
 impl ChannelState {
     pub fn init() -> Self {
         let channel = Channel::Oss;
-        let app_id = AppId::new("dev", "warp", "WarpOss");
+        let app_id = AppId::new("dev", "local", "AgentCockpit");
         Self {
             channel,
             additional_features: Default::default(),
             config: ChannelConfig {
                 app_id,
-                logfile_name: "".into(),
-                server_config: WarpServerConfig::production(),
-                oz_config: OzConfig::production(),
+                logfile_name: "agent-cockpit.log".into(),
+                server_config: WarpServerConfig::local_only(),
+                oz_config: OzConfig::local_only(),
                 telemetry_config: None,
                 autoupdate_config: None,
                 crash_reporting_config: None,
                 mcp_static_config: None,
             },
         }
+    }
+
+    /// Always true in this standalone local-only build: all cloud/server features are disabled.
+    pub fn is_local_only() -> bool {
+        true
     }
 
     /// Returns the server used by test-only URL routing so downstream tests can install mocks.
@@ -119,10 +124,7 @@ impl ChannelState {
     }
 
     pub fn uses_staging_server() -> bool {
-        let Ok(url) = Url::parse(Self::server_root_url().as_ref()) else {
-            return false;
-        };
-        url.host_str() == Some("staging.warp.dev")
+        false
     }
 
     /// Returns the canonical identifier for the application.
@@ -415,15 +417,7 @@ impl ChannelState {
     }
 
     pub fn url_scheme() -> &'static str {
-        match Self::channel() {
-            Channel::Stable => "warp",
-            Channel::Preview => "warppreview",
-            Channel::Dev => "warpdev",
-            // Dummy value--integration tests shouldn't support URL schemes.
-            Channel::Integration => "warpintegration",
-            Channel::Local => "warplocal",
-            Channel::Oss => "warposs",
-        }
+        "agentcockpit"
     }
 }
 

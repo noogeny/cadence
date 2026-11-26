@@ -104,81 +104,27 @@ impl PublicApiError {
 }
 
 impl BaseClient {
-    /// Downloads bytes from a presigned URL without attaching Warp headers or credentials.
-    pub async fn download_presigned(&self, url: &str) -> Result<bytes::Bytes> {
-        let response = self
-            .external_http_client()
-            .get(url)
-            .send()
-            .await
-            .map_err(reqwest::Error::without_url)
-            .context("Failed to send presigned download request")?;
-        if !response.status().is_success() {
-            return Err(HttpStatusError::new(response.status().as_u16(), String::new()).into());
-        }
-        response
-            .bytes()
-            .await
-            .map_err(reqwest::Error::without_url)
-            .context("Failed to read presigned download")
+    /// Disabled in local-only mode.
+    pub async fn download_presigned(&self, _url: &str) -> Result<bytes::Bytes> {
+        Err(anyhow::anyhow!(
+            "Local-only mode: presigned downloads are disabled"
+        ))
     }
 
-    /// Sends a GET request to a public API endpoint and returns the raw response on success.
-    ///
-    /// Unlike [`get_public_api`], this does not attempt JSON deserialization on the
-    /// response body, allowing the caller to decode it however they need.
     pub async fn get_public_api_response(&self, path: &str) -> Result<http_client::Response> {
         self.get_public_api_response_for_team(path, None).await
     }
 
     pub async fn get_public_api_response_for_team(
         &self,
-        path: &str,
-        team_uid: Option<ServerId>,
+        _path: &str,
+        _team_uid: Option<ServerId>,
     ) -> Result<http_client::Response> {
-        let auth_token = self
-            .get_or_refresh_access_token()
-            .await
-            .context("Failed to get access token for API request")?;
-        let url = format!("{}/api/v1/{path}", ChannelState::server_root_url());
-        let mut request = self.http_client().get(&url);
-        if let Some(token) = auth_token.as_bearer_token() {
-            request = request.bearer_auth(token);
-        }
-        for (name, value) in self
-            .ambient_headers(AmbientHeaderPolicy::inherit_all())
-            .await?
-        {
-            request = request.header(name, value);
-        }
-        if let Some(team_uid) = team_uid {
-            request = request.header(TEAM_UID_HEADER, team_uid.uid());
-        }
-
-        let response = request
-            .send()
-            .await
-            .with_context(|| format!("Failed to send API request to {url}"))?;
-
-        if response.status().is_success() {
-            Ok(response)
-        } else {
-            self.observe_iap_challenge(&response);
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            let status_error = HttpStatusError::new(status.as_u16(), body);
-            let context = status_error
-                .api_error_message()
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("API request failed with status {status}"));
-            Err(anyhow::Error::new(status_error).context(context))
-        }
+        Err(anyhow::anyhow!(
+            "Local-only mode: server API requests are disabled"
+        ))
     }
 
-    /// Sends a GET request to a public API endpoint.
-    ///
-    /// # Arguments
-    /// * `path` - Endpoint path relative to `/api/v1` (e.g., "agent/tasks/{task_id}")
     pub async fn get_public_api<R>(&self, path: &str) -> Result<R>
     where
         R: DeserializeOwned,

@@ -73,7 +73,21 @@ pub struct Listener {
 }
 
 impl Listener {
-    pub fn new(cloud_objects_client: Arc<dyn ObjectClient>, ctx: &mut ModelContext<Self>) -> Self {
+    pub fn new(cloud_objects_client: Arc<dyn ObjectClient>, _ctx: &mut ModelContext<Self>) -> Self {
+        let (subscription_ready_tx, _subscription_ready_rx) = async_channel::unbounded();
+        // Local-only mode: never open RTC WebSocket connections.
+        Self {
+            cloud_objects_client,
+            should_subscribe_to_updates: false,
+            current_subscription_abort_handle: None,
+            subscription_ready_tx,
+            last_disconnected_at: None,
+            pending_refresh_abort_handle: None,
+        }
+    }
+
+    #[allow(dead_code)]
+    fn _unused_new(cloud_objects_client: Arc<dyn ObjectClient>, ctx: &mut ModelContext<Self>) -> Self {
         let (subscription_ready_tx, subscription_ready_rx) = async_channel::unbounded();
         let mut listener = Self {
             cloud_objects_client,

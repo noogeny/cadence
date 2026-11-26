@@ -190,19 +190,12 @@ pub enum FirebaseToken {
 }
 
 impl FirebaseToken {
-    /// Returns the url for trading this long lived token into an access token.
-    pub fn access_token_url(&self, api_key: &str) -> String {
-        // See https://firebase.google.com/docs/reference/rest/auth for info on these
-        // authentication endpoints.
+    /// Disabled in local-only mode: returns a loopback placeholder URL so no external
+    /// Firebase endpoints are referenced or contacted.
+    pub fn access_token_url(&self, _api_key: &str) -> String {
         match self {
-            FirebaseToken::Refresh(_) => {
-                format!("https://securetoken.googleapis.com/v1/token?key={api_key}")
-            }
-            FirebaseToken::Custom(_) => {
-                format!(
-                    "https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key={api_key}"
-                )
-            }
+            FirebaseToken::Refresh(_) => "http://127.0.0.1:0/local-only/token".to_string(),
+            FirebaseToken::Custom(_) => "http://127.0.0.1:0/local-only/custom-token".to_string(),
         }
     }
 

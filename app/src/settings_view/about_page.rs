@@ -1,9 +1,9 @@
-use warpui::assets::asset_cache::AssetSource;
 use warpui::elements::{
-    Align, CacheOption, ConstrainedBox, Container, CrossAxisAlignment, Element, Flex, Image,
-    MainAxisAlignment, MouseStateHandle, ParentElement, Wrap,
+    Align, Container, CrossAxisAlignment, Element, Flex, MainAxisAlignment, MouseStateHandle,
+    ParentElement, Wrap,
 };
-use warpui::ui_components::components::UiComponent;
+use warpui::fonts::Weight;
+use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Entity, TypedActionView, View, ViewContext, ViewHandle};
 
 use super::SettingsSection;
@@ -13,7 +13,6 @@ use super::settings_page::{
 };
 use crate::appearance::Appearance;
 use crate::channel::ChannelState;
-use crate::themes::theme::ColorScheme;
 use crate::workspace::WorkspaceAction;
 
 pub struct AboutPageView {
@@ -54,7 +53,7 @@ impl SettingsWidget for AboutPageWidget {
     type View = AboutPageView;
 
     fn search_terms(&self) -> &str {
-        "about warp version"
+        "about agent cockpit version local"
     }
 
     fn render(
@@ -63,16 +62,28 @@ impl SettingsWidget for AboutPageWidget {
         appearance: &Appearance,
         _app: &AppContext,
     ) -> Box<dyn Element> {
-        let theme = appearance.theme();
         let ui_builder = appearance.ui_builder();
+        let version = ChannelState::app_version().unwrap_or("0.1.0-local");
 
-        let image_path = if theme.inferred_color_scheme() == ColorScheme::LightOnDark {
-            "bundled/svg/warp-logo-with-light-title.svg"
-        } else {
-            "bundled/svg/warp-logo-with-dark-title.svg"
-        };
+        let title = ui_builder
+            .paragraph("AgentCockpit")
+            .with_style(UiComponentStyles {
+                font_size: Some(26.),
+                font_weight: Some(Weight::Bold),
+                ..Default::default()
+            })
+            .build()
+            .finish();
 
-        let version = ChannelState::app_version().unwrap_or("v#.##.###");
+        let subtitle = ui_builder
+            .paragraph("100% Local Multi-CLI Agent Cockpit & GPU Terminal")
+            .with_style(UiComponentStyles {
+                font_size: Some(13.),
+                ..Default::default()
+            })
+            .build()
+            .with_margin_top(8.)
+            .finish();
 
         let version_text = ui_builder
             .span(version.to_string())
@@ -103,24 +114,21 @@ impl SettingsWidget for AboutPageWidget {
         Align::new(
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_child(
-                    ConstrainedBox::new(
-                        Image::new(
-                            AssetSource::Bundled { path: image_path },
-                            CacheOption::BySize,
-                        )
-                        .finish(),
-                    )
-                    .with_max_height(100.)
-                    .with_max_width(350.)
-                    .finish(),
-                )
+                .with_child(title)
+                .with_child(subtitle)
                 .with_child(version_row.finish())
                 .with_child(
                     ui_builder
-                        .span("Copyright 2026 Warp")
+                        .span("Zero Cloud Accounts · Zero Telemetry · Local Git Worktrees")
                         .build()
-                        .with_margin_top(16.)
+                        .with_margin_top(14.)
+                        .finish(),
+                )
+                .with_child(
+                    ui_builder
+                        .span("Licensed under AGPL-3.0-only")
+                        .build()
+                        .with_margin_top(8.)
                         .finish(),
                 )
                 .finish(),

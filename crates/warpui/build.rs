@@ -79,9 +79,10 @@ fn compile_metal_shaders() {
     let lib_path = out_path.join("shaders.metallib");
     let lib_path = lib_path.to_str().unwrap();
 
-    // LOCAL VERIFICATION ONLY (never commit): this machine has no Metal
-    // toolchain; an empty library satisfies `include_bytes!` for `cargo check`.
-    if env::var("WARP_LOCAL_SKIP_METAL").is_ok() {
+    // Skip Metal shader compilation when using the wgpu/WGSL renderer (or when explicitly skipped).
+    if env::var("CARGO_FEATURE_EXPERIMENTAL_WGPU_RENDERER").is_ok()
+        || env::var("WARP_LOCAL_SKIP_METAL").is_ok()
+    {
         std::fs::write(lib_path, b"").expect("write empty metallib");
         return;
     }

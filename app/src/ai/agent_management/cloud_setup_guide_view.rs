@@ -34,7 +34,7 @@ use crate::workflows::workflow::{Argument, ArgumentType, Workflow};
 const DOCS_URL: &str = "https://docs.warp.dev/platform/";
 const ENV_DOCS_URL: &str =
     "https://docs.warp.dev/reference/cli/integration-setup#creating-an-environment";
-const OZ_URL: &str = "https://oz.warp.dev";
+const OZ_URL: &str = "https://github.com/noogeny/warp";
 
 const CONTENT_MAX_WIDTH: f32 = 720.;
 

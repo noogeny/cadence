@@ -57,35 +57,41 @@ pub struct WarpServerConfig {
 }
 
 impl WarpServerConfig {
-    pub fn production() -> Self {
+    pub fn local_only() -> Self {
         Self {
-            server_root_url: "https://app.warp.dev".into(),
+            server_root_url: "http://127.0.0.1:0".into(),
             prewarmed_sandbox_control_url: None,
-            rtc_server_url: "wss://rtc.app.warp.dev/graphql/v2".into(),
-            session_sharing_server_url: Some("wss://sessions.app.warp.dev".into()),
-            firebase_auth_api_key: "AIzaSyBdy3O3S9hrdayLJxJ7mriBR4qgUaUygAs".into(),
+            rtc_server_url: "ws://127.0.0.1:0".into(),
+            session_sharing_server_url: None,
+            firebase_auth_api_key: "".into(),
             iap_config: None,
         }
+    }
+
+    pub fn production() -> Self {
+        Self::local_only()
     }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct OzConfig {
-    /// Root URL for the Oz (ambient agent management) dashboard.
+    /// Root URL (disabled in local-only mode).
     pub oz_root_url: Cow<'static, str>,
 
-    /// URL to use as the audience when issuing workload identity tokens. If [`None`], falls back
-    /// to [`WarpServerConfig::server_root_url`]. This exists so the audience is not overridden
-    /// when a custom server root URL is provided (e.g. an ngrok URL for local development).
+    /// Audience URL (disabled in local-only mode).
     pub workload_audience_url: Option<Cow<'static, str>>,
 }
 
 impl OzConfig {
-    pub fn production() -> Self {
+    pub fn local_only() -> Self {
         Self {
-            oz_root_url: "https://oz.warp.dev".into(),
+            oz_root_url: "http://127.0.0.1:0".into(),
             workload_audience_url: None,
         }
+    }
+
+    pub fn production() -> Self {
+        Self::local_only()
     }
 }
 

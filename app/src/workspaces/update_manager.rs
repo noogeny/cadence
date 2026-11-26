@@ -145,12 +145,8 @@ impl TeamUpdateManager {
 
     /// Starts a periodic poll for workspace metadata changes, if there isn't already
     /// an existing poll queued up.
-    pub fn start_polling_for_workspace_metadata_updates(&mut self, ctx: &mut ModelContext<Self>) {
-        let is_online = NetworkStatus::as_ref(ctx).is_online();
-        if !self.should_poll_for_workspace_metadata_updates && is_online {
-            self.should_poll_for_workspace_metadata_updates = true;
-            self.poll_for_workspace_metadata_changes(ctx);
-        }
+    pub fn start_polling_for_workspace_metadata_updates(&mut self, _ctx: &mut ModelContext<Self>) {
+        // Local-only mode: cloud workspace metadata polling is permanently disabled.
     }
 
     pub fn stop_polling_for_workspace_metadata_updates(&mut self) {

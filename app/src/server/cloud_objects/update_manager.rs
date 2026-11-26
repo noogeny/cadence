@@ -623,17 +623,17 @@ impl UpdateManager {
         });
     }
 
-    pub fn start_polling_for_updated_objects(&mut self, ctx: &mut ModelContext<Self>) {
-        let is_online = NetworkStatus::as_ref(ctx).is_online();
-
-        if !self.should_poll_for_updated_objects && is_online {
-            self.should_poll_for_updated_objects = true;
-            self.poll_for_updated_objects(ctx);
-        }
+    pub fn start_polling_for_updated_objects(&mut self, _ctx: &mut ModelContext<Self>) {
+        // Local-only mode: cloud object polling is permanently disabled.
     }
 
     /// Out-of-band (from the regular poll) refresh of updated objects.
-    pub fn refresh_updated_objects(&mut self, ctx: &mut ModelContext<Self>) {
+    pub fn refresh_updated_objects(&mut self, _ctx: &mut ModelContext<Self>) {
+        // Local-only mode: cloud object refresh is permanently disabled.
+    }
+
+    #[allow(dead_code)]
+    fn _unused_refresh_updated_objects(&mut self, ctx: &mut ModelContext<Self>) {
         let object_client = self.object_client.clone();
         let cloud_model = CloudModel::as_ref(ctx);
         let versions_for_all_objects = cloud_model.get_versions_for_all_objects(ctx);

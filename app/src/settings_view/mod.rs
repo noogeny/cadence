@@ -1403,65 +1403,41 @@ impl SettingsView {
             SettingsPage::new(about_page_handle),
         ]);
 
-        // Build sidebar nav items. Umbrellas group their subpages here and
-        // nowhere else, so this list is the only place membership is declared.
+        // Build local-only sidebar nav items (no cloud account, billing, teams, Drive, or telemetry).
         let mut nav_items = vec![
-            SettingsNavItem::Page(SettingsSection::Account),
-            SettingsNavItem::Umbrella(SettingsUmbrella::new(
-                "Agents",
-                vec![
-                    SettingsSection::WarpAgent,
-                    SettingsSection::AgentProfiles,
-                    SettingsSection::AgentMCPServers,
-                    SettingsSection::Knowledge,
-                    SettingsSection::ThirdPartyCLIAgents,
-                ],
-            )),
-            SettingsNavItem::Page(SettingsSection::BillingAndUsage),
-            SettingsNavItem::Umbrella(SettingsUmbrella::new(
-                "Code",
-                vec![
-                    SettingsSection::CodeIndexing,
-                    SettingsSection::EditorAndCodeReview,
-                ],
-            )),
-            SettingsNavItem::Umbrella(SettingsUmbrella::new(
-                "Cloud platform",
-                vec![
-                    SettingsSection::CloudEnvironments,
-                    SettingsSection::WarpCloudAgentAPIKeys,
-                ],
-            )),
-            SettingsNavItem::Page(SettingsSection::Teams),
+            SettingsNavItem::Page(SettingsSection::ThirdPartyCLIAgents),
+            SettingsNavItem::Page(SettingsSection::AgentMCPServers),
+            SettingsNavItem::Page(SettingsSection::EditorAndCodeReview),
             SettingsNavItem::Page(SettingsSection::Appearance),
             SettingsNavItem::Page(SettingsSection::Features),
             SettingsNavItem::Page(SettingsSection::Keybindings),
             SettingsNavItem::Page(SettingsSection::Warpify),
-            SettingsNavItem::Page(SettingsSection::Referrals),
-            SettingsNavItem::Page(SettingsSection::SharedBlocks),
-            SettingsNavItem::Page(SettingsSection::WarpDrive),
-            SettingsNavItem::Page(SettingsSection::Privacy),
             SettingsNavItem::Page(SettingsSection::About),
         ];
 
         if FeatureFlag::WarpControlCli.is_enabled() {
-            let shared_blocks_index = nav_items
-                .iter()
-                .position(|item| {
-                    matches!(item, SettingsNavItem::Page(SettingsSection::SharedBlocks))
-                })
-                .unwrap_or(nav_items.len());
             nav_items.insert(
-                shared_blocks_index,
+                nav_items.len().saturating_sub(1),
                 SettingsNavItem::Page(SettingsSection::Scripting),
             );
         }
 
         let initial_page = match page {
             Some(SettingsSection::Scripting) if !FeatureFlag::WarpControlCli.is_enabled() => {
-                SettingsSection::Account
+                SettingsSection::ThirdPartyCLIAgents
             }
-            other => other.unwrap_or_default(),
+            Some(
+                SettingsSection::Account
+                | SettingsSection::BillingAndUsage
+                | SettingsSection::Teams
+                | SettingsSection::Referrals
+                | SettingsSection::WarpDrive
+                | SettingsSection::SharedBlocks
+                | SettingsSection::CloudEnvironments
+                | SettingsSection::WarpCloudAgentAPIKeys
+                | SettingsSection::Privacy,
+            ) => SettingsSection::ThirdPartyCLIAgents,
+            other => other.unwrap_or(SettingsSection::ThirdPartyCLIAgents),
         };
 
         // Auto-expand the umbrella if the initial page is one of its subpages.

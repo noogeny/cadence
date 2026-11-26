@@ -288,7 +288,7 @@ impl TypedActionView for WasmNUXDialog {
                 }
             }
             WasmNUXDialogAction::OpenDownloadDesktopAppLink => {
-                ctx.open_url("https://app.warp.dev/get_warp");
+                ctx.open_url("https://github.com/noogeny/warp");
                 self.requested_download = true;
                 ctx.notify();
             }

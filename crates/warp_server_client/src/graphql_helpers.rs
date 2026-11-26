@@ -104,96 +104,16 @@ where
 }
 
 pub(crate) async fn send_graphql_request_with_options<QF, O>(
-    base_client: &BaseClient,
+    _base_client: &BaseClient,
     operation: O,
-    options: RequestOptions,
+    _options: RequestOptions,
 ) -> Result<QF>
 where
     O: Operation<QF> + Send,
 {
     let operation_name = operation.operation_name().map(Cow::into_owned);
-    let response = match operation
-        .send_request(base_client.owned_http_client(), options)
-        .await
-    {
-        Ok(response) => response,
-        Err(GraphQLError::StagingAccessBlocked) => {
-            let _ = base_client.send_auth_event(AuthEvent::StagingAccessBlocked);
-            anyhow::bail!(GraphQLError::StagingAccessBlocked);
-        }
-        Err(GraphQLError::IapChallengeBlocked) => {
-            let _ = base_client.send_auth_event(AuthEvent::IapChallengeReceived);
-            anyhow::bail!(GraphQLError::IapChallengeBlocked);
-        }
-        Err(GraphQLError::AnonymousSessionRejected) => {
-            if !base_client.is_auth_refresh_allowed() {
-                anyhow::bail!(AUTH_REJECTED_MESSAGE);
-            }
-            let _ = base_client.send_auth_event(AuthEvent::NeedsReauth);
-            anyhow::bail!(GraphQLError::AnonymousSessionRejected);
-        }
-        Err(err) => {
-            let auth_rejected = match &err {
-                GraphQLError::HttpError { status, .. } => is_auth_rejection_status(*status),
-                GraphQLError::AnonymousSessionRejected => true,
-                GraphQLError::RequestError(_)
-                | GraphQLError::StagingAccessBlocked
-                | GraphQLError::IapChallengeBlocked
-                | GraphQLError::ResponseError(_) => false,
-            };
-            if !base_client.is_auth_refresh_allowed() && auth_rejected {
-                anyhow::bail!(AUTH_REJECTED_MESSAGE);
-            }
-            anyhow::bail!(err);
-        }
-    };
-
-    if let Some(errors) = response.errors.as_ref() {
-        warp_core::safe_error!(
-            safe: ("graphql response for {:?} had errors", operation_name),
-            full: ("graphql response for {:?} had errors {:?}", operation_name, errors)
-        );
-        // The "User not in context: Not found" response indicates that warp-server
-        // could not resolve the required user because the user's account was disabled
-        // or deleted.
-        if errors
-            .iter()
-            .any(|error| error.message.contains("User not in context: Not found"))
-        {
-            if base_client.is_auth_refresh_allowed() {
-                report_error!("GraphQL request failed due to unauthenticated user");
-                let _ = base_client.send_auth_event(AuthEvent::UserAccountDisabled);
-            } else {
-                anyhow::bail!(AUTH_REJECTED_MESSAGE);
-            }
-        }
-    }
-
-    response.data.ok_or_else(|| {
-        let operation_label = operation_name
-            .as_deref()
-            .unwrap_or("unknown GraphQL operation");
-        let error_messages = response
-            .errors
-            .as_ref()
-            .map(|errors| {
-                errors
-                    .iter()
-                    .filter_map(|error| {
-                        let message = error.message.trim();
-                        (!message.is_empty()).then(|| message.to_string())
-                    })
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            })
-            .filter(|messages| !messages.is_empty());
-        match error_messages {
-            Some(messages) => {
-                anyhow!("missing response data for {operation_label}: {messages}")
-            }
-            None => anyhow!("missing response data for {operation_label}"),
-        }
-    })
+    log::debug!("Local-only mode: blocked GraphQL request {operation_name:?}");
+    anyhow::bail!("Local-only mode: server GraphQL operations are disabled")
 }
 
 #[cfg(test)]

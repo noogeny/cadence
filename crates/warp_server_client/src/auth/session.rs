@@ -239,8 +239,8 @@ impl AuthSession {
     }
 
     pub async fn get_or_refresh_access_token(&self) -> Result<AuthToken> {
-        if cfg!(feature = "skip_login") {
-            bail!("skip_login enabled; failing all authenticated requests");
+        if ChannelState::is_local_only() || cfg!(feature = "skip_login") {
+            bail!("local-only mode: cloud authentication is disabled");
         }
 
         let Some(credentials) = self.auth_state.credentials() else {
@@ -404,6 +404,11 @@ impl AuthSession {
     pub async fn request_device_code(
         &self,
     ) -> StdResult<oauth2::StandardDeviceAuthorizationResponse, UserAuthenticationError> {
+        if ChannelState::is_local_only() || cfg!(feature = "skip_login") {
+            return Err(UserAuthenticationError::Unexpected(anyhow::anyhow!(
+                "Device code login is disabled in local-only AgentCockpit mode"
+            )));
+        }
         self.oauth_client
             .exchange_device_code()
             .request_async(self.client.as_ref())
@@ -417,6 +422,11 @@ impl AuthSession {
         details: &oauth2::StandardDeviceAuthorizationResponse,
         timeout: Duration,
     ) -> StdResult<FirebaseToken, UserAuthenticationError> {
+        if ChannelState::is_local_only() || cfg!(feature = "skip_login") {
+            return Err(UserAuthenticationError::Unexpected(anyhow::anyhow!(
+                "Device login is disabled in local-only AgentCockpit mode"
+            )));
+        }
         let result = self
             .oauth_client
             .exchange_device_access_token(details)
@@ -447,12 +457,19 @@ impl AuthSession {
             .join("/api/v1/oauth/device/auth")
             .expect("Invalid device URL");
 
-        oauth2::basic::BasicClient::new(oauth2::ClientId::new("warp-agent-cli".to_string()))
+        oauth2::basic::BasicClient::new(oauth2::ClientId::new("agent-cockpit-local".to_string()))
             .set_token_uri(oauth2::TokenUrl::from_url(token_url))
             .set_device_authorization_url(oauth2::DeviceAuthorizationUrl::from_url(device_url))
     }
 
     fn fetch_auth_tokens(&self, token: FirebaseToken) -> BoxFuture<'static, TokenRefreshResult> {
+        if ChannelState::is_local_only() || cfg!(feature = "skip_login") {
+            return Box::pin(async {
+                Err(TokenRefreshError::unexpected(anyhow::anyhow!(
+                    "Cloud authentication is disabled in local-only AgentCockpit mode"
+                )))
+            });
+        }
         let client = self.client.clone();
         let firebase_api_key = ChannelState::firebase_api_key();
         let direct_url = token.access_token_url(&firebase_api_key);

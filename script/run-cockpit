@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+PROFILE_FLAG=""
+if [[ "${1:-}" == "--release" ]]; then
+  PROFILE_FLAG="--release"
+  shift
+fi
+
+exec cargo run $PROFILE_FLAG -p warp --bin agent-cockpit --features "gui" -- "$@"

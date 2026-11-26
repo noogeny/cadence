@@ -21,9 +21,9 @@ use crate::cloud_object::{
 use crate::server::sync_queue::QueueItem;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 
-/// Oz web app page for viewing and creating cloud environments.
+/// Cloud environments are disabled in local-only mode.
 #[cfg(feature = "tui")]
-pub const OZ_ENVIRONMENTS_URL: &str = "https://oz.warp.dev/environments";
+pub const OZ_ENVIRONMENTS_URL: &str = "http://127.0.0.1:0/local-only";
 
 impl StringModel for AmbientAgentEnvironment {
     type CloudObjectType = CloudAmbientAgentEnvironment;
