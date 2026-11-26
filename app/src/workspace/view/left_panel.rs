@@ -25,6 +25,7 @@ use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::appearance::Appearance;
 use crate::auth::AuthStateProvider;
+use crate::cockpit::{LocalCockpitEvent, LocalCockpitModel, LocalCockpitView};
 use crate::code::buffer_location::LocalOrRemotePath;
 #[cfg(feature = "local_fs")]
 use crate::code::file_tree::FileTreeEvent;
@@ -73,15 +74,18 @@ use crate::workspaces::user_workspaces::UserWorkspaces;
 
 #[derive(Default)]
 struct MouseStateHandles {
+    agent_cockpit_button: MouseStateHandle,
     project_explorer_button: MouseStateHandle,
     conversation_list_view_button: MouseStateHandle,
     global_search_button: MouseStateHandle,
     warp_drive_button: MouseStateHandle,
+    #[allow(dead_code)]
     sign_in_button: MouseStateHandle,
 }
 
 #[derive(Clone, Debug)]
 pub enum LeftPanelAction {
+    AgentCockpit,
     ProjectExplorer,
     GlobalSearch { entry_focus: GlobalSearchEntryFocus },
     WarpDrive,
@@ -99,9 +103,9 @@ pub(crate) enum ToolPanelAvailability {
 impl ToolPanelView {
     fn availability(self, app: &AppContext) -> ToolPanelAvailability {
         match self {
-            ToolPanelView::ProjectExplorer | ToolPanelView::GlobalSearch { .. } => {
-                ToolPanelAvailability::Available
-            }
+            ToolPanelView::AgentCockpit
+            | ToolPanelView::ProjectExplorer
+            | ToolPanelView::GlobalSearch { .. } => ToolPanelAvailability::Available,
             ToolPanelView::WarpDrive => {
                 if WarpDriveSettings::is_warp_drive_available(app) {
                     ToolPanelAvailability::Available
@@ -127,6 +131,7 @@ impl ToolPanelView {
 
 #[allow(clippy::large_enum_variant)]
 pub enum LeftPanelEvent {
+    AgentCockpit(LocalCockpitEvent),
     #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
     FileTree(pane_group::Event),
     WarpDrive(DrivePanelEvent),
@@ -147,6 +152,7 @@ pub enum LeftPanelEvent {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolPanelView {
+    AgentCockpit,
     ProjectExplorer,
     GlobalSearch { entry_focus: GlobalSearchEntryFocus },
     WarpDrive,
@@ -216,6 +222,7 @@ pub struct LeftPanelView {
     resizable_state_handle: ResizableStateHandle,
     mouse_state_handles: MouseStateHandles,
     close_button_mouse_state: MouseStateHandle,
+    agent_cockpit_view: ViewHandle<LocalCockpitView>,
     warp_drive_view: ViewHandle<DrivePanel>,
     conversation_list_view: ViewHandle<ConversationListView>,
     active_view: active_view_state::ActiveViewState,
@@ -256,25 +263,28 @@ impl LeftPanelView {
     ) -> Box<dyn Element> {
         let (title, description) = match (view, availability) {
             (ToolPanelView::WarpDrive, ToolPanelAvailability::RequiresAccount) => (
-                "Sign in to access Warp Drive",
-                "Create an account to save and share workflows, notebooks, prompts, and more.",
+                "Cloud Drive disabled",
+                "AgentCockpit runs 100% locally without cloud accounts.",
             ),
             (ToolPanelView::ConversationListView, ToolPanelAvailability::RequiresAccount) => (
-                "Sign in to access Agent conversations",
-                "Create an account and enable AI to access your conversation history.",
+                "Cloud conversations disabled",
+                "Use the local Agent Cockpit to manage all local CLI coding agents.",
             ),
             (ToolPanelView::ConversationListView, ToolPanelAvailability::RequiresAi) => (
-                "Turn on AI to access Agent conversations",
-                "Enable Warp AI to access your conversation history.",
+                "Cloud conversations disabled",
+                "Use the local Agent Cockpit to manage all local CLI coding agents.",
             ),
             (
-                ToolPanelView::ProjectExplorer
+                ToolPanelView::AgentCockpit
+                | ToolPanelView::ProjectExplorer
                 | ToolPanelView::GlobalSearch { .. }
                 | ToolPanelView::WarpDrive,
                 ToolPanelAvailability::RequiresAi,
             )
             | (
-                ToolPanelView::ProjectExplorer | ToolPanelView::GlobalSearch { .. },
+                ToolPanelView::AgentCockpit
+                | ToolPanelView::ProjectExplorer
+                | ToolPanelView::GlobalSearch { .. },
                 ToolPanelAvailability::RequiresAccount,
             )
             | (_, ToolPanelAvailability::Available) => {
@@ -309,26 +319,11 @@ impl LeftPanelView {
             })
             .build()
             .finish();
-        let mut content = Flex::column()
+        let content = Flex::column()
             .with_main_axis_size(MainAxisSize::Min)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(title)
             .with_child(Container::new(description).with_margin_top(8.).finish());
-        if availability == ToolPanelAvailability::RequiresAccount {
-            let sign_in = appearance
-                .ui_builder()
-                .button(
-                    ButtonVariant::Accent,
-                    self.mouse_state_handles.sign_in_button.clone(),
-                )
-                .with_text_label("Sign in".to_string())
-                .build()
-                .on_click(|ctx, _, _| {
-                    ctx.dispatch_typed_action(LeftPanelAction::SignIn);
-                })
-                .finish();
-            content = content.with_child(Container::new(sign_in).with_margin_top(16.).finish());
-        }
         let content = ConstrainedBox::new(content.finish())
             .with_max_width(280.)
             .finish();
@@ -351,8 +346,13 @@ impl LeftPanelView {
                 resizable_state_handle(600.0)
             }
         };
+        let agent_cockpit_view = ctx.add_typed_action_view(LocalCockpitView::new);
         let warp_drive_view = ctx.add_typed_action_view(DrivePanel::new);
         let conversation_list_view = ctx.add_typed_action_view(ConversationListView::new);
+
+        ctx.subscribe_to_view(&agent_cockpit_view, |_me, _, event, ctx| {
+            ctx.emit(LeftPanelEvent::AgentCockpit(event.clone()));
+        });
 
         ctx.subscribe_to_view(&warp_drive_view, |_me, _, event, ctx| {
             ctx.emit(LeftPanelEvent::WarpDrive(event.clone()));
@@ -375,7 +375,7 @@ impl LeftPanelView {
             }
         });
 
-        let active_view = views.first().copied().unwrap_or(ToolPanelView::WarpDrive);
+        let active_view = views.first().copied().unwrap_or(ToolPanelView::AgentCockpit);
         let toolbelt_buttons = views
             .iter()
             .map(|view| Self::create_toolbelt_button_config(view, ctx))
@@ -441,6 +441,11 @@ impl LeftPanelView {
                 });
 
                 // Directories are already in display order (most recent first) from the model
+                if let Some(first_dir) = local_paths.first().cloned() {
+                    LocalCockpitModel::handle(ctx).update(ctx, |cockpit, ctx| {
+                        cockpit.set_active_directory(first_dir, ctx);
+                    });
+                }
                 let local_directories = deduplicate_by_directory_name(local_paths);
                 let file_tree_view =
                     me.get_or_create_file_tree_view_for_pane_group(active_pane_group.id(), ctx);
@@ -466,6 +471,7 @@ impl LeftPanelView {
             resizable_state_handle,
             mouse_state_handles: Default::default(),
             close_button_mouse_state: Default::default(),
+            agent_cockpit_view,
             warp_drive_view,
             conversation_list_view,
             active_view: active_view_state::new(active_view),
@@ -544,6 +550,18 @@ impl LeftPanelView {
         ctx: &ViewContext<Self>,
     ) -> ToolbeltButtonConfig {
         match view {
+            ToolPanelView::AgentCockpit => {
+                let tooltip_keybinding_names = vec!["workspace:toggle_agent_cockpit"];
+                ToolbeltButtonConfig {
+                    icon: Icon::Terminal,
+                    active_icon: None,
+                    tooltip_text: "Agent Cockpit".to_string(),
+                    action: LeftPanelAction::AgentCockpit,
+                    render_with_active_state: false,
+                    tooltip_keybinding: toolbelt_tooltip_keybinding(&tooltip_keybinding_names, ctx),
+                    tooltip_keybinding_names,
+                }
+            }
             ToolPanelView::ProjectExplorer => {
                 let tooltip_keybinding_names = vec![
                     LEFT_PANEL_PROJECT_EXPLORER_BINDING_NAME,
@@ -789,6 +807,11 @@ impl LeftPanelView {
             view.set_root_directories(all_directories, view_ctx);
         });
 
+        if let Some(first_dir) = local_paths.first().cloned() {
+            LocalCockpitModel::handle(ctx).update(ctx, |cockpit, ctx| {
+                cockpit.set_active_directory(first_dir, ctx);
+            });
+        }
         let local_directories = deduplicate_by_directory_name(local_paths);
         let active_file_model = pane_group.as_ref(ctx).active_file_model().clone();
 
@@ -840,6 +863,12 @@ impl LeftPanelView {
             return;
         }
         match self.active_view.get() {
+            ToolPanelView::AgentCockpit => {
+                ctx.focus(&self.agent_cockpit_view);
+                self.agent_cockpit_view.update(ctx, |view, ctx| {
+                    view.focus_branch_input(ctx);
+                });
+            }
             ToolPanelView::ProjectExplorer => {
                 if let Some(file_tree_view) = self.active_file_tree_view(ctx) {
                     file_tree_view.update(ctx, |view, ctx| {
@@ -1030,6 +1059,9 @@ impl LeftPanelView {
     fn update_button_active_states(&mut self) {
         for button in &mut self.toolbelt_buttons {
             button.render_with_active_state = match &button.action {
+                LeftPanelAction::AgentCockpit => {
+                    self.active_view.get() == ToolPanelView::AgentCockpit
+                }
                 LeftPanelAction::ProjectExplorer => {
                     self.active_view.get() == ToolPanelView::ProjectExplorer
                 }
@@ -1120,6 +1152,9 @@ impl LeftPanelView {
         ctx: &mut ViewContext<Self>,
     ) {
         match action {
+            LeftPanelAction::AgentCockpit => {
+                active_view_state::set(self, ToolPanelView::AgentCockpit, ctx);
+            }
             LeftPanelAction::ProjectExplorer => {
                 active_view_state::set(self, ToolPanelView::ProjectExplorer, ctx);
                 if force_open {
@@ -1282,6 +1317,7 @@ impl View for LeftPanelView {
             && self.active_view_availability(ctx) == ToolPanelAvailability::Available
         {
             match self.active_view.get() {
+                ToolPanelView::AgentCockpit => ctx.focus(&self.agent_cockpit_view),
                 ToolPanelView::ProjectExplorer => {
                     if let Some(view) = self.active_file_tree_view(ctx) {
                         ctx.focus(&view);
@@ -1301,15 +1337,6 @@ impl View for LeftPanelView {
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
 
-        let mouse_state_handles = vec![
-            self.mouse_state_handles.project_explorer_button.clone(),
-            self.mouse_state_handles
-                .conversation_list_view_button
-                .clone(),
-            self.mouse_state_handles.global_search_button.clone(),
-            self.mouse_state_handles.warp_drive_button.clone(),
-        ];
-
         // If there is only one button in the toolbelt row,
         // there is no need to show it as it's a bit redundant.
         let toolbelt_button_row = if self.toolbelt_buttons.len() > 1 {
@@ -1317,11 +1344,31 @@ impl View for LeftPanelView {
                 Flex::row()
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(4.0)
-                    .with_children(self.toolbelt_buttons.iter().zip(&mouse_state_handles).map(
-                        |(button_config, mouse_state)| {
-                            Self::render_button(button_config, mouse_state.clone(), appearance)
-                        },
-                    ))
+                    .with_children(self.toolbelt_buttons.iter().map(|button_config| {
+                        let mouse_state = match &button_config.action {
+                            LeftPanelAction::AgentCockpit => {
+                                self.mouse_state_handles.agent_cockpit_button.clone()
+                            }
+                            LeftPanelAction::ProjectExplorer => {
+                                self.mouse_state_handles.project_explorer_button.clone()
+                            }
+                            LeftPanelAction::GlobalSearch { .. } => {
+                                self.mouse_state_handles.global_search_button.clone()
+                            }
+                            LeftPanelAction::WarpDrive => {
+                                self.mouse_state_handles.warp_drive_button.clone()
+                            }
+                            LeftPanelAction::ConversationListView => {
+                                self.mouse_state_handles
+                                    .conversation_list_view_button
+                                    .clone()
+                            }
+                            LeftPanelAction::SignIn => {
+                                self.mouse_state_handles.sign_in_button.clone()
+                            }
+                        };
+                        Self::render_button(button_config, mouse_state, appearance)
+                    }))
                     .with_main_axis_size(MainAxisSize::Min)
                     .finish(),
             )
@@ -1339,6 +1386,11 @@ impl View for LeftPanelView {
             .finish()
         } else {
             match active_view {
+                ToolPanelView::AgentCockpit => Shrinkable::new(
+                    1.0,
+                    Container::new(ChildView::new(&self.agent_cockpit_view).finish()).finish(),
+                )
+                .finish(),
                 ToolPanelView::ProjectExplorer => match self.active_file_tree_view(app) {
                     Some(file_tree_view) => Shrinkable::new(
                         1.0,

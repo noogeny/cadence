@@ -14,6 +14,7 @@ mod billing;
 mod changelog_model;
 mod chip_configurator;
 mod cloud_object;
+mod cockpit;
 mod code;
 mod code_review;
 mod coding_entrypoints;
@@ -2382,6 +2383,7 @@ pub(crate) fn initialize_app(
     // loads metadata.
     ctx.add_singleton_model(|_| RestoredAgentConversations::new());
     ctx.add_singleton_model(|_| CLIAgentSessionsModel::new());
+    ctx.add_singleton_model(cockpit::LocalCockpitModel::new);
     // ActiveAgentViewsModel is used to track active agent conversations and notify listeners when they change.
     ctx.add_singleton_model(|_| ActiveAgentViewsModel::new());
     ctx.add_singleton_model(AgentNotificationsModel::new);

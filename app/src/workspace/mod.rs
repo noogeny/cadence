@@ -789,6 +789,36 @@ pub fn init(app: &mut AppContext) {
         .with_enabled(|| FeatureFlag::VerticalTabs.is_enabled())
         .with_key_binding(cmd_or_ctrl_shift("b")),
         EditableBinding::new(
+            "workspace:toggle_agent_cockpit",
+            BindingDescription::new("Cockpit: Toggle Agent Cockpit"),
+            WorkspaceAction::ToggleAgentCockpit,
+        )
+        .with_group(bindings::BindingGroup::Navigation.as_str())
+        .with_context_predicate(id!("Workspace"))
+        .with_key_binding(cmd_or_ctrl_shift("a")),
+        EditableBinding::new(
+            "workspace:jump_to_next_blocked_agent",
+            BindingDescription::new("Cockpit: Jump to Next Blocked Agent"),
+            WorkspaceAction::JumpToNextBlockedAgent,
+        )
+        .with_group(bindings::BindingGroup::Navigation.as_str())
+        .with_context_predicate(id!("Workspace"))
+        .with_key_binding(cmd_or_ctrl_shift("j")),
+        EditableBinding::new(
+            "workspace:refresh_cockpit_worktrees",
+            BindingDescription::new("Cockpit: Refresh Git Worktrees"),
+            WorkspaceAction::RefreshCockpitWorktrees,
+        )
+        .with_group(bindings::BindingGroup::Navigation.as_str())
+        .with_context_predicate(id!("Workspace")),
+        EditableBinding::new(
+            "workspace:open_cli_agents_config",
+            BindingDescription::new("Cockpit: Edit Custom CLI Agents Config"),
+            WorkspaceAction::OpenCliAgentsConfig,
+        )
+        .with_group(bindings::BindingGroup::Navigation.as_str())
+        .with_context_predicate(id!("Workspace")),
+        EditableBinding::new(
             LEFT_PANEL_PROJECT_EXPLORER_BINDING_NAME,
             BindingDescription::new("Left Panel: Project explorer"),
             WorkspaceAction::ToggleProjectExplorer,

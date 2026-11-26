@@ -1,7 +1,7 @@
 [package]
-authors = ["Warp Team <dev@warp.dev>"]
-default-run = "warp-oss"
-description = "The cloud-backed terminal for individuals and teams"
+authors.workspace = true
+default-run = "agent-cockpit"
+description = "Local-first multi-CLI agent cockpit and GPU-accelerated developer terminal"
 edition = "2024"
 autobins = false
 name = "warp"
@@ -13,39 +13,9 @@ license.workspace = true
 name = "warp"
 path = "src/lib.rs"
 
-# We define separate targets for each channel (stable, preview, dev) so that we can
-# bundle with its own icon, app name, and channel-specific configuration (such as
-# flag overrides). Otherwise these binaries are exactly identical to our main binary.
-
 [[bin]]
-name = "warp-oss"
-path = "src/bin/oss.rs"
-test = false
-
-[[bin]]
-name = "warp"
-path = "src/bin/local.rs"
-test = false
-
-[[bin]]
-name = "integration"
-path = "src/bin/integration.rs"
-test = false
-
-[[bin]]
-name = "stable"
-path = "src/bin/stable.rs"
-test = false
-
-[[bin]]
-name = "dev"
-path = "src/bin/dev.rs"
-test = false
-
-[[bin]]
-name = "preview"
-path = "src/bin/preview.rs"
-required-features = ["preview_channel"]
+name = "agent-cockpit"
+path = "src/bin/agent_cockpit.rs"
 test = false
 
 [dependencies]
@@ -230,7 +200,6 @@ vte.workspace = true
 walkdir.workspace = true
 warp-workflows.workspace = true
 warp_assets.workspace = true
-warp_channel_config.workspace = true
 warp_completer.workspace = true
 warp_core.workspace = true
 warp_errors = { workspace = true, features = ["reqwest-errors"] }
@@ -268,7 +237,7 @@ rmcp.workspace = true
 warp_isolation_platform.workspace = true
 warp_ripgrep.workspace = true
 warp_managed_secrets.workspace = true
-warp_multi_agent_client.workspace = true
+local_agent_cockpit.workspace = true
 local_control.workspace = true
 hashbrown.workspace = true
 rustc-hash.workspace = true
@@ -508,35 +477,29 @@ managed_mcp_credential_refresh = []
 factory_mcp = []
 preview_urls_mcp = []
 default = [
+    "skip_login",
+    "skip_firebase_anonymous_user",
     "agent_mode",
     "osc_hyperlinks",
-    "viewing_shared_sessions",
     "render_continuous_block_selections_with_single_border",
-    "shared_with_me",
-    "session_sharing_acls",
     "external_agent_mode_context",
     "shell_selector",
     "minimalist_ui",
-    "avatar_in_tab_bar",
     "full_screen_zen_mode",
     "workflow_aliases",
     "ligatures",
     "dynamic_workflow_enums",
     "rect_selection",
     "reload_stale_conversation_files",
-    "loginless_conversion",
-    "warp_packs",
     "ai_rules",
     "suggested_rules",
     "default_waterfall_mode",
     "am_workflows",
-    "autoupdate_ui_revamp",
     "render_agent_mode_output_markdown",
     "agent_mode_primary_xml",
     "agent_mode_pre_plan_xml",
     "command_correction_key",
     "kitty_images",
-    "global_ai_analytics_collection",
     "grep_tool",
     "validate_autosuggestions",
     "clear_autosuggestion_on_escape",
@@ -545,20 +508,17 @@ default = [
     "fast_forward_autoexecute_button",
     "image_as_context",
     "command_palette_file_search",
-    "usage_based_pricing",
     "ai_context_menu",
     "at_menu_outside_of_ai_mode",
     "agent_management_view",
     "agent_management_details_view",
     "interactive_conversation_management_view",
-    "shared_block_title_generation",
     "tab_close_button_on_left",
     "ai_resume_button",
     "code_find_replace",
     "ai_context_menu_code",
     "agent_decides_command_execution",
     "linked_code_blocks",
-    "drive_objects_as_context",
     "search_codebase_ui",
     "profiles_design_revamp",
     "multi_profile",
@@ -570,12 +530,9 @@ default = [
     "revert_diff_hunk",
     "code_review_save_changes",
     "create_project_flow",
-    "get_started_tab",
     "file_tree",
     "vim_code_editor",
-    "code_launch_modal",
     "allow_ignoring_input_suggestions",
-    "mcp_oauth",
     "expand_edit_to_pane",
     "fallback_model_load_output_messaging",
     "api_key_management",
@@ -586,47 +543,22 @@ default = [
     "diff_set_as_context",
     "summarize_conversation_command",
     "inline_code_review",
-    "web_search_ui",
-    "agent_shared_sessions",
-    "integration_command",
-    "artifact_command",
-    "conversation_api",
-    "cloud_environments",
-    "create_environment_slash_command",
     "code_review_find",
     "async_find",
-    "shared_session_long_running_commands",
     "mcp_grouped_server_context",
     "fork_from_command",
     "context_window_usage_v2",
     "context_window_usage_breakdown",
-    "ambient_agents_command_line",
-    "ambient_agents_image_upload",
-    "scheduled_ambient_agents",
-    "warp_managed_secrets",
     "v4a_file_diffs",
     "classic_completions",
     "force_classic_completions",
-    "team_api_keys",
     "named_agents",
     "agent_tips",
     "pluggable_notifications",
-    "agent_onboarding",
-    "account_first_onboarding",
     "global_search",
-    "cloud_conversations",
     "list_skills",
     "ask_user_question",
     "bundled_skills",
-    "ambient_agents_rtc",
-    "cloud_mode",
-    "cloud_mode_from_local_session",
-    "cloud_mode_image_context",
-    "agent_mode_computer_use",
-    "background_computer_use",
-    "oz_platform_skills",
-    "oz_identity_federation",
-    "sync_ambient_plans",
     "conversation_artifacts",
     "agent_view",
     "agent_view_block_context",
@@ -635,31 +567,21 @@ default = [
     "inline_history_menu",
     "inline_model_selector",
     "restore_prompt_on_inline_model_selector_search",
-    "oz_launch_modal",
-    "open_warp_launch_modal",
-    "orchestration_launch_modal",
-    "agent_cli_launch_modal",
     "new_tab_styling",
     "richtext_multiselect",
     "inline_profile_selector",
-    "web_fetch_ui",
-    "oz_changelog_updates",
     "skill_arguments",
     "incremental_auto_reload",
     "active_conversation_requires_interaction",
-    "figma_detection",
     "file_based_mcp",
     "inline_repo_menu",
     "kitty_keyboard_protocol",
     "inline_menu_headers",
-    "github_pr_prompt_chip",
     "conversations_as_context",
     "markdown_tables",
     "blocklist_markdown_table_rendering",
     "markdown_mermaid",
     "blocklist_markdown_images",
-    "pr_comments_v2",
-    "pr_comments_skill",
     "revert_to_checkpoints",
     "rewind_slash_command",
     "hoa_code_review",
@@ -676,48 +598,24 @@ default = [
     "grouped_tabs",
     "pinned_tabs",
     "agent_harness",
-    "hoa_onboarding_flow",
-    "hoa_remote_control",
     "codex_notifications",
     "codex_plugin",
     "trim_trailing_blank_lines",
-    "skip_firebase_anonymous_user",
     "settings_file",
     "directory_tab_colors",
-    "git_credential_refresh",
-    "factory_deferred_repositories",
-    "oz_handoff",
-    "handoff_local_cloud",
     "pending_user_query_indicator",
     "queue_slash_command",
     "queued_prompts_v2",
-    "cloud_mode_input_v2",
-    "cloud_mode_setup_v2",
-    "handoff_cloud_cloud",
-    "remote_codebase_indexing",
     "solo_user_byok",
     "custom_model_routers",
-    "supergrok",
-    "chatgpt_subscription",
-    "gemini_enterprise",
-    "billing_and_usage_page_v2",
-    "remote_code_review",
     "git_operations_in_code_review",
     "terminal_lifecycle_recovery",
-    "cloud_runners",
-    "cloud_agent_runners",
-    "cloud_agent_execution_config",
     "file_backed_execution_profiles",
-    "well_known_mcp_ids",
-    "managed_mcp_credential_refresh",
-    "factory_mcp",
-    "preview_urls_mcp",
     "ime_marked_text",
     "ctrl_c_cancels_third_party_harness",
     "shell_widget_handoff",
     "native_shell_completions",
     "history_search_ranking_v2",
-    "cloud_agent_shell_respawn",
     "acp_harness",
 ]
 # Enable this feature to automatically perform heap profiling.  NOTE: This will
@@ -744,7 +642,7 @@ grep_tool = []
 # feature set is for a minimal build of Warp, and we add on GUI-specific features here.
 # For the most part, including GUI code in headless builds is fine; the main use case is
 # for things that pull in external dependencies.
-gui = ["voice_input"]
+gui = ["voice_input", "warpui/experimental-wgpu-renderer"]
 nld_classifier_v1 = ["input_classifier/nld_classifier_v1"]
 nld_classifier_v2 = ["input_classifier/nld_classifier_v2"]
 nld_classifier_v3 = ["input_classifier/nld_classifier_v3"]
@@ -767,7 +665,6 @@ agent_mode_evals = [
     "rust-embed/debug-embed",
     "warpui/log_named_telemetry_events",
     "warp_logging/agent_mode_evals",
-    "warp_multi_agent_client/agent_mode_evals",
     "warp_server_client/agent_mode_evals",
 ]
 ambient_agents_command_line = []

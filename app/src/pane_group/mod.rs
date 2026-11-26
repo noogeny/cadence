@@ -2234,6 +2234,32 @@ impl PaneGroup {
         None
     }
 
+    /// Returns the `ViewHandle<TerminalView>` matching `terminal_view_id` if present.
+    pub fn find_terminal_view_by_id(
+        &self,
+        terminal_view_id: EntityId,
+        ctx: &AppContext,
+    ) -> Option<ViewHandle<TerminalView>> {
+        self.panes_of::<TerminalPane>()
+            .map(|pane| pane.terminal_view(ctx).clone())
+            .find(|tv| tv.id() == terminal_view_id)
+    }
+
+    /// Returns the currently focused terminal view in this pane group, falling back to
+    /// the first terminal pane if a non-terminal pane currently holds focus.
+    pub fn focused_or_first_terminal_view(
+        &self,
+        ctx: &AppContext,
+    ) -> Option<ViewHandle<TerminalView>> {
+        let focused = self.focused_pane_id(ctx);
+        if let Some(terminal_pane) = self.downcast_pane_by_id::<TerminalPane>(focused) {
+            return Some(terminal_pane.terminal_view(ctx).clone());
+        }
+        self.panes_of::<TerminalPane>()
+            .next()
+            .map(|pane| pane.terminal_view(ctx).clone())
+    }
+
     pub fn focused_pane_id(&self, ctx: &AppContext) -> PaneId {
         self.focus_state
             .read(ctx, |state, _| state.focused_pane_id())

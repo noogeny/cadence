@@ -537,6 +537,7 @@ use crate::workspace::view::launch_modal::{LaunchModal, LaunchModalEvent, OzLaun
 use crate::workspace::view::left_panel::{
     LeftPanelAction, LeftPanelEvent, LeftPanelView, ToolPanelView,
 };
+use crate::cockpit::{LocalCockpitEvent, LocalCockpitModel};
 use crate::workspace::view::openwarp_launch_modal::{
     OpenWarpLaunchModal, OpenWarpLaunchModalEvent,
 };
@@ -4387,12 +4388,13 @@ impl Workspace {
         self.left_panel_view.update(ctx, |lp, ctx| {
             // Restore which panel tab was active
             let active_view = match left_panel_snapshot.left_panel_displayed_tab {
+                LeftPanelDisplayedTab::AgentCockpit
+                | LeftPanelDisplayedTab::WarpDrive
+                | LeftPanelDisplayedTab::ConversationListView => ToolPanelView::AgentCockpit,
                 LeftPanelDisplayedTab::FileTree => ToolPanelView::ProjectExplorer,
                 LeftPanelDisplayedTab::GlobalSearch => ToolPanelView::GlobalSearch {
                     entry_focus: GlobalSearchEntryFocus::Results,
                 },
-                LeftPanelDisplayedTab::WarpDrive => ToolPanelView::WarpDrive,
-                LeftPanelDisplayedTab::ConversationListView => ToolPanelView::ConversationListView,
             };
             lp.restore_active_view_from_snapshot(active_view, ctx);
             lp.set_active_pane_group(pane_group.clone(), &self.working_directories_model, ctx);
@@ -6724,6 +6726,9 @@ impl Workspace {
 
     fn handle_left_panel_event(&mut self, event: &LeftPanelEvent, ctx: &mut ViewContext<Self>) {
         match event {
+            LeftPanelEvent::AgentCockpit(cockpit_event) => {
+                self.handle_local_cockpit_event(cockpit_event, ctx);
+            }
             LeftPanelEvent::FileTree(pane_group_event) => {
                 let pane_group = self.active_tab_pane_group().clone();
                 self.handle_file_tree_event(pane_group, pane_group_event, ctx);
@@ -6795,11 +6800,257 @@ impl Workspace {
                 );
             }
             LeftPanelEvent::SignInRequested => {
-                self.open_require_login_modal(AuthViewVariant::RequireLoginCloseable, ctx);
-                self.require_login_modal.update(ctx, |modal, ctx| {
-                    modal.start_sign_in(ctx);
-                });
+                // Local-only mode: no cloud sign-in flow.
             }
+        }
+    }
+
+    fn handle_local_cockpit_event(
+        &mut self,
+        event: &LocalCockpitEvent,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        match event {
+            LocalCockpitEvent::FocusTerminal { terminal_view_id } => {
+                if !self.focus_terminal_view_locally(*terminal_view_id, ctx) {
+                    self.focus_terminal_view_in_other_window(*terminal_view_id, ctx);
+                }
+            }
+            LocalCockpitEvent::InterruptTerminal { terminal_view_id } => {
+                self.interrupt_terminal_view(*terminal_view_id, ctx);
+            }
+            LocalCockpitEvent::OpenDiffForPath {
+                path,
+                terminal_view_id,
+            } => {
+                self.open_local_diff_for_path(path.clone(), *terminal_view_id, ctx);
+            }
+            LocalCockpitEvent::LaunchAgentInNewWorktree {
+                agent_id,
+                repo_dir,
+                branch_name,
+            } => {
+                let agent_id = agent_id.clone();
+                let repo_dir = repo_dir.clone();
+                let branch_name = branch_name.clone();
+                let _ = ctx.spawn(
+                    async move {
+                        blocking::unblock(move || {
+                            local_agent_cockpit::create_worktree(
+                                &repo_dir,
+                                &branch_name,
+                                None,
+                                None,
+                            )
+                        })
+                        .await
+                    },
+                    move |me, result, ctx| match result {
+                        Ok(wt) => {
+                            LocalCockpitModel::handle(ctx).update(ctx, |cockpit, ctx| {
+                                cockpit.refresh_worktrees(ctx);
+                            });
+                            me.launch_cli_agent_in_directory(&agent_id, wt.path.clone(), ctx);
+                            let branch_display = wt
+                                .branch
+                                .unwrap_or_else(|| wt.path.display().to_string());
+                            me.show_cockpit_toast(
+                                format!("Launched {agent_id} in worktree ({branch_display})"),
+                                false,
+                                ctx,
+                            );
+                        }
+                        Err(err) => {
+                            me.show_cockpit_toast(
+                                format!("Failed to create worktree: {err}"),
+                                true,
+                                ctx,
+                            );
+                        }
+                    },
+                );
+            }
+            LocalCockpitEvent::LaunchAgentInDirectory { agent_id, dir } => {
+                self.launch_cli_agent_in_directory(agent_id, dir.clone(), ctx);
+            }
+            LocalCockpitEvent::OpenDirectoryInNewTab { path } => {
+                self.open_directory_in_new_tab(path.clone(), ctx);
+            }
+            LocalCockpitEvent::RemoveWorktree {
+                repo_dir,
+                worktree_path,
+            } => {
+                let repo_dir = repo_dir.clone();
+                let worktree_path = worktree_path.clone();
+                let display = worktree_path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| worktree_path.display().to_string());
+                let _ = ctx.spawn(
+                    async move {
+                        blocking::unblock(move || {
+                            local_agent_cockpit::remove_worktree(&repo_dir, &worktree_path, false)
+                        })
+                        .await
+                    },
+                    move |me, result, ctx| match result {
+                        Ok(()) => {
+                            LocalCockpitModel::handle(ctx).update(ctx, |cockpit, ctx| {
+                                cockpit.refresh_worktrees(ctx);
+                            });
+                            me.show_cockpit_toast(format!("Removed worktree {display}"), false, ctx);
+                        }
+                        Err(err) => {
+                            me.show_cockpit_toast(
+                                format!("Cannot remove worktree: {err}"),
+                                true,
+                                ctx,
+                            );
+                        }
+                    },
+                );
+            }
+            LocalCockpitEvent::OpenCliAgentsConfig => {
+                self.open_cli_agents_config_in_editor(ctx);
+            }
+            LocalCockpitEvent::JumpToNextBlockedAgent => {
+                self.jump_to_next_blocked_agent(ctx);
+            }
+        }
+    }
+
+    fn show_cockpit_toast(&mut self, message: String, is_error: bool, ctx: &mut ViewContext<Self>) {
+        let toast = if is_error {
+            DismissibleToast::error(message)
+        } else {
+            DismissibleToast::default(message)
+        };
+        self.toast_stack.update(ctx, |view, ctx| {
+            view.add_ephemeral_toast(toast, ctx);
+        });
+    }
+
+    fn launch_cli_agent_in_directory(
+        &mut self,
+        agent_id: &str,
+        dir: PathBuf,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let launch_cmd = LocalCockpitModel::as_ref(ctx)
+            .registry()
+            .find_by_id(agent_id)
+            .map(|spec| spec.build_launch_command(None))
+            .unwrap_or_else(|| agent_id.to_string());
+
+        self.open_directory_in_new_tab(dir, ctx);
+        let active_pane_group = self.active_tab_pane_group().clone();
+        if let Some(terminal_view) = active_pane_group
+            .as_ref(ctx)
+            .focused_or_first_terminal_view(ctx)
+        {
+            terminal_view.update(ctx, |tv, ctx| {
+                tv.execute_command_or_set_pending(&launch_cmd, ctx);
+            });
+        }
+    }
+
+    fn interrupt_terminal_view(
+        &mut self,
+        terminal_view_id: EntityId,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        for tab in &self.tabs {
+            if let Some(tv) = tab
+                .pane_group
+                .as_ref(ctx)
+                .find_terminal_view_by_id(terminal_view_id, ctx)
+            {
+                tv.update(ctx, |terminal, ctx| {
+                    terminal.write_to_pty(vec![0x03], ctx);
+                });
+                self.show_cockpit_toast("Sent Ctrl-C interrupt to CLI agent".to_string(), false, ctx);
+                return;
+            }
+        }
+    }
+
+    fn open_local_diff_for_path(
+        &mut self,
+        path: PathBuf,
+        terminal_view_id: Option<EntityId>,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let repo_root = local_agent_cockpit::discover_repo_root(&path).unwrap_or(path);
+        let pane_group = self.active_tab_pane_group().clone();
+        let preferred_session = terminal_view_id.and_then(|tid| {
+            self.tabs.iter().find_map(|tab| {
+                tab.pane_group
+                    .as_ref(ctx)
+                    .find_terminal_view_by_id(tid, ctx)
+                    .and_then(|tv| tv.as_ref(ctx).active_block_session_id())
+            })
+        });
+        let repo_location = LocalOrRemotePath::Local(repo_root);
+        let diff_state_model = self.working_directories_model.update(ctx, |model, ctx| {
+            model.get_or_create_diff_state_model(repo_location.clone(), preferred_session, ctx)
+        });
+        if let Some(diff_state_model) = diff_state_model {
+            let context = CodeReviewPaneContext {
+                repo_path: Some(repo_location),
+                diff_state_model,
+            };
+            self.open_right_panel(
+                &context,
+                &pane_group,
+                CodeReviewPaneEntrypoint::RightPanel,
+                None,
+                ctx,
+            );
+        } else {
+            self.show_cockpit_toast(
+                "No Git repository found for diff review".to_string(),
+                true,
+                ctx,
+            );
+        }
+    }
+
+    fn open_cli_agents_config_in_editor(&mut self, ctx: &mut ViewContext<Self>) {
+        let path = local_agent_cockpit::default_cli_agents_config_path();
+        if let Err(err) = local_agent_cockpit::ensure_sample_config_file(&path) {
+            self.show_cockpit_toast(
+                format!("Failed to initialize cli_agents.toml: {err}"),
+                true,
+                ctx,
+            );
+            return;
+        }
+        #[cfg(feature = "local_fs")]
+        self.open_code(
+            CodeSource::CommandPalette {
+                location: LocalOrRemotePath::Local(path),
+            },
+            crate::util::openable_file_type::EditorLayout::SplitPane,
+            None,
+            false,
+            &[],
+            ctx,
+        );
+    }
+
+    fn jump_to_next_blocked_agent(&mut self, ctx: &mut ViewContext<Self>) {
+        let next_terminal = LocalCockpitModel::handle(ctx)
+            .update(ctx, |cockpit, _| cockpit.next_attention_terminal_id());
+        if let Some(terminal_view_id) = next_terminal {
+            if !self.focus_terminal_view_locally(terminal_view_id, ctx) {
+                self.focus_terminal_view_in_other_window(terminal_view_id, ctx);
+            }
+        } else {
+            self.show_cockpit_toast(
+                "All local CLI agents are running smoothly (none blocked)".to_string(),
+                false,
+                ctx,
+            );
         }
     }
 
@@ -20815,8 +21066,9 @@ impl Workspace {
                         .left_panel_views
                         .first()
                         .copied()
-                        .unwrap_or(ToolPanelView::WarpDrive)
+                        .unwrap_or(ToolPanelView::AgentCockpit)
                     {
+                        ToolPanelView::AgentCockpit => "Agent Cockpit",
                         ToolPanelView::ProjectExplorer => "Project explorer",
                         ToolPanelView::GlobalSearch { .. } => "Global search",
                         ToolPanelView::WarpDrive => "Warp Drive",
@@ -20869,8 +21121,9 @@ impl Workspace {
                 .left_panel_views
                 .first()
                 .copied()
-                .unwrap_or(ToolPanelView::WarpDrive)
+                .unwrap_or(ToolPanelView::AgentCockpit)
             {
+                ToolPanelView::AgentCockpit => "Agent Cockpit",
                 ToolPanelView::ProjectExplorer => "Project explorer",
                 ToolPanelView::GlobalSearch { .. } => "Global search",
                 ToolPanelView::WarpDrive => "Warp Drive",
@@ -24067,16 +24320,11 @@ impl Workspace {
         }
     }
 
-    /// Computes the list of available left panel views based on current AI settings and feature flags.
+    /// Computes the list of available local-only left panel views.
     fn compute_left_panel_views(ctx: &AppContext) -> Vec<ToolPanelView> {
-        let mut views = vec![];
+        let mut views = vec![ToolPanelView::AgentCockpit];
         if cfg!(feature = "local_fs") && *CodeSettings::as_ref(ctx).show_project_explorer.value() {
             views.push(ToolPanelView::ProjectExplorer);
-        }
-        if FeatureFlag::AgentViewConversationListView.is_enabled()
-            && *AISettings::as_ref(ctx).show_conversation_history
-        {
-            views.push(ToolPanelView::ConversationListView);
         }
         if cfg!(feature = "local_fs")
             && FeatureFlag::GlobalSearch.is_enabled()
@@ -24085,9 +24333,6 @@ impl Workspace {
             views.push(ToolPanelView::GlobalSearch {
                 entry_focus: GlobalSearchEntryFocus::Results,
             });
-        }
-        if *WarpDriveSettings::as_ref(ctx).enable_warp_drive {
-            views.push(ToolPanelView::WarpDrive);
         }
         views
     }
@@ -26422,6 +26667,28 @@ impl TypedActionView for Workspace {
                         });
                     },
                 );
+            }
+            ToggleAgentCockpit => {
+                let is_showing =
+                    self.left_panel_view.as_ref(ctx).active_view() == ToolPanelView::AgentCockpit;
+                self.toggle_left_panel_view(&LeftPanelAction::AgentCockpit, is_showing, ctx);
+            }
+            JumpToNextBlockedAgent => {
+                self.jump_to_next_blocked_agent(ctx);
+            }
+            RefreshCockpitWorktrees => {
+                LocalCockpitModel::handle(ctx).update(ctx, |cockpit, ctx| {
+                    cockpit.reload_registry(ctx);
+                    cockpit.refresh_worktrees(ctx);
+                });
+                self.show_cockpit_toast(
+                    "Refreshed Git worktrees & CLI agent registry".to_string(),
+                    false,
+                    ctx,
+                );
+            }
+            OpenCliAgentsConfig => {
+                self.open_cli_agents_config_in_editor(ctx);
             }
             ToggleProjectExplorer => {
                 if *CodeSettings::as_ref(ctx).show_project_explorer {

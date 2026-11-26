@@ -6594,12 +6594,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "http-range-header"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ce4ef31cda248bbdb6e6820603b82dfcd9e833db65a43e997a0ccec777d11fe"
-
-[[package]]
 name = "http_client"
 version = "0.0.0"
 dependencies = [
@@ -7150,52 +7144,6 @@ dependencies = [
  "js-sys",
  "wasm-bindgen",
  "web-sys",
-]
-
-[[package]]
-name = "integration"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "app-installation-detection",
- "backtrace",
- "cfg-if",
- "chrono",
- "clap",
- "command",
- "diesel",
- "directories",
- "float-cmp",
- "instant",
- "itertools 0.14.0",
- "lazy_static",
- "log",
- "mockito",
- "nix 0.26.4",
- "parking_lot",
- "pathfinder_geometry",
- "rand 0.8.6",
- "regex",
- "rust-embed 8.7.2",
- "serde",
- "serde_json",
- "settings",
- "simplelog",
- "strum 0.27.1",
- "strum_macros 0.27.1",
- "sum_tree",
- "sysinfo",
- "version-compare",
- "warp",
- "warp-command-signatures",
- "warp-workflows",
- "warp_cli",
- "warp_core",
- "warp_multi_agent_api",
- "warpui",
- "warpui_core",
- "warpui_extras",
- "whoami",
 ]
 
 [[package]]
@@ -8002,6 +7950,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4d873d7c67ce09b42110d801813efbc9364414e356be9935700d368351657487"
 
 [[package]]
+name = "local_agent_cockpit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "command",
+ "dirs 6.0.0",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.17",
+ "toml_edit 0.25.6+spec-1.1.0",
+]
+
+[[package]]
 name = "local_control"
 version = "0.0.0"
 dependencies = [
@@ -8276,17 +8240,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "62bb907fe88d54d8d9ce32a3cceab4218ed2f6b7d35617cafe9adf84e43919cb"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "managed_secrets_wasm"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "warp_managed_secrets",
- "wasm-bindgen",
- "web-sys",
 ]
 
 [[package]]
@@ -12877,20 +12830,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "serve-wasm"
-version = "0.1.0"
-dependencies = [
- "axum",
- "axum-extra",
- "clap",
- "tokio",
- "tower",
- "tower-http",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "session-sharing-protocol"
 version = "0.0.0"
 source = "git+https://github.com/warpdotdev/session-sharing-protocol.git?rev=f86afe16e65a56ecb9c062c961fcd91167192e9f#f86afe16e65a56ecb9c062c961fcd91167192e9f"
@@ -14676,12 +14615,7 @@ dependencies = [
  "http 1.4.0",
  "http-body 1.0.1",
  "http-body-util",
- "http-range-header",
- "httpdate",
  "iri-string",
- "mime",
- "mime_guess",
- "percent-encoding",
  "pin-project-lite",
  "tokio",
  "tokio-util",
@@ -15619,6 +15553,7 @@ dependencies = [
  "libc",
  "libsqlite3-sys",
  "line-ending",
+ "local_agent_cockpit",
  "local_control",
  "log",
  "log-panics",
@@ -15754,7 +15689,6 @@ dependencies = [
  "warp-command-signatures",
  "warp-workflows",
  "warp_assets",
- "warp_channel_config",
  "warp_cli",
  "warp_completer",
  "warp_core",
@@ -15767,7 +15701,6 @@ dependencies = [
  "warp_logging",
  "warp_managed_secrets",
  "warp_multi_agent_api",
- "warp_multi_agent_client",
  "warp_ripgrep",
  "warp_search_core",
  "warp_server_auth",
@@ -15852,15 +15785,6 @@ dependencies = [
  "anyhow",
  "rust-embed 8.7.2",
  "warpui_core",
-]
-
-[[package]]
-name = "warp_channel_config"
-version = "0.0.0"
-dependencies = [
- "command",
- "serde_json",
- "warp_core",
 ]
 
 [[package]]
@@ -16202,24 +16126,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "warp_multi_agent_client"
-version = "0.1.0"
-dependencies = [
- "aha-reqwest-eventsource",
- "anyhow",
- "base64 0.22.1",
- "cfg-if",
- "futures",
- "prost",
- "thiserror 2.0.17",
- "tracing",
- "tracing-futures",
- "warp_core",
- "warp_multi_agent_api",
- "warp_server_client",
-]
-
-[[package]]
 name = "warp_ripgrep"
 version = "0.1.0"
 dependencies = [
@@ -16479,7 +16385,6 @@ dependencies = [
  "vec1",
  "vim",
  "warp",
- "warp_channel_config",
  "warp_completer",
  "warp_core",
  "warp_editor",
@@ -16778,12 +16683,6 @@ checksum = "5428f8bf88ea5ddc08faddef2ac4a67e390b88186c703ce6dbd955e1c145aca5"
 dependencies = [
  "wit-bindgen",
 ]
-
-[[package]]
-name = "wasite"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8dad83b4f25e74f184f64c43b150b91efe7647395b42289f38e50566d82855b"
 
 [[package]]
 name = "wasm-bindgen"
@@ -17387,17 +17286,6 @@ dependencies = [
  "home",
  "once_cell",
  "rustix 0.38.44",
-]
-
-[[package]]
-name = "whoami"
-version = "1.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "372d5b87f58ec45c384ba03563b03544dc5fadc3983e434b286913f5b4a9bb6d"
-dependencies = [
- "redox_syscall 0.5.7",
- "wasite",
- "web-sys",
 ]
 
 [[package]]

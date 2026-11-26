@@ -699,6 +699,10 @@ pub enum WorkspaceAction {
     NewCodeFile,
     NavigatePrevPaneOrPanel,
     NavigateNextPaneOrPanel,
+    ToggleAgentCockpit,
+    JumpToNextBlockedAgent,
+    RefreshCockpitWorktrees,
+    OpenCliAgentsConfig,
     ToggleProjectExplorer,
     OpenProjectExplorer,
     ToggleGlobalSearch,
@@ -1171,6 +1175,10 @@ impl WorkspaceAction {
             | JumpToLatestToast
             | NavigatePrevPaneOrPanel
             | NavigateNextPaneOrPanel
+            | ToggleAgentCockpit
+            | JumpToNextBlockedAgent
+            | RefreshCockpitWorktrees
+            | OpenCliAgentsConfig
             | ToggleProjectExplorer
             | OpenProjectExplorer
             | ToggleGlobalSearch
