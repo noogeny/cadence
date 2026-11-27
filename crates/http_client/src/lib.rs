@@ -46,12 +46,6 @@ pub mod headers {
     /// Custom Warp header indicating the client role. We don't use the User-Agent header
     /// because it can't be set from WASM.
     pub(crate) const WARP_CLIENT_ID: &str = "X-Warp-Client-ID";
-
-    /// Custom Warp header carrying the client's current OTEL span context in W3C
-    /// `traceparent` wire format. It is deliberately distinct from the standard
-    /// `traceparent` header so the server links its request span to the client
-    /// span rather than reparenting the server span under the client trace.
-    pub(crate) const TRACE_LINK_HEADER: &str = "X-Warp-Traceparent";
 }
 
 /// The environment variable containing extra HTTP headers to attach to requests.
