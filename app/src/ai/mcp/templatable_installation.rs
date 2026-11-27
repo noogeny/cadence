@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use siphasher::sip::SipHasher;
 use uuid::Uuid;
 use warp_errors::report_error;
-use warp_managed_secrets::ManagedSecretValue;
+use crate::ai::auth_secret_types::ManagedSecretValue;
 
 use crate::ai::mcp::{TemplatableMCPServer, TemplateVariable};
 

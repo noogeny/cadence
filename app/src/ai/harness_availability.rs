@@ -7,8 +7,7 @@ use warp_cli::agent::Harness;
 use warp_core::features::FeatureFlag;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::report_error;
-use warp_managed_secrets::ManagedSecretValue;
-use warp_managed_secrets::client::SecretOwner;
+use crate::ai::auth_secret_types::{ManagedSecretValue, SecretOwner};
 use warpui::{Entity, ModelContext, RequestState, SingletonEntity};
 
 use crate::ai::harness_display;
@@ -20,7 +19,6 @@ use crate::server::retry_strategies::{
     OUT_OF_BAND_REQUEST_RETRY_STRATEGY, is_transient_graphql_or_http_error,
 };
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::managed_secrets::AppManagedSecretManager as ManagedSecretManager;
 use crate::server::team_scope::RequestTeamScope;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces, UserWorkspacesEvent};
 
@@ -238,66 +236,11 @@ impl HarnessAvailabilityModel {
         harness: Harness,
         ctx: &mut ModelContext<Self>,
     ) {
-        let Some(agent_harness) = harness_to_graphql_harness(harness) else {
-            return;
-        };
-
-        if !AuthStateProvider::as_ref(ctx).get().is_logged_in() {
-            return;
-        }
-
         let cache_key = AuthSecretCacheKey::new(team_scope, harness);
-        let request_team_scope = RequestTeamScope::from_scope(team_scope);
         self.auth_secrets
-            .insert(cache_key, AuthSecretFetchState::Loading);
+            .insert(cache_key, AuthSecretFetchState::Loaded(Vec::new()));
         self.auth_secret_retry_after.remove(&cache_key);
-
-        let api = ServerApiProvider::as_ref(ctx).get_managed_secrets_client();
-        ctx.spawn_with_retry_on_error_when(
-            move || {
-                let api = api.clone();
-                let agent_harness = agent_harness.clone();
-                async move {
-                    api.list_harness_auth_secrets(&request_team_scope, agent_harness)
-                        .await
-                }
-            },
-            OUT_OF_BAND_REQUEST_RETRY_STRATEGY,
-            is_transient_graphql_or_http_error,
-            move |me,
-                  result: RequestState<Vec<warp_graphql::managed_secrets::ManagedSecret>>,
-                  ctx| {
-                match result {
-                    RequestState::RequestSucceeded(secrets) => {
-                        let entries = secrets
-                            .into_iter()
-                            .map(|s| AuthSecretEntry {
-                                owner: secret_owner_from_space(&s.owner),
-                                name: s.name,
-                            })
-                            .collect();
-                        me.auth_secrets
-                            .insert(cache_key, AuthSecretFetchState::Loaded(entries));
-                        me.auth_secret_retry_after.remove(&cache_key);
-                        ctx.emit(HarnessAvailabilityEvent::AuthSecretsChanged);
-                    }
-                    RequestState::RequestFailedRetryPending(e) => {
-                        log::warn!("Failed to fetch harness auth secrets; retrying: {e:#}");
-                    }
-                    RequestState::RequestFailed(e) => {
-                        let msg = e.to_string();
-                        report_error!(e.context("Failed to fetch harness auth secrets"));
-                        me.auth_secrets
-                            .insert(cache_key, AuthSecretFetchState::Failed(msg));
-                        me.auth_secret_retry_after.insert(
-                            cache_key,
-                            Instant::now() + AUTH_SECRET_FETCH_FAILURE_COOLDOWN,
-                        );
-                        ctx.emit(HarnessAvailabilityEvent::AuthSecretsChanged);
-                    }
-                }
-            },
-        );
+        ctx.emit(HarnessAvailabilityEvent::AuthSecretsChanged);
     }
 
     fn invalidate_auth_secrets(&mut self) {
@@ -325,32 +268,8 @@ impl HarnessAvailabilityModel {
         owner: SecretOwner,
         ctx: &mut ModelContext<Self>,
     ) {
-        let cache_key = AuthSecretCacheKey::new(team_scope, harness);
-        let request_team_scope = RequestTeamScope::from_scope(team_scope);
-        let manager = ManagedSecretManager::handle(ctx);
-        let create_future =
-            manager
-                .as_ref(ctx)
-                .create_secret(request_team_scope, owner, name, value, None);
-        ctx.spawn(create_future, move |me, result, ctx| match result {
-            Ok(secret) => {
-                let entry = AuthSecretEntry {
-                    name: secret.name.clone(),
-                    owner: secret_owner_from_space(&secret.owner),
-                };
-                me.insert_created_auth_secret_entry(cache_key, entry);
-                ctx.emit(HarnessAvailabilityEvent::AuthSecretsChanged);
-                ctx.emit(HarnessAvailabilityEvent::AuthSecretCreated {
-                    harness,
-                    name: secret.name,
-                });
-            }
-            Err(e) => {
-                let msg = e.to_string();
-                report_error!(e.context("Failed to create harness auth secret"));
-                ctx.emit(HarnessAvailabilityEvent::AuthSecretCreationFailed { error: msg });
-            }
-        });
+        let _ = (team_scope, harness, name, value, owner);
+        ctx.emit(HarnessAvailabilityEvent::AuthSecretCreationFailed { error: "Cloud managed secrets removed in local-only Cadence".to_string() });
     }
 
     pub fn delete_auth_secret<S: TeamScope + ?Sized>(
@@ -361,34 +280,8 @@ impl HarnessAvailabilityModel {
         owner: SecretOwner,
         ctx: &mut ModelContext<Self>,
     ) {
-        let cache_key = AuthSecretCacheKey::new(team_scope, harness);
-        let request_team_scope = RequestTeamScope::from_scope(team_scope);
-        let manager = ManagedSecretManager::handle(ctx);
-        let delete_future =
-            manager
-                .as_ref(ctx)
-                .delete_secret(request_team_scope, owner.clone(), name.clone());
-        ctx.spawn(delete_future, move |me, result, ctx| match result {
-            Ok(()) => {
-                me.remove_deleted_auth_secret_entries(cache_key, &name, &owner);
-                ctx.emit(HarnessAvailabilityEvent::AuthSecretsChanged);
-                ctx.emit(HarnessAvailabilityEvent::AuthSecretDeleted {
-                    harness,
-                    name,
-                    owner,
-                });
-            }
-            Err(e) => {
-                let msg = e.to_string();
-                report_error!(e.context("Failed to delete harness auth secret"));
-                ctx.emit(HarnessAvailabilityEvent::AuthSecretDeletionFailed {
-                    harness,
-                    name,
-                    owner,
-                    error: msg,
-                });
-            }
-        });
+        let _ = team_scope;
+        ctx.emit(HarnessAvailabilityEvent::AuthSecretDeletionFailed { harness, name, owner, error: "Cloud managed secrets removed in local-only Cadence".to_string() });
     }
 
     fn insert_created_auth_secret_entry(

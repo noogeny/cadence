@@ -7,10 +7,8 @@ pub mod factory;
 pub mod harness_support;
 pub mod integrations;
 pub mod managed_mcp;
-pub mod managed_secrets;
 pub mod object;
 pub(crate) mod presigned_upload;
-pub mod prewarmed_sandbox;
 pub mod referral;
 pub mod team;
 #[cfg(feature = "tui")]
@@ -32,7 +30,6 @@ use chrono::{DateTime, FixedOffset, Utc};
 use factory::FactoryClient;
 use instant::Instant;
 use managed_mcp::ManagedMcpClient;
-use managed_secrets::AppManagedSecretsClient;
 use non_structural_derive::non_structural_derive;
 use object::ObjectClient;
 use parking_lot::Mutex;
@@ -1568,10 +1565,6 @@ impl ServerApiProvider {
         self.server_api.clone()
     }
 
-    pub fn get_managed_secrets_client(&self) -> Arc<AppManagedSecretsClient> {
-        self.server_api.clone()
-    }
-
     #[cfg_attr(target_family = "wasm", expect(dead_code))]
     pub fn get_managed_mcp_client(&self) -> Arc<dyn ManagedMcpClient> {
         self.server_api.clone()
@@ -1592,13 +1585,6 @@ impl ServerApiProvider {
         self.server_api.clone()
     }
 
-    /// Returns the standby API client with the app's shared authentication state.
-    #[cfg_attr(target_family = "wasm", expect(dead_code))]
-    pub fn get_prewarmed_sandbox_client(
-        &self,
-    ) -> Arc<dyn prewarmed_sandbox::PrewarmedSandboxClient> {
-        self.server_api.clone()
-    }
 }
 
 impl Entity for ServerApiProvider {

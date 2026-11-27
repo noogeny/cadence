@@ -1,7 +1,44 @@
 use anyhow::{Result, anyhow};
 use warp_cli::agent::Harness;
 use warp_graphql::managed_secrets::ManagedSecretType;
-use warp_managed_secrets::ManagedSecretValue;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum SecretOwner {
+    CurrentUser,
+    Team { team_uid: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ManagedSecretValue {
+    RawValue { value: String },
+    AnthropicApiKey { api_key: String },
+    AnthropicBedrockApiKey { api_key: String, region: String },
+    AnthropicBedrockAccessKey {
+        access_key_id: String,
+        secret_access_key: String,
+        session_token: Option<String>,
+        region: String,
+    },
+    OpenaiApiKey { api_key: String, base_url: Option<String> },
+}
+
+impl ManagedSecretValue {
+    pub fn anthropic_api_key(api_key: String) -> Self { Self::AnthropicApiKey { api_key } }
+    pub fn anthropic_bedrock_api_key(api_key: String, region: String) -> Self {
+        Self::AnthropicBedrockApiKey { api_key, region }
+    }
+    pub fn anthropic_bedrock_access_key(
+        access_key_id: String,
+        secret_access_key: String,
+        session_token: Option<String>,
+        region: String,
+    ) -> Self {
+        Self::AnthropicBedrockAccessKey { access_key_id, secret_access_key, session_token, region }
+    }
+    pub fn openai_api_key(api_key: String, base_url: Option<String>) -> Self {
+        Self::OpenaiApiKey { api_key, base_url }
+    }
+}
 
 pub struct AuthSecretTypeField {
     pub label: &'static str,

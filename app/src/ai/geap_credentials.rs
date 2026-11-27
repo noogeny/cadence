@@ -8,12 +8,10 @@ use futures::channel::oneshot;
 use serde::{Deserialize, Serialize};
 use vec1::vec1;
 use warp_errors::report_error;
-use warp_managed_secrets::client::{IdentityTokenOptions, TaskIdentityToken};
 use warpui::r#async::Timer;
 use warpui::{AppContext, ModelContext, SingletonEntity};
 
 use crate::auth::AuthStateProvider;
-use crate::server::server_api::managed_secrets::AppManagedSecretManager as ManagedSecretManager;
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::workspaces::user_workspaces::{
     GeminiEnterpriseBackgroundHost, TeamScope, UserWorkspaces, UserWorkspacesEvent,
@@ -230,82 +228,8 @@ fn refresh_geap_credentials_with_options(
     waiter: Option<oneshot::Sender<GeapRefreshOutcome>>,
     ctx: &mut ModelContext<ApiKeyManager>,
 ) {
-    let minted_for = match current_geap_policy_for_any_team(ctx) {
-        GeapPolicy::Disabled => {
-            manager.set_geap_credentials_state(GeapCredentialsState::Disabled, ctx);
-            return;
-        }
-        GeapPolicy::Unconfigured => {
-            manager.set_geap_credentials_state(GeapCredentialsState::Unconfigured, ctx);
-            return;
-        }
-        GeapPolicy::Conflicting(team_names) => {
-            manager.set_geap_credentials_state(
-                GeapCredentialsState::ConflictingAcrossTeams { team_names },
-                ctx,
-            );
-            return;
-        }
-        GeapPolicy::Mintable(binding) => binding,
-    };
-    if matches!(
-        manager.geap_credentials_state(),
-        GeapCredentialsState::Refreshing { .. }
-    ) {
-        return;
-    }
-    if !force
-        && let GeapCredentialsState::Loaded {
-            credentials,
-            minted_for: current_binding,
-            ..
-        } = manager.geap_credentials_state()
-        && *current_binding == minted_for
-        && !credentials.needs_refresh()
-    {
-        return;
-    }
-    let previous = match manager.geap_credentials_state() {
-        GeapCredentialsState::Loaded {
-            credentials,
-            minted_for: current_binding,
-            ..
-        } if *current_binding == minted_for => Some((credentials.clone(), current_binding.clone())),
-        _ => None,
-    };
-    log::info!(
-        "GEAP: minting credentials (audience={}, force={force})",
-        minted_for.audience
-    );
-    manager.install_geap_refresh_waiter(waiter);
-    manager.set_geap_credentials_state(GeapCredentialsState::Refreshing { previous }, ctx);
-
-    // Leg 1: every mint — initial or re-mint, timer/trigger/forced — starts
-    // with a brand-new Warp OIDC JWT, consumed exactly once by the STS
-    // exchange below and never cached across mints.
-    let token_future = ManagedSecretManager::handle(ctx)
-        .as_ref(ctx)
-        .issue_task_identity_token(
-            None,
-            IdentityTokenOptions {
-                audience: minted_for.audience.clone(),
-                requested_duration: GEAP_IDENTITY_TOKEN_DURATION,
-                subject_template: vec1!["principal".to_string()],
-            },
-        );
-    let binding = minted_for.clone();
-    let _ = ctx.spawn(
-        async move {
-            let identity_token =
-                token_future
-                    .await
-                    .map_err(|err| LoadGeapCredentialsError::MintIdentityToken {
-                        detail: format!("{err:#}"),
-                    })?;
-            exchange_identity_token_for_geap_credentials(identity_token, &binding).await
-        },
-        move |manager, result, ctx| apply_geap_mint_result(manager, result, minted_for, force, ctx),
-    );
+    let _ = (force, waiter);
+    manager.set_geap_credentials_state(GeapCredentialsState::Disabled, ctx);
 }
 
 fn apply_geap_mint_result(
@@ -504,111 +428,7 @@ struct GenerateAccessTokenResponse {
 /// Legs 2 and 3 of the mint: exchanges the Warp OIDC JWT at Google STS for a
 /// federated token, then (when configured) impersonates the workspace's
 /// service account for the final ~1h access token.
-async fn exchange_identity_token_for_geap_credentials(
-    identity_token: TaskIdentityToken,
-    binding: &GeapMintBinding,
-) -> Result<GeapCredentials, LoadGeapCredentialsError> {
-    // STS token exchange.
-    let response = http_client::Client::new()
-        .post(STS_TOKEN_URL)
-        .form(&StsTokenExchangeRequest {
-            grant_type: TOKEN_EXCHANGE_GRANT_TYPE,
-            audience: &binding.audience,
-            scope: CLOUD_PLATFORM_SCOPE,
-            requested_token_type: ACCESS_TOKEN_TYPE,
-            subject_token: &identity_token.token,
-            subject_token_type: ID_TOKEN_TYPE,
-        })
-        .timeout(GEAP_MINT_REQUEST_TIMEOUT)
-        .send()
-        .await
-        .map_err(|err| LoadGeapCredentialsError::ExchangeToken {
-            status: None,
-            detail: format!("request failed: {err:#}"),
-        })?;
-    let status = response.status();
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        return Err(LoadGeapCredentialsError::ExchangeToken {
-            status: Some(status.as_u16()),
-            detail: body,
-        });
-    }
-    let sts_response: StsTokenExchangeResponse =
-        response
-            .json()
-            .await
-            .map_err(|err| LoadGeapCredentialsError::ExchangeToken {
-                status: None,
-                detail: format!("failed to parse the STS response: {err:#}"),
-            })?;
-    log::info!(
-        "GEAP: STS exchange succeeded (audience={})",
-        binding.audience
-    );
 
-    let federated_expires_at = sts_expires_at(
-        sts_response.expires_in,
-        SystemTime::from(identity_token.expires_at),
-        SystemTime::now(),
-    );
-
-    let GeapFederation::ServiceAccount { email: sa_email } = &binding.federation else {
-        // DirectWif: no impersonation — the federated STS token is used directly.
-        return Ok(GeapCredentials::new(
-            sts_response.access_token,
-            Some(federated_expires_at),
-        ));
-    };
-
-    // Leg 3: SA impersonation. IAM authorizes this only if the pool identity
-    // holds `roles/iam.workloadIdentityUser` on the SA — the customer's
-    // control point for who may become the SA.
-    let url = IAM_GENERATE_ACCESS_TOKEN_URL.replace("{sa_email}", sa_email);
-    let response = http_client::Client::new()
-        .post(&url)
-        .bearer_auth(&sts_response.access_token)
-        .json(&GenerateAccessTokenRequest {
-            scope: vec![CLOUD_PLATFORM_SCOPE.to_string()],
-            lifetime: SA_ACCESS_TOKEN_LIFETIME.to_string(),
-        })
-        .timeout(GEAP_MINT_REQUEST_TIMEOUT)
-        .send()
-        .await
-        .map_err(|err| LoadGeapCredentialsError::ImpersonateServiceAccount {
-            status: None,
-            detail: format!("request failed: {err:#}"),
-        })?;
-    let status = response.status();
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        return Err(LoadGeapCredentialsError::ImpersonateServiceAccount {
-            status: Some(status.as_u16()),
-            detail: body,
-        });
-    }
-    let impersonation: GenerateAccessTokenResponse = response.json().await.map_err(|err| {
-        LoadGeapCredentialsError::ImpersonateServiceAccount {
-            status: None,
-            detail: format!("failed to parse the impersonation response: {err:#}"),
-        }
-    })?;
-    let expires_at =
-        parse_generate_access_token_expiry(&impersonation.expire_time).map_err(|detail| {
-            LoadGeapCredentialsError::ImpersonateServiceAccount {
-                status: None,
-                detail,
-            }
-        })?;
-    log::info!(
-        "GEAP: service account impersonation succeeded (audience={})",
-        binding.audience
-    );
-    Ok(GeapCredentials::new(
-        impersonation.access_token,
-        Some(expires_at),
-    ))
-}
 
 fn sts_expires_at(
     expires_in: Option<u64>,

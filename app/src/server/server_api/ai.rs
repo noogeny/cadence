@@ -2150,7 +2150,7 @@ impl ServerApi {
             .then(|| task_id.to_owned());
         Ok(ExecutionBootstrapData {
             config,
-            secrets: super::managed_secrets::task_secrets_from_result(response.task_secrets),
+            secrets: Ok(HashMap::new()),
             attachments,
         })
     }
