@@ -92,7 +92,6 @@ mod set_default_model_modal;
 mod settings_file_footer;
 pub(crate) mod settings_page;
 mod telemetry;
-pub mod update_environment_form;
 mod warp_agent_page;
 mod warpify_page;
 
