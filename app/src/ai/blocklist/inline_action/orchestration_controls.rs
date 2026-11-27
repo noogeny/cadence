@@ -48,7 +48,6 @@ pub use crate::ai::orchestration::{
 };
 use crate::appearance::Appearance;
 use crate::menu::{MenuItem, MenuItemFields};
-use crate::server::experiments::{ServerExperiment, ServerExperiments};
 use crate::ui_components::blended_colors;
 use crate::ui_components::icons::Icon;
 use crate::view_components::FilterableDropdown;
@@ -77,10 +76,8 @@ const AUTH_SECRET_CREATE_NEW_LABEL: &str = "New API key…";
 /// Both the feature flag and the server-side experiment test arm are required.
 /// Keeping this predicate here ensures the picker creation and rendering paths
 /// use the same gate.
-pub fn runner_controls_enabled(ctx: &AppContext) -> bool {
-    FeatureFlag::CloudAgentRunners.is_enabled()
-        && ServerExperiments::as_ref(ctx)
-            .is_experiment_enabled(&ServerExperiment::MacosRunnersExperiment)
+pub fn runner_controls_enabled(_ctx: &AppContext) -> bool {
+    false
 }
 
 /// Resolves the default environment visible to the current window.

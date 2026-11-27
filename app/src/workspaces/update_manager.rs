@@ -549,7 +549,6 @@ impl TeamUpdateManager {
             Ok(user_workspaces_access) => {
                 let workspaces = user_workspaces_access.workspaces;
                 let joinable_teams = user_workspaces_access.joinable_teams;
-                let experiments = user_workspaces_access.experiments;
                 let user_tier = user_workspaces_access.user_tier;
 
                 if let Some(availability) = user_workspaces_access.ai_credit_availability {
@@ -574,12 +573,6 @@ impl TeamUpdateManager {
                     };
                 } else if let Some(workspace_uid) = workspaces.first().map(|w| w.uid) {
                     self.set_current_workspace_uid(workspace_uid, ctx);
-                }
-
-                if let Some(experiments) = experiments {
-                    ServerApiProvider::handle(ctx).update(ctx, |provider, ctx| {
-                        provider.handle_experiments_fetched(experiments, ctx);
-                    });
                 }
 
                 // Update sqlite

@@ -1,4 +1,3 @@
-use onboarding::SelectedSettings;
 use warp_core::execution_mode::AppExecutionMode;
 use warpui::{SingletonEntity as _, ViewContext};
 
@@ -9,7 +8,7 @@ use crate::terminal::view::{
 use crate::workspace::{OneTimeModalModel, Workspace};
 use crate::{FeatureFlag, terminal};
 
-/// Configuration for starting the agent onboarding tutorial.
+/// Configuration for starting the agent onboarding tutorial (disabled in local-only Cadence).
 #[derive(Debug, Clone)]
 pub enum OnboardingTutorial {
     /// Start tutorial without a project context.
@@ -17,7 +16,7 @@ pub enum OnboardingTutorial {
 }
 
 impl OnboardingTutorial {
-    /// Extracts the onboarding intention from any tutorial variant.
+    #[allow(dead_code)]
     pub(crate) fn intention(&self) -> OnboardingIntention {
         match self {
             OnboardingTutorial::NoProject { intention } => *intention,
@@ -30,18 +29,6 @@ impl OnboardingTutorial {
 pub(super) struct DeferredOnboardingTutorial {
     has_project: bool,
     intention: OnboardingIntention,
-}
-
-impl From<SelectedSettings> for OnboardingTutorial {
-    fn from(settings: SelectedSettings) -> Self {
-        let intention = match settings {
-            SelectedSettings::AgentDrivenDevelopment { .. } => {
-                OnboardingIntention::AgentDrivenDevelopment
-            }
-            SelectedSettings::Terminal { .. } => OnboardingIntention::Terminal,
-        };
-        OnboardingTutorial::NoProject { intention }
-    }
 }
 
 impl Workspace {

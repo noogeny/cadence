@@ -5226,14 +5226,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9844ddc3a6e533d62bba727eb6c28b5d360921d5175e9ff0f1e621a5c590a4d5"
 
 [[package]]
-name = "firebase"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
-]
-
-[[package]]
 name = "fixedbitset"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9626,31 +9618,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe"
 dependencies = [
  "memchr",
-]
-
-[[package]]
-name = "onboarding"
-version = "0.1.0"
-dependencies = [
- "ai",
- "anyhow",
- "cfg-if",
- "instant",
- "log",
- "pathfinder_color",
- "pathfinder_geometry",
- "rust-embed 8.7.2",
- "serde",
- "serde_json",
- "strum 0.27.1",
- "strum_macros 0.27.1",
- "ui_components",
- "uuid",
- "warp_core",
- "warp_errors",
- "warp_logging",
- "warpui",
- "warpui_core",
 ]
 
 [[package]]
@@ -15510,7 +15477,6 @@ dependencies = [
  "env_logger",
  "event-listener",
  "field_mask",
- "firebase",
  "float-cmp",
  "freedesktop-desktop-entry",
  "futures",
@@ -15583,7 +15549,6 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
- "onboarding",
  "once_cell",
  "opentelemetry",
  "opentelemetry-http",
@@ -15620,8 +15585,6 @@ dependencies = [
  "schemars 1.0.4",
  "secret_redaction",
  "security-framework-sys",
- "sentry",
- "sentry-log",
  "serde",
  "serde-bytes-repr",
  "serde-wasm-bindgen",
@@ -16219,7 +16182,6 @@ dependencies = [
  "cynic",
  "derivative",
  "diesel",
- "firebase",
  "futures",
  "http 1.4.0",
  "http_client",

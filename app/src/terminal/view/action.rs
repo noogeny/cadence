@@ -4,7 +4,11 @@ use std::path::PathBuf;
 
 use ai::skills::SkillReference;
 use command_corrections::Correction;
-pub use onboarding::OnboardingIntention;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnboardingIntention {
+    AgentDrivenDevelopment,
+    Terminal,
+}
 use pathfinder_geometry::vector::Vector2F;
 use session_sharing_protocol::common::Role;
 use session_sharing_protocol::sharer::RoleUpdateReason;
