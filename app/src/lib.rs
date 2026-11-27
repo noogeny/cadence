@@ -832,7 +832,7 @@ pub fn run() -> Result<()> {
                         ..Default::default()
                     })?;
                     tracing_initialization.log_initialization_warning();
-                    return ai::agent_sdk::run_environment_checkout(args);
+                    anyhow::bail!("Cloud agent SDK removed in local-only Cadence");
                 }
                 return run_internal(LaunchMode::command_line(
                     cmd.as_ref().clone(),
@@ -915,7 +915,7 @@ fn run_worker_command(worker: &warp_cli::WorkerCommand) -> Result<()> {
         warp_cli::WorkerCommand::AcpBridge { launch_file } => {
             // Stdout belongs to the agent's protocol stream, so there is no logging and no
             // initialize_app.
-            crate::ai::agent_sdk::driver::harness::acp::run_bridge(launch_file)
+            Err(anyhow::anyhow!("Cloud ACP bridge removed in local-only Cadence"))
         }
         #[cfg(not(target_family = "wasm"))]
         warp_cli::WorkerCommand::ComputerUseMcp(args) => run_computer_use_mcp(args),
@@ -3253,7 +3253,7 @@ fn launch(ctx: &mut warpui::AppContext, app_state: Option<AppState>, launch_mode
                 if #[cfg(target_family = "wasm")] {
                     panic!("Cannot execute CLI command {command:?} on the web");
                 } else {
-                    if let Err(err) = crate::ai::agent_sdk::run(ctx, command.clone(), global_options.clone()) {
+                    if let Err(err) = Err::<(), anyhow::Error>(anyhow::anyhow!("Cloud agent SDK removed in local-only Cadence")) {
                         eprintln!("{err:#}");
                         report_error!(err);
                         std::process::exit(1);

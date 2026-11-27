@@ -65,8 +65,6 @@ use crate::ai::agent::{
     TransientNetworkErrorKind, UserQueryMode, extract_user_query_mode,
 };
 use crate::ai::agent_events::AgentMessageEventMetadata;
-#[cfg(not(target_family = "wasm"))]
-use crate::ai::agent_sdk::ClaudeHarness;
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::document::ai_document_model::{
     AIDocumentId, AIDocumentModel, AIDocumentUserEditStatus, DirtyOrchestrationEvent,
@@ -2714,14 +2712,8 @@ impl BlocklistAIController {
                 log::info!(
                     "Preparing dormant Claude wake command: conversation_id={conversation_id:?} task_id={task_id:?}"
                 );
-                ClaudeHarness::wake_dormant_session(
-                    server_api.clone(),
-                    conversation,
-                    parent_conversation,
-                    working_dir,
-                    wake_message_for_prepare,
-                )
-                .await
+                let _ = (server_api, conversation, parent_conversation, working_dir, wake_message_for_prepare);
+                Ok::<Option<String>, anyhow::Error>(None)
             },
             move |me, result, ctx| {
                 me.pending_local_claude_wakes.remove(&conversation_id);

@@ -14,7 +14,6 @@ use super::recording_controller::{
 };
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent_sdk::artifact_upload::{FileArtifactUploadRequest, FileArtifactUploader};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::server::server_api::ServerApiProvider;
 
@@ -71,39 +70,12 @@ fn format_upload_error(err: &anyhow::Error) -> String {
 ///
 /// Any error is returned to the caller, which logs and discards it so the video
 /// upload and PR creation are never blocked by a missing or failed thumbnail.
-async fn upload_recording_thumbnail(
-    video_path: &Path,
-    video_artifact_uid: &str,
-    uploader: &FileArtifactUploader,
-    conversation_id: Option<ServerConversationToken>,
-) -> anyhow::Result<()> {
-    let thumbnail_path =
-        computer_use::generate_video_thumbnail(video_path, video_artifact_uid).await?;
-    let upload_result = async {
-        let request = FileArtifactUploadRequest {
-            path: thumbnail_path.clone(),
-            run_id: None,
-            conversation_id,
-            title: None,
-            description: None,
-        };
-        let association = uploader.resolve_upload_association(&request).await?;
-        uploader.upload_with_association(request, association).await
-    }
-    .await;
-    // The thumbnail file is ephemeral regardless of upload outcome.
-    let _ = std::fs::remove_file(&thumbnail_path);
-    upload_result?;
-    Ok(())
-}
-
 /// Stops capture, uploads the finalized file, and produces the result retained
 /// by the controller for all current and future callers.
 async fn finalize_recording(
     recording: ActiveRecording,
     reason: FinalizeReason,
     should_upload: bool,
-    uploader: FileArtifactUploader,
     server_conversation_token: Option<crate::ai::agent::api::ServerConversationToken>,
 ) -> StopRecordingResult {
     // A no-upload finalization discards the recording without publishing: it
@@ -126,82 +98,9 @@ async fn finalize_recording(
                 .to_string(),
         );
     }
-    let ActiveRecording {
-        handle,
-        action_log,
-        frame_rate,
-        ..
-    } = recording;
-    let recorder = computer_use::create_recorder();
-    let output = match recorder.stop(handle).await {
-        Ok(output) => output,
-        Err(error) => return StopRecordingResult::Error(error.to_string()),
-    };
-
-    // Apply the post-stop smart cut (keep real action windows at 1x, drop
-    // blocked/thinking gaps) and burn the remapped overlay pills into the video
-    // before upload. Best-effort: on any failure the original 1x capture is
-    // uploaded unannotated (a no-cut video beats no video).
-    let prepared =
-        match computer_use::prepare_recording(&output, action_log.entries(), frame_rate).await {
-            Ok(prepared) => prepared,
-            Err(error) => return StopRecordingResult::Error(error.to_string()),
-        };
-
-    // Keep a handle on the finalized video path for thumbnail extraction and
-    // cleanup before it is moved into the upload request; the thumbnail reads
-    // this file with ffmpeg after the video upload resolves.
-    let upload_path = prepared.path.clone();
-    let request = FileArtifactUploadRequest {
-        path: prepared.path,
-        run_id: None,
-        conversation_id: server_conversation_token.clone(),
-        title: recording.summary.clone(),
-        description: recording.description.clone(),
-    };
-    let upload_result = async {
-        let association = uploader.resolve_upload_association(&request).await?;
-        uploader.upload_with_association(request, association).await
-    }
-    .await;
-    // Best-effort PR video thumbnail: after a successful non-discard video
-    // upload, extract a representative frame, composite a play-button glyph, and
-    // upload it as a separate PNG file artifact linked to the video by the
-    // `{video_uuid}-thumb.png` filename convention. Capture is unconditional; the
-    // team setting and feature flag are consulted only at server render time. A
-    // missing/failed thumbnail must never block the video upload or PR creation,
-    // so any error is logged and dropped.
-    if let Ok(upload) = &upload_result
-        && let Err(error) = upload_recording_thumbnail(
-            &upload_path,
-            &upload.artifact.artifact_uid,
-            &uploader,
-            server_conversation_token.clone(),
-        )
-        .await
-    {
-        log::warn!("PR video thumbnail capture failed; video upload unaffected: {error}");
-    }
-    // Local files are ephemeral regardless of upload outcome. Retrying failed
-    // uploads or retaining their files requires a separate persistence policy.
-    for path in std::iter::once(&upload_path).chain(&prepared.intermediates) {
-        let _ = std::fs::remove_file(path);
-    }
-
-    match upload_result {
-        Ok(upload) => StopRecordingResult::Success(RecordingStopped {
-            artifact_uid: upload.artifact.artifact_uid,
-            duration: prepared.duration,
-            width_px: output.width as i32,
-            height_px: output.height as i32,
-            size_bytes: upload.size_bytes,
-            completion_status: output.completion_status,
-            termination_reason: reason
-                .termination_reason(output.completion_status)
-                .to_owned(),
-        }),
-        Err(error) => StopRecordingResult::Error(format_upload_error(&error)),
-    }
+    drop(recording);
+    let _ = (reason, server_conversation_token);
+    StopRecordingResult::Error("Cloud recording upload removed in local-only Cadence.".to_string())
 }
 
 /// Captures the upload association and clients while the app models are still
@@ -219,10 +118,6 @@ fn build_finalize_future(
         .conversation(&recording.conversation_id)
         .and_then(|conversation| conversation.server_conversation_token())
         .cloned();
-    let uploader = FileArtifactUploader::new(
-        ServerApiProvider::as_ref(ctx).get_ai_client(),
-        ServerApiProvider::as_ref(ctx).get(),
-    );
     let id = recording.id.clone();
     (
         id,
@@ -230,7 +125,6 @@ fn build_finalize_future(
             recording,
             reason,
             should_upload,
-            uploader,
             server_conversation_token,
         ),
     )

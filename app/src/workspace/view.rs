@@ -169,8 +169,6 @@ use crate::ai::agent_management::notifications::view::{
 };
 use crate::ai::agent_management::telemetry::AgentManagementTelemetryEvent;
 use crate::ai::agent_management::view::{AgentManagementView, AgentManagementViewEvent};
-#[cfg(not(target_family = "wasm"))]
-use crate::ai::agent_sdk::driver::harness::{claude_transcript, codex_transcript};
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::ambient_agents::telemetry::{CloudAgentTelemetryEvent, CloudModeEntryPoint};
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
@@ -13547,19 +13545,11 @@ impl Workspace {
                 let file = std::fs::File::open(&transcript_path)
                     .context("Failed to open downloaded run transcript")?;
                 match harness {
-                    AIAgentHarness::ClaudeCode => {
-                        let launch =
-                            claude_transcript::rehydrate_claude_transcript_from_reader(file)?;
-                        Ok(ThirdPartyLocalContinuationLaunch {
-                            command: launch.command,
-                        })
-                    }
-                    AIAgentHarness::Codex => {
-                        let launch =
-                            codex_transcript::rehydrate_codex_transcript_from_reader(file)?;
-                        Ok(ThirdPartyLocalContinuationLaunch {
-                            command: launch.command,
-                        })
+                    AIAgentHarness::ClaudeCode | AIAgentHarness::Codex => {
+                        let _ = file;
+                        Err::<ThirdPartyLocalContinuationLaunch, anyhow::Error>(anyhow::anyhow!(
+                            "Cloud transcript rehydration disabled in local-only Cadence"
+                        ))
                     }
                     _ => anyhow::bail!(
                         "Local continuation is not supported for this harness"

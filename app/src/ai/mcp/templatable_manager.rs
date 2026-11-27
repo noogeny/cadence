@@ -27,10 +27,6 @@ use warpui::ModelSpawner;
 use warpui::{Entity, SingletonEntity};
 
 #[cfg(not(target_family = "wasm"))]
-use crate::ai::agent_sdk::driver::git_credentials::restricted::{
-    active_restricted_child_environment, protected_environment_key,
-};
-#[cfg(not(target_family = "wasm"))]
 use crate::ai::mcp::templatable::CloudTemplatableMCPServer;
 use crate::ai::mcp::templatable_installation::TemplatableMCPServerInstallation;
 use crate::ai::mcp::{FileBasedMCPManager, MCPServerState};
@@ -156,25 +152,10 @@ impl TemplatableMCPServerManager {
         transport: &mut TransportType,
     ) -> anyhow::Result<()> {
         if let TransportType::CLIServer(server) = transport {
-            let mut environment = self.runtime_environment.clone();
-            let protected = active_restricted_child_environment()?;
-            let restricted = !protected.is_empty();
-            if restricted {
-                environment.retain(|name, _| !protected_environment_key(name));
-            }
-            for (name, value) in protected {
-                environment.insert(
-                    name.into_string()
-                        .map_err(|_| anyhow::anyhow!("Managed environment key is not UTF-8"))?,
-                    value
-                        .into_string()
-                        .map_err(|_| anyhow::anyhow!("Managed environment value is not UTF-8"))?,
-                );
-            }
-            server.static_env_vars.retain(|variable| {
-                !(environment.contains_key(&variable.name)
-                    || restricted && protected_environment_key(&variable.name))
-            });
+            let environment = self.runtime_environment.clone();
+            server
+                .static_env_vars
+                .retain(|variable| !environment.contains_key(&variable.name));
             server
                 .static_env_vars
                 .extend(environment.iter().map(|(name, value)| StaticEnvVar {
