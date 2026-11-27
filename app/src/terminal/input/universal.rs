@@ -147,7 +147,6 @@ impl Input {
 
         maybe_add_buy_credits_banner(
             &mut stack,
-            &self.buy_credits_banner,
             self.is_pane_focused(app),
             self.terminal_view_id,
             self.is_input_at_top(&model, app),

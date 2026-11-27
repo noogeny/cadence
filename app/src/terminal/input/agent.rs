@@ -325,7 +325,6 @@ impl Input {
         outer_stack.add_child(column.finish());
         maybe_add_buy_credits_banner(
             &mut outer_stack,
-            &self.buy_credits_banner,
             self.is_pane_focused(app),
             self.terminal_view_id,
             self.is_input_at_top(&model, app),
@@ -486,7 +485,6 @@ impl Input {
         outer_stack.add_child(input);
         maybe_add_buy_credits_banner(
             &mut outer_stack,
-            &self.buy_credits_banner,
             self.is_pane_focused(app),
             self.terminal_view_id,
             self.is_input_at_top(&model, app),
@@ -693,7 +691,6 @@ impl Input {
         let model = self.model.lock();
         maybe_add_buy_credits_banner(
             &mut stack,
-            &self.buy_credits_banner,
             self.focus_handle.as_ref().is_none_or(|h| h.is_focused(app)),
             self.terminal_view_id,
             self.is_input_at_top(&model, app),

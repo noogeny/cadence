@@ -33,9 +33,6 @@ use crate::ai::blocklist::{
 use crate::ai::document::ai_document_model::{AIDocumentModel, AIDocumentModelEvent};
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::ai::mcp::templatable_manager::{FigmaMcpStatus, TemplatableMCPServerManagerEvent};
-use crate::ai::pricing_promotion::{
-    PricingPromotionState, PricingPromotionStateEvent, PricingPromotionSurface,
-};
 use crate::ai::request_usage_model::{
     AIRequestUsageModel, AIRequestUsageModelEvent, AMBIENT_AGENT_TRIAL_CREDIT_THRESHOLD,
 };
@@ -204,12 +201,6 @@ impl AgentMessageBar {
                 ctx.notify();
             }
         });
-        ctx.subscribe_to_model(&PricingPromotionState::handle(ctx), |me, _, event, ctx| {
-            if matches!(event, PricingPromotionStateEvent::Updated) {
-                me.record_visible_promotion(ctx);
-                ctx.notify();
-            }
-        });
         ctx.subscribe_to_model(&AIDocumentModel::handle(ctx), |_, _, event, ctx| {
             if matches!(event, AIDocumentModelEvent::DocumentVisibilityChanged(_)) {
                 ctx.notify();
@@ -327,15 +318,6 @@ impl AgentMessageBar {
         {
             return;
         }
-        if PricingPromotionState::as_ref(ctx)
-            .visible_message(PricingPromotionSurface::AgentMessageBar, ctx)
-            .is_none()
-        {
-            return;
-        }
-        PricingPromotionState::handle(ctx).update(ctx, |state, ctx| {
-            state.record_displayed(PricingPromotionSurface::AgentMessageBar, ctx);
-        });
     }
 }
 
@@ -409,18 +391,6 @@ impl View for AgentMessageBar {
 
         let right_element = if cfg!(target_family = "wasm") {
             None
-        } else if let Some(message) = PricingPromotionState::as_ref(app)
-            .visible_message(PricingPromotionSurface::AgentMessageBar, app)
-        {
-            Some(render_dismissible_promo_pill(
-                message,
-                appearance.theme().ansi_fg_green(),
-                Some(self.mouse_states.pricing_promotion.clone()),
-                Some(AgentMessageBarAction::UpgradePricingPromotion),
-                self.mouse_states.pricing_promotion_close.clone(),
-                AgentMessageBarAction::DismissPricingPromotion,
-                app,
-            ))
         } else {
             let request_usage_model = AIRequestUsageModel::as_ref(app);
             request_usage_model
@@ -489,20 +459,8 @@ impl TypedActionView for AgentMessageBar {
                     model.dismiss_ambient_credits_banner(ctx);
                 });
             }
-            AgentMessageBarAction::UpgradePricingPromotion => {
-                PricingPromotionState::handle(ctx).update(ctx, |state, ctx| {
-                    state.record_clicked(PricingPromotionSurface::AgentMessageBar, ctx);
-                });
-                let upgrade_url = AuthManager::handle(ctx)
-                    .update(ctx, |auth_manager, _| auth_manager.upgrade_url());
-                ctx.open_url(&upgrade_url);
-            }
-            AgentMessageBarAction::DismissPricingPromotion => {
-                PricingPromotionState::handle(ctx).update(ctx, |state, ctx| {
-                    state.dismiss(PricingPromotionSurface::AgentMessageBar, ctx);
-                });
-                ctx.notify();
-            }
+            AgentMessageBarAction::UpgradePricingPromotion
+            | AgentMessageBarAction::DismissPricingPromotion => {}
         }
     }
 }

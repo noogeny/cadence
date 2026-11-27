@@ -274,7 +274,7 @@ impl AutoCloudHandoffController {
         }
 
         let shown = OneTimeModalModel::handle(ctx).update(ctx, |model, ctx| {
-            model.check_and_trigger_auto_handoff_sleep_modal(ctx)
+            model.check_and_trigger_auto_handoff_sleep_modal(None, ctx)
         });
         if shown {
             log::info!("auto-handoff sleep prompt: showing modal on wake");

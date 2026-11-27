@@ -20,7 +20,6 @@ use crate::ai::llms::{LLMPreferences, should_show_key_icon_for_model};
 use crate::ai::{AIRequestUsageModel, BuyCreditsBannerDisplayState};
 use crate::appearance::Appearance;
 use crate::settings::{AISettings, InputSettings};
-use crate::terminal::buy_credits_banner::BuyCreditsBanner;
 use crate::terminal::input::{Input, InputAction, InputSuggestionsMode, MenuPositioning};
 use crate::terminal::model::TerminalModel;
 use crate::terminal::view::{PADDING_LEFT, TerminalAction};
@@ -480,70 +479,12 @@ fn render_command_token_description(
 ///   relevant to someone just observing a session
 #[allow(clippy::too_many_arguments)]
 pub(super) fn maybe_add_buy_credits_banner(
-    stack: &mut Stack,
-    buy_credits_banner: &ViewHandle<BuyCreditsBanner>,
-    is_focused: bool,
-    terminal_view_id: EntityId,
-    is_input_at_top: bool,
-    scope: &dyn TeamScope,
-    model: &TerminalModel,
-    app: &AppContext,
+    _stack: &mut Stack,
+    _is_focused: bool,
+    _terminal_view_id: EntityId,
+    _is_input_at_top: bool,
+    _scope: &dyn TeamScope,
+    _model: &TerminalModel,
+    _app: &AppContext,
 ) {
-    if cfg!(target_family = "wasm")
-        && (model.is_conversation_transcript_viewer() || model.shared_session_status().is_viewer())
-    {
-        return;
-    }
-
-    let workspaces = UserWorkspaces::as_ref(app);
-    let can_purchase_addon_credits = workspaces
-        .purchase_policy()
-        .is_some_and(|policy| policy.allows_purchases());
-
-    // Show buy credits banner if billing policy allows purchasing, input is focused,
-    // and either:
-    // 1. OutOfCredits: for users that are not auto-reload enabled
-    // 2. MonthlyLimitReached: Auto-reload enabled and is blocked by monthly limit
-    let ai_request_usage = AIRequestUsageModel::as_ref(app);
-    let should_show_banner = !matches!(
-        ai_request_usage.compute_buy_addon_credits_banner_display_state(scope, app),
-        BuyCreditsBannerDisplayState::Hidden
-    );
-    let is_using_api_key_for_current_model = should_show_key_icon_for_model(
-        LLMPreferences::as_ref(app).get_active_base_model(scope, app, Some(terminal_view_id)),
-        BlocklistAIHistoryModel::as_ref(app).active_conversation(terminal_view_id),
-        scope,
-        app,
-    );
-    if can_purchase_addon_credits
-        && is_focused
-        && should_show_banner
-        && !is_using_api_key_for_current_model
-    {
-        add_buy_credits_banner_overlay(stack, buy_credits_banner, is_input_at_top);
-    }
-}
-
-/// Adds buy credits banner overlay to stack
-fn add_buy_credits_banner_overlay(
-    stack: &mut Stack,
-    buy_credits_banner: &ViewHandle<BuyCreditsBanner>,
-    is_input_at_top: bool,
-) {
-    use pathfinder_geometry::vector::vec2f;
-
-    let (parent_anchor, child_anchor, y_offset) = if is_input_at_top {
-        (ParentAnchor::BottomLeft, ChildAnchor::TopLeft, 8.)
-    } else {
-        (ParentAnchor::TopLeft, ChildAnchor::BottomLeft, -8.)
-    };
-    stack.add_positioned_child(
-        ChildView::new(buy_credits_banner).finish(),
-        OffsetPositioning::offset_from_parent(
-            vec2f(0., y_offset),
-            ParentOffsetBounds::Unbounded,
-            parent_anchor,
-            child_anchor,
-        ),
-    );
 }

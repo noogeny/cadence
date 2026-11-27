@@ -24,9 +24,6 @@ use warpui::{
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::BlocklistAIHistoryEvent;
-use crate::ai::blocklist::inline_action::create_environment_modal::{
-    CreateEnvironmentModal, CreateEnvironmentModalEvent,
-};
 use crate::ai::blocklist::inline_action::host_picker::{HostPicker, HostPickerEvent};
 use crate::ai::blocklist::inline_action::orchestration_controls::{
     self as oc, AuthSecretSelection, OrchestrationConfigState, OrchestrationControlAction,
@@ -141,7 +138,6 @@ pub struct OrchestrationConfigBlockView {
     /// Run-wide config being edited plus per-harness model memory.
     orchestration_edit_state: OrchestrationEditState,
     pickers: OrchestrationPickerHandles<OrchestrationConfigBlockAction>,
-    create_environment_modal: ViewHandle<CreateEnvironmentModal>,
     is_approved: bool,
     details_expanded: bool,
     pickers_initialized: bool,
@@ -278,15 +274,6 @@ impl OrchestrationConfigBlockView {
             },
         );
 
-        let create_environment_modal = ctx.add_typed_action_view(CreateEnvironmentModal::new);
-        ctx.subscribe_to_view(&create_environment_modal, |me, _, event, ctx| match event {
-            CreateEnvironmentModalEvent::Created { environment_id } => {
-                me.select_created_environment(environment_id.clone(), ctx);
-            }
-            CreateEnvironmentModalEvent::Cancelled => {
-                ctx.notify();
-            }
-        });
 
         ctx.subscribe_to_model(
             &ConnectedSelfHostedWorkersModel::handle(ctx),
@@ -334,7 +321,6 @@ impl OrchestrationConfigBlockView {
             plan_id,
             orchestration_edit_state: OrchestrationEditState::new(config_state),
             pickers: OrchestrationPickerHandles::default(),
-            create_environment_modal,
             is_approved,
             details_expanded: false,
             pickers_initialized: false,
@@ -649,9 +635,6 @@ impl OrchestrationConfigBlockView {
         if let Some(environment_picker) = &self.pickers.environment_picker {
             environment_picker.update(ctx, |dropdown, ctx| dropdown.close(ctx));
         }
-        self.create_environment_modal.update(ctx, |modal, ctx| {
-            modal.show(ctx);
-        });
         ctx.notify();
     }
 
@@ -980,17 +963,6 @@ impl View for OrchestrationConfigBlockView {
             .finish();
 
         let mut stack = Stack::new().with_child(card);
-        if self.create_environment_modal.as_ref(app).is_visible() {
-            stack.add_positioned_overlay_child(
-                ChildView::new(&self.create_environment_modal).finish(),
-                OffsetPositioning::offset_from_parent(
-                    vec2f(0., 0.),
-                    ParentOffsetBounds::WindowByPosition,
-                    ParentAnchor::Center,
-                    ChildAnchor::Center,
-                ),
-            );
-        }
         stack.finish()
     }
 }

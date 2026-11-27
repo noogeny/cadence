@@ -16,9 +16,6 @@ use super::message_bar::{Message, MessageItem, MessageProvider, truncated_comman
 use crate::ai::blocklist::{
     BlocklistAIContextEvent, BlocklistAIContextModel, BlocklistAIInputModel,
 };
-use crate::ai::pricing_promotion::{
-    PricingPromotionState, PricingPromotionStateEvent, PricingPromotionSurface,
-};
 use crate::appearance::Appearance;
 use crate::search::slash_command_menu::static_commands::commands;
 use crate::terminal::input::SET_INPUT_MODE_TERMINAL_ACTION_NAME;
@@ -79,11 +76,6 @@ impl TerminalInputMessageBar {
         });
         ctx.subscribe_to_model(&inline_history_model, |_, _, event, ctx| {
             if let InlineMenuModelEvent::UpdatedSelectedItem = event {
-                ctx.notify();
-            }
-        });
-        ctx.subscribe_to_model(&PricingPromotionState::handle(ctx), |_, _, event, ctx| {
-            if matches!(event, PricingPromotionStateEvent::Updated) {
                 ctx.notify();
             }
         });
@@ -358,8 +350,7 @@ impl MessageProvider<TerminalMessageArgs<'_>> for DefaultMessageProducer {
         };
 
         if let Some(keystroke) = keystroke {
-            let promotion_message = PricingPromotionState::as_ref(args.app)
-                .visible_message(PricingPromotionSurface::TerminalMessageBar, args.app);
+            let promotion_message: Option<&str> = None;
             let mut text = " new /agent conversation".to_string();
             if let Some(promotion_message) = &promotion_message {
                 text.push_str(" · ");
@@ -392,11 +383,7 @@ impl TypedActionView for TerminalInputMessageBar {
 
     fn handle_action(&mut self, action: &Self::Action, ctx: &mut ViewContext<Self>) {
         match action {
-            TerminalInputMessageBarAction::DismissPricingPromotion => {
-                PricingPromotionState::handle(ctx).update(ctx, |state, ctx| {
-                    state.dismiss(PricingPromotionSurface::TerminalMessageBar, ctx);
-                });
-            }
+            TerminalInputMessageBarAction::DismissPricingPromotion => {}
         }
     }
 }

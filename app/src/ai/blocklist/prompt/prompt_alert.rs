@@ -16,7 +16,7 @@ use crate::ai::credit_availability::{AICreditAvailability, AICreditDenialReason}
 use crate::auth::AuthStateProvider;
 use crate::network::NetworkStatus;
 use crate::server::ids::ServerId;
-use crate::settings_view::{AdminActions, SettingsSection};
+use crate::settings_view::SettingsSection;
 use crate::ui_components::icons::Icon;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::team::Team;
@@ -55,47 +55,31 @@ const NON_ADMIN_ASK_ADMIN_TO_INCREASE_OVERAGES_TEXT: &str =
     ", ask a team admin to increase overages";
 
 fn enterprise_limit_cta(
+    _state: &PromptAlertState,
+    _workspace: Option<&Workspace>,
+    _team: Option<&Team>,
+    _user_email: Option<&str>,
+) -> Option<Vec<FormattedTextFragment>> {
+    None
+}
+
+#[allow(dead_code)]
+fn _unused_enterprise_limit_cta_removed() -> Option<Vec<FormattedTextFragment>> {
+    let (_admin_panel_link, _non_admin_text, _can_join_team): (Option<String>, &str, bool) =
+        (None, "", false);
+    None
+}
+
+#[allow(dead_code)]
+fn _enterprise_limit_cta_placeholder(
     state: &PromptAlertState,
     workspace: Option<&Workspace>,
     team: Option<&Team>,
     user_email: Option<&str>,
 ) -> Option<Vec<FormattedTextFragment>> {
-    let user_email = user_email.unwrap_or_default();
-    let (admin_panel_link, non_admin_text, can_join_team) = match state {
-        PromptAlertState::EnterpriseTeamSpendLimitReached
-        | PromptAlertState::EnterpriseIndividualSpendLimitReached => (
-            team.filter(|team| {
-                team.has_admin_permissions(user_email)
-                    || workspace
-                        .is_some_and(|workspace| workspace.is_native_workspaces_admin(user_email))
-            })
-            .map(|team| AdminActions::admin_panel_link_for_team(team.uid)),
-            NON_ADMIN_CONTACT_ADMIN_TEXT,
-            false,
-        ),
-        PromptAlertState::EnterpriseUnassignedUserSpendLimitReached => (
-            workspace
-                .filter(|workspace| workspace.is_native_workspaces_admin(user_email))
-                .map(|_| AdminActions::admin_panel_link_for_workspace()),
-            NON_ADMIN_ASK_WORKSPACE_ADMIN_TO_INCREASE_LIMIT_TEXT,
-            true,
-        ),
-        PromptAlertState::EnterpriseWorkspaceSpendLimitReached => (
-            workspace
-                .filter(|workspace| workspace.is_native_workspaces_admin(user_email))
-                .map(|_| AdminActions::admin_panel_link_for_workspace()),
-            NON_ADMIN_CONTACT_WORKSPACE_ADMIN_TEXT,
-            false,
-        ),
-        PromptAlertState::NoConnection
-        | PromptAlertState::AnonymousUserRequestLimitSoftGate
-        | PromptAlertState::AnonymousUserRequestLimitHardGate
-        | PromptAlertState::DelinquentDueToPaymentIssue
-        | PromptAlertState::OveragesToggleableButNotEnabled
-        | PromptAlertState::MonthlyOveragesSpendLimitReached
-        | PromptAlertState::RequestLimitReached
-        | PromptAlertState::NoAlert => return None,
-    };
+    let _ = (state, workspace, team, user_email);
+    let admin_panel_link: Option<String> = None;
+    let (non_admin_text, can_join_team) = ("", false);
     let has_joinable_team = can_join_team
         && !cfg!(target_family = "wasm")
         && workspace.is_some_and(|workspace| workspace.joinable_teams().next().is_some());
