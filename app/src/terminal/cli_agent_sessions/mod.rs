@@ -1,3 +1,5 @@
+#[cfg(not(target_family = "wasm"))]
+pub mod antigravity_sync;
 pub mod event;
 pub mod listener;
 #[cfg(not(target_family = "wasm"))]
@@ -511,6 +513,78 @@ impl CLIAgentSessionsModel {
                 agent: session.agent,
             });
         }
+    }
+
+    /// Returns the set of Antigravity conversation IDs already claimed by other active
+    /// Antigravity terminal tabs, so concurrent `agy` tabs in the same repo don't alias.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn claimed_antigravity_session_ids(
+        &self,
+        exclude_terminal_view_id: EntityId,
+    ) -> HashSet<String> {
+        self.sessions
+            .iter()
+            .filter(|&(&id, session)| {
+                id != exclude_terminal_view_id && session.agent == CLIAgent::Antigravity
+            })
+            .filter_map(|(_, session)| session.session_context.session_id.clone())
+            .collect()
+    }
+
+    /// Synchronizes local Antigravity (`agy`) conversation summary title and run status
+    /// from `~/.gemini/antigravity-cli/conversation_summaries.db` into the active session.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn sync_antigravity_session(
+        &mut self,
+        terminal_view_id: EntityId,
+        conversation_id: String,
+        title: String,
+        is_running: bool,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        let Some(session) = self.sessions.get_mut(&terminal_view_id) else {
+            return;
+        };
+        if session.agent != CLIAgent::Antigravity {
+            return;
+        }
+
+        let trimmed_title = title.trim();
+        let next_summary = (!trimmed_title.is_empty()).then(|| trimmed_title.to_owned());
+        let next_status = if is_running {
+            CLIAgentSessionStatus::InProgress
+        } else {
+            CLIAgentSessionStatus::Success
+        };
+
+        let id_changed = session.session_context.session_id.as_deref() != Some(conversation_id.as_str());
+        let title_changed = next_summary.is_some() && session.session_context.summary != next_summary;
+        let status_changed = session.status != next_status || !session.received_rich_notification;
+
+        if !id_changed && !title_changed && !status_changed {
+            return;
+        }
+
+        session.session_context.session_id = Some(conversation_id);
+        if let Some(summary) = next_summary {
+            session.session_context.summary = Some(summary);
+        }
+        session.received_rich_notification = true;
+        session.status = next_status.clone();
+
+        if status_changed {
+            ctx.emit(CLIAgentSessionsModelEvent::StatusChanged {
+                terminal_view_id,
+                agent: CLIAgent::Antigravity,
+                status: next_status,
+                is_prompt_submit: false,
+                session_context: Box::new(session.session_context.clone()),
+            });
+        }
+        ctx.emit(CLIAgentSessionsModelEvent::SessionUpdated {
+            terminal_view_id,
+            agent: CLIAgent::Antigravity,
+        });
     }
 
     /// Updates the session's status and context from a parsed CLI agent event.

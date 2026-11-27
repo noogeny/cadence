@@ -165,6 +165,8 @@ impl CLIAgentSessionHandler for Osc9FallbackSessionHandler {
 pub struct CLIAgentSessionListener {
     terminal_view_id: EntityId,
     inner: Box<dyn CLIAgentSessionHandler>,
+    #[cfg(not(target_family = "wasm"))]
+    _antigravity_poller: Option<warpui::r#async::SpawnedFutureHandle>,
 }
 
 impl warpui::Entity for CLIAgentSessionListener {
@@ -204,10 +206,85 @@ impl CLIAgentSessionListener {
             }
         });
 
+        #[cfg(not(target_family = "wasm"))]
+        let antigravity_poller = if agent == CLIAgent::Antigravity {
+            let started_at = chrono::Utc::now();
+            Some(Self::schedule_antigravity_poll(
+                terminal_view_id,
+                started_at,
+                std::time::Duration::from_millis(400),
+                ctx,
+            ))
+        } else {
+            None
+        };
+
         Self {
             terminal_view_id,
             inner: handler,
+            #[cfg(not(target_family = "wasm"))]
+            _antigravity_poller: antigravity_poller,
         }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn schedule_antigravity_poll(
+        terminal_view_id: EntityId,
+        started_at: chrono::DateTime<chrono::Utc>,
+        delay: std::time::Duration,
+        ctx: &mut ModelContext<Self>,
+    ) -> warpui::r#async::SpawnedFutureHandle {
+        ctx.spawn(
+            async move {
+                warpui::r#async::Timer::after(delay).await;
+            },
+            move |me, _, ctx| {
+                let (cwd, bound_id, claimed_ids) = {
+                    let model = CLIAgentSessionsModel::as_ref(ctx);
+                    let Some(session) = model.session(terminal_view_id) else {
+                        return;
+                    };
+                    if session.agent != CLIAgent::Antigravity {
+                        return;
+                    }
+                    (
+                        session.session_context.cwd.clone(),
+                        session.session_context.session_id.clone(),
+                        model.claimed_antigravity_session_ids(terminal_view_id),
+                    )
+                };
+
+                me._antigravity_poller = Some(ctx.spawn(
+                    blocking::unblock(move || {
+                        super::antigravity_sync::find_matching_conversation(
+                            cwd.as_deref(),
+                            bound_id.as_deref(),
+                            &claimed_ids,
+                            started_at,
+                        )
+                    }),
+                    move |me, matched, ctx| {
+                        if let Some(summary) = matched {
+                            CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions_model, ctx| {
+                                sessions_model.sync_antigravity_session(
+                                    terminal_view_id,
+                                    summary.conversation_id,
+                                    summary.title,
+                                    summary.is_running,
+                                    ctx,
+                                );
+                            });
+                        }
+                        me._antigravity_poller = Some(Self::schedule_antigravity_poll(
+                            terminal_view_id,
+                            started_at,
+                            std::time::Duration::from_millis(1500),
+                            ctx,
+                        ));
+                    },
+                ));
+            },
+        )
     }
 }
 

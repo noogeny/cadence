@@ -12971,11 +12971,15 @@ impl TerminalView {
                                         },
                                     );
 
-                                    // Codex and Grok use OSC 9 (and optional rich OSC 777)
-                                    // without requiring a SessionStart sentinel first, so
-                                    // create the listener proactively on command detection.
-                                    if let Some((agent @ (CLIAgent::Codex | CLIAgent::Grok), _)) =
-                                        detection
+                                    // Codex, Grok, and Antigravity (`agy`) do not require a
+                                    // SessionStart sentinel first, so create the listener
+                                    // proactively on command detection.
+                                    if let Some((
+                                        agent @ (CLIAgent::Codex
+                                        | CLIAgent::Grok
+                                        | CLIAgent::Antigravity),
+                                        _,
+                                    )) = detection
                                     {
                                         me.register_cli_agent_listener_without_session_start_event(
                                             agent, ctx,
@@ -14168,7 +14172,7 @@ impl TerminalView {
             agent,
             event: CLIAgentEventType::SessionStart,
             session_id: None,
-            cwd: None,
+            cwd: self.pwd(),
             project: None,
             payload: CLIAgentEventPayload {
                 plugin_version,
