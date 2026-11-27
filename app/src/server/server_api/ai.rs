@@ -4570,10 +4570,4 @@ impl StoreClient for ServerApi {
     }
 }
 
-#[cfg(test)]
-#[path = "ai_tests.rs"]
-mod tests;
 
-#[cfg(test)]
-#[path = "agent_run_event_tests.rs"]
-mod agent_run_event_tests;

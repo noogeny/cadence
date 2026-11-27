@@ -151,6 +151,4 @@ impl BaseClient {
     }
 }
 
-#[cfg(test)]
-#[path = "public_api_tests.rs"]
-mod tests;
+

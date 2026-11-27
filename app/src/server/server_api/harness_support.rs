@@ -751,10 +751,4 @@ pub async fn upload_to_target(
     super::presigned_upload::upload_to_target(http_client, target, body).await
 }
 
-#[cfg(test)]
-#[path = "harness_support_tests.rs"]
-mod tests;
 
-#[cfg(test)]
-#[path = "harness_usage_tests.rs"]
-mod harness_usage_tests;

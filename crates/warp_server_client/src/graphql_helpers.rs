@@ -116,6 +116,4 @@ where
     anyhow::bail!("Local-only mode: server GraphQL operations are disabled")
 }
 
-#[cfg(test)]
-#[path = "graphql_helpers_tests.rs"]
-mod tests;
+

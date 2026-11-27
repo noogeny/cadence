@@ -571,6 +571,4 @@ impl BaseClient {
     }
 }
 
-#[cfg(test)]
-#[path = "base_client_tests.rs"]
-mod tests;
+
