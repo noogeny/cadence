@@ -1,5 +1,9 @@
 #[cfg(not(target_family = "wasm"))]
 pub mod antigravity_sync;
+#[cfg(not(target_family = "wasm"))]
+pub mod claude_subagent_sync;
+#[cfg(not(target_family = "wasm"))]
+pub mod codex_subagent_sync;
 pub mod event;
 pub mod listener;
 #[cfg(not(target_family = "wasm"))]
@@ -67,6 +71,17 @@ impl CLIAgentSessionStatus {
     }
 }
 
+/// A child/subagent spawned by a parent CLI agent session (e.g. Antigravity or Claude Code subagent).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CLIAgentSubagent {
+    pub id: String,
+    pub name: String,
+    pub title: Option<String>,
+    pub is_running: bool,
+    pub depth: u8,
+    pub updated_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
 /// Rich context accumulated from CLI agent session events.
 #[derive(Debug, Clone, Default)]
 pub struct CLIAgentSessionContext {
@@ -78,6 +93,7 @@ pub struct CLIAgentSessionContext {
     pub summary: Option<String>,
     pub query: Option<String>,
     pub response: Option<String>,
+    pub subagents: Vec<CLIAgentSubagent>,
 }
 
 /// State of the rich input editor for composing a prompt to send to a CLI agent.
@@ -531,8 +547,8 @@ impl CLIAgentSessionsModel {
             .collect()
     }
 
-    /// Synchronizes local Antigravity (`agy`) conversation summary title and run status
-    /// from `~/.gemini/antigravity-cli/conversation_summaries.db` into the active session.
+    /// Synchronizes local Antigravity (`agy`) conversation summary title, run status,
+    /// and child subagents from `~/.gemini/antigravity-cli/conversation_summaries.db`.
     #[cfg(not(target_family = "wasm"))]
     pub fn sync_antigravity_session(
         &mut self,
@@ -540,6 +556,7 @@ impl CLIAgentSessionsModel {
         conversation_id: String,
         title: String,
         is_running: bool,
+        subagents: Vec<CLIAgentSubagent>,
         ctx: &mut ModelContext<Self>,
     ) {
         let Some(session) = self.sessions.get_mut(&terminal_view_id) else {
@@ -557,11 +574,14 @@ impl CLIAgentSessionsModel {
             CLIAgentSessionStatus::Success
         };
 
-        let id_changed = session.session_context.session_id.as_deref() != Some(conversation_id.as_str());
-        let title_changed = next_summary.is_some() && session.session_context.summary != next_summary;
+        let id_changed =
+            session.session_context.session_id.as_deref() != Some(conversation_id.as_str());
+        let title_changed =
+            next_summary.is_some() && session.session_context.summary != next_summary;
         let status_changed = session.status != next_status || !session.received_rich_notification;
+        let subagents_changed = session.session_context.subagents != subagents;
 
-        if !id_changed && !title_changed && !status_changed {
+        if !id_changed && !title_changed && !status_changed && !subagents_changed {
             return;
         }
 
@@ -569,6 +589,7 @@ impl CLIAgentSessionsModel {
         if let Some(summary) = next_summary {
             session.session_context.summary = Some(summary);
         }
+        session.session_context.subagents = subagents;
         session.received_rich_notification = true;
         session.status = next_status.clone();
 
@@ -584,6 +605,28 @@ impl CLIAgentSessionsModel {
         ctx.emit(CLIAgentSessionsModelEvent::SessionUpdated {
             terminal_view_id,
             agent: CLIAgent::Antigravity,
+        });
+    }
+
+    /// Synchronizes child subagents for any active CLI agent session (e.g. Claude Code).
+    #[cfg(not(target_family = "wasm"))]
+    pub fn sync_session_subagents(
+        &mut self,
+        terminal_view_id: EntityId,
+        subagents: Vec<CLIAgentSubagent>,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        let Some(session) = self.sessions.get_mut(&terminal_view_id) else {
+            return;
+        };
+        if session.session_context.subagents == subagents {
+            return;
+        }
+        let agent = session.agent;
+        session.session_context.subagents = subagents;
+        ctx.emit(CLIAgentSessionsModelEvent::SessionUpdated {
+            terminal_view_id,
+            agent,
         });
     }
 

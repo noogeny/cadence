@@ -1,18 +1,19 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use local_agent_cockpit::{
-    BlockedReason, CliAgentRegistry, CliAgentSpec, CockpitFilter, CockpitSession,
-    CockpitSessionStatus, CockpitStore, CockpitSummary, DetectedOutputState, WorktreeInfo,
-    classify_output_lines, discover_repo_root, list_worktrees,
+    BlockedReason, CliAgentRegistry, CliAgentSpec, CockpitFilter, CockpitProjectGroup,
+    CockpitSession, CockpitSessionStatus, CockpitStore, CockpitSummary, DetectedOutputState,
+    SubagentInfo, WorktreeInfo, classify_output_lines, discover_common_repo_root,
+    discover_repo_root, list_worktrees,
 };
 use warpui::{Entity, EntityId, ModelContext, SingletonEntity};
 
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::{
     BlockedSource, CLIAgentSession, CLIAgentSessionStatus, CLIAgentSessionsModel,
-    CLIAgentSessionsModelEvent,
+    CLIAgentSessionsModelEvent, CLIAgentSubagent,
 };
 
 #[derive(Debug, Clone)]
@@ -38,6 +39,10 @@ pub struct LocalCockpitModel {
     worktree_error: Option<String>,
     last_jumped_attention_id: Option<String>,
     terminal_ids: HashMap<String, EntityId>,
+    /// Per-directory cache of canonical common Git repository roots so main repos and
+    /// their worktrees group together even across multiple active repositories.
+    repo_root_cache: HashMap<PathBuf, Option<PathBuf>>,
+    pending_repo_lookups: HashSet<PathBuf>,
 }
 
 impl Entity for LocalCockpitModel {
@@ -59,6 +64,8 @@ impl LocalCockpitModel {
             worktree_error: None,
             last_jumped_attention_id: None,
             terminal_ids: HashMap::new(),
+            repo_root_cache: HashMap::new(),
+            pending_repo_lookups: HashSet::new(),
         };
 
         // Hydrate any sessions that already exist at startup.
@@ -67,7 +74,7 @@ impl LocalCockpitModel {
             .map(|(id, session)| (id, session.clone()))
             .collect();
         for (terminal_view_id, session) in initial_sessions {
-            model.sync_cli_session(terminal_view_id, &session);
+            model.sync_cli_session(terminal_view_id, &session, ctx);
         }
 
         ctx.subscribe_to_model(&CLIAgentSessionsModel::handle(ctx), |me, _, event, ctx| {
@@ -104,6 +111,21 @@ impl LocalCockpitModel {
 
     pub fn sorted_sessions(&self, filter: CockpitFilter, search: &str) -> Vec<&CockpitSession> {
         self.store.filtered_sessions(filter, None, None, search)
+    }
+
+    pub fn grouped_sessions(
+        &self,
+        filter: CockpitFilter,
+        search: &str,
+    ) -> Vec<CockpitProjectGroup<'_>> {
+        self.store.grouped_sessions(filter, None, None, search)
+    }
+
+    /// True while any parent session or child subagent is actively Working or Needs Attention,
+    /// allowing the cockpit UI to run its lightweight status animation timer only when needed.
+    pub fn has_active_animations(&self) -> bool {
+        let summary = self.store.summary();
+        summary.working > 0 || summary.needs_attention > 0 || summary.active_subagents > 0
     }
 
     pub fn active_directory(&self) -> Option<&Path> {
@@ -233,6 +255,7 @@ impl LocalCockpitModel {
             dirty_files: 0,
             tool_name: None,
             summary: None,
+            subagents: Vec::new(),
             started_at: now,
             updated_at: now,
             unread_attention: false,
@@ -290,14 +313,19 @@ impl LocalCockpitModel {
                     .session(terminal_view_id)
                     .cloned()
                 {
-                    self.sync_cli_session(terminal_view_id, &session);
+                    self.sync_cli_session(terminal_view_id, &session, ctx);
                     ctx.emit(LocalCockpitModelEvent::Changed);
                 }
             }
         }
     }
 
-    fn sync_cli_session(&mut self, terminal_view_id: EntityId, cli_session: &CLIAgentSession) {
+    fn sync_cli_session(
+        &mut self,
+        terminal_view_id: EntityId,
+        cli_session: &CLIAgentSession,
+        ctx: &mut ModelContext<Self>,
+    ) {
         let session_key = session_key_for_terminal(terminal_view_id);
         let (agent_id, agent_name) = self.resolve_agent_identity(cli_session);
         let status = map_cli_status(&cli_session.status);
@@ -317,11 +345,27 @@ impl LocalCockpitModel {
             .map(PathBuf::from)
             .or_else(|| self.active_directory.clone());
 
-        let repo_name = cli_session
-            .session_context
-            .project
-            .clone()
+        let cached_repo_root = cwd
+            .as_ref()
+            .and_then(|dir| self.repo_root_cache.get(dir).cloned())
+            .flatten();
+
+        if let Some(dir) = cwd.clone() {
+            self.ensure_repo_root_for_cwd(dir, ctx);
+        }
+
+        let repo_name = cached_repo_root
+            .as_deref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().to_string())
             .filter(|s| !s.is_empty())
+            .or_else(|| {
+                cli_session
+                    .session_context
+                    .project
+                    .clone()
+                    .filter(|s| !s.is_empty())
+            })
             .or_else(|| {
                 cwd.as_deref()
                     .and_then(|p| p.file_name())
@@ -336,19 +380,27 @@ impl LocalCockpitModel {
                 .filter(|s| !s.trim().is_empty())
         });
 
+        let subagents: Vec<SubagentInfo> = cli_session
+            .session_context
+            .subagents
+            .iter()
+            .map(map_cli_subagent)
+            .collect();
+
         let mut cockpit_session = CockpitSession {
             id: session_key.clone(),
             agent_id,
             agent_name,
             status,
             cwd,
-            repo_root: self.active_repo_root.clone(),
+            repo_root: cached_repo_root,
             repo_name,
             branch: None,
             is_worktree: false,
             dirty_files: 0,
             tool_name: cli_session.session_context.tool_name.clone(),
             summary,
+            subagents,
             started_at,
             updated_at: now,
             unread_attention: false,
@@ -357,6 +409,46 @@ impl LocalCockpitModel {
         self.apply_worktree_metadata(&mut cockpit_session);
         self.terminal_ids.insert(session_key, terminal_view_id);
         self.store.upsert(cockpit_session);
+    }
+
+    fn ensure_repo_root_for_cwd(&mut self, dir: PathBuf, ctx: &mut ModelContext<Self>) {
+        if self.repo_root_cache.contains_key(&dir) || self.pending_repo_lookups.contains(&dir) {
+            return;
+        }
+        self.pending_repo_lookups.insert(dir.clone());
+        let lookup_dir = dir.clone();
+        let _ = ctx.spawn(
+            async move {
+                blocking::unblock(move || discover_common_repo_root(&lookup_dir).ok()).await
+            },
+            move |me, resolved_root, ctx| {
+                me.pending_repo_lookups.remove(&dir);
+                me.repo_root_cache.insert(dir.clone(), resolved_root.clone());
+                let mut changed = false;
+                let keys: Vec<String> = me.terminal_ids.keys().cloned().collect();
+                for key in keys {
+                    if let Some(mut session) = me.store.get(&key).cloned()
+                        && session.cwd.as_ref() == Some(&dir)
+                    {
+                        session.repo_root = resolved_root.clone();
+                        if let Some(name) = resolved_root
+                            .as_deref()
+                            .and_then(|p| p.file_name())
+                            .map(|n| n.to_string_lossy().to_string())
+                            .filter(|s| !s.is_empty())
+                        {
+                            session.repo_name = Some(name);
+                        }
+                        me.apply_worktree_metadata(&mut session);
+                        me.store.upsert(session);
+                        changed = true;
+                    }
+                }
+                if changed {
+                    ctx.emit(LocalCockpitModelEvent::Changed);
+                }
+            },
+        );
     }
 
     fn resolve_agent_identity(&self, cli_session: &CLIAgentSession) -> (String, String) {
@@ -434,6 +526,21 @@ fn cli_agent_to_registry_id(agent: CLIAgent) -> &'static str {
         CLIAgent::Muse => "muse",
         CLIAgent::WarpTui => "cadence-tui",
         CLIAgent::Unknown => "custom",
+    }
+}
+
+fn map_cli_subagent(sub: &CLIAgentSubagent) -> SubagentInfo {
+    SubagentInfo {
+        id: sub.id.clone(),
+        name: sub.name.clone(),
+        title: sub.title.clone(),
+        status: if sub.is_running {
+            CockpitSessionStatus::Working
+        } else {
+            CockpitSessionStatus::Done
+        },
+        depth: sub.depth,
+        updated_at: sub.updated_at,
     }
 }
 

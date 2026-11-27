@@ -85,6 +85,20 @@ pub enum CockpitFilter {
     Done,
 }
 
+/// A child/subagent spawned by a parent CLI agent session (e.g. `agy` subagents or Claude Code subagents).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubagentInfo {
+    pub id: String,
+    /// Role or agent type (e.g. "research", "web-fetch", "Explore").
+    pub name: String,
+    /// Optional task title or description.
+    pub title: Option<String>,
+    pub status: CockpitSessionStatus,
+    /// Nesting depth beneath the root session (1 = direct child).
+    pub depth: u8,
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
 /// Live session record for one local CLI agent running in a terminal pane.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CockpitSession {
@@ -101,9 +115,79 @@ pub struct CockpitSession {
     pub dirty_files: usize,
     pub tool_name: Option<String>,
     pub summary: Option<String>,
+    #[serde(default)]
+    pub subagents: Vec<SubagentInfo>,
     pub started_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub unread_attention: bool,
+}
+
+impl CockpitSession {
+    /// Canonical project/directory grouping key.
+    /// Sessions inside the same Git repository (including its worktrees) share `repo_root`.
+    pub fn project_group_key(&self) -> String {
+        if let Some(root) = self.repo_root.as_deref() {
+            return normalize_dir_key(root);
+        }
+        if let Some(cwd) = self.cwd.as_deref() {
+            return normalize_dir_key(cwd);
+        }
+        if let Some(name) = self.repo_name.as_deref().filter(|n| !n.trim().is_empty()) {
+            return format!("name:{}", name.trim());
+        }
+        "ungrouped".to_string()
+    }
+
+    /// Human-readable project label for group headers.
+    pub fn project_display_name(&self) -> String {
+        if let Some(root) = self.repo_root.as_deref()
+            && let Some(name) = root.file_name().map(|n| n.to_string_lossy().to_string())
+            && !name.is_empty()
+        {
+            return name;
+        }
+        if let Some(name) = self.repo_name.as_deref().filter(|n| !n.trim().is_empty()) {
+            return name.trim().to_string();
+        }
+        if let Some(cwd) = self.cwd.as_deref()
+            && let Some(name) = cwd.file_name().map(|n| n.to_string_lossy().to_string())
+            && !name.is_empty()
+        {
+            return name;
+        }
+        "Other".to_string()
+    }
+
+    /// Number of currently active (Working or Blocked) subagents under this session.
+    pub fn active_subagent_count(&self) -> usize {
+        self.subagents
+            .iter()
+            .filter(|sub| sub.status.is_working() || sub.status.needs_attention())
+            .count()
+    }
+}
+
+fn normalize_dir_key(path: &std::path::Path) -> String {
+    let raw = path.to_string_lossy();
+    let trimmed = raw.trim_end_matches('/');
+    if trimmed.is_empty() {
+        "/".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Sessions grouped by project/repository directory for the cockpit panel.
+#[derive(Debug, Clone)]
+pub struct CockpitProjectGroup<'a> {
+    pub key: String,
+    pub display_name: String,
+    pub path: Option<PathBuf>,
+    pub sessions: Vec<&'a CockpitSession>,
+    pub needs_attention: usize,
+    pub working: usize,
+    pub done: usize,
+    pub active_subagents: usize,
 }
 
 /// Aggregate counters for cockpit header pills and OS badge indicators.
@@ -115,6 +199,7 @@ pub struct CockpitSummary {
     pub failed: usize,
     pub done: usize,
     pub worktree_sessions: usize,
+    pub active_subagents: usize,
 }
 
 /// In-memory store managing all active local CLI agent sessions across windows/tabs.
@@ -165,6 +250,7 @@ impl CockpitStore {
             if item.is_worktree {
                 s.worktree_sessions += 1;
             }
+            s.active_subagents += item.active_subagent_count();
             match item.status {
                 CockpitSessionStatus::Blocked { .. } => s.needs_attention += 1,
                 CockpitSessionStatus::Failed { .. } => {
@@ -194,7 +280,9 @@ impl CockpitStore {
             .filter(|s| match filter {
                 CockpitFilter::All => true,
                 CockpitFilter::NeedsAttention => s.status.needs_attention(),
-                CockpitFilter::Working => s.status.is_working(),
+                CockpitFilter::Working => {
+                    s.status.is_working() || s.subagents.iter().any(|sub| sub.status.is_working())
+                }
                 CockpitFilter::Done => s.status.is_done(),
             })
             .filter(|s| {
@@ -225,6 +313,13 @@ impl CockpitStore {
                     || s.tool_name
                         .as_deref()
                         .is_some_and(|t| t.to_ascii_lowercase().contains(&query))
+                    || s.subagents.iter().any(|sub| {
+                        sub.name.to_ascii_lowercase().contains(&query)
+                            || sub
+                                .title
+                                .as_deref()
+                                .is_some_and(|t| t.to_ascii_lowercase().contains(&query))
+                    })
             })
             .collect();
 
@@ -236,6 +331,72 @@ impl CockpitStore {
                 .then_with(|| a.id.cmp(&b.id))
         });
         list
+    }
+
+    /// Returns filtered sessions grouped by canonical project/repository directory.
+    ///
+    /// Groups with blocked/failed sessions sort first, followed by groups with working sessions,
+    /// then by most recently updated session.
+    pub fn grouped_sessions(
+        &self,
+        filter: CockpitFilter,
+        agent_id_filter: Option<&str>,
+        repo_filter: Option<&str>,
+        search_query: &str,
+    ) -> Vec<CockpitProjectGroup<'_>> {
+        let sessions = self.filtered_sessions(filter, agent_id_filter, repo_filter, search_query);
+        let mut by_key: HashMap<String, CockpitProjectGroup<'_>> = HashMap::new();
+
+        for session in sessions {
+            let key = session.project_group_key();
+            let entry = by_key.entry(key.clone()).or_insert_with(|| {
+                let path = session.repo_root.clone().or_else(|| session.cwd.clone());
+                CockpitProjectGroup {
+                    key,
+                    display_name: session.project_display_name(),
+                    path,
+                    sessions: Vec::new(),
+                    needs_attention: 0,
+                    working: 0,
+                    done: 0,
+                    active_subagents: 0,
+                }
+            });
+            if session.status.needs_attention() {
+                entry.needs_attention += 1;
+            } else if session.status.is_working() {
+                entry.working += 1;
+            } else if session.status.is_done() {
+                entry.done += 1;
+            }
+            entry.active_subagents += session.active_subagent_count();
+            entry.sessions.push(session);
+        }
+
+        let mut groups: Vec<CockpitProjectGroup<'_>> = by_key.into_values().collect();
+        groups.sort_by(|a, b| {
+            let a_prio = if a.needs_attention > 0 {
+                0u8
+            } else if a.working > 0 || a.active_subagents > 0 {
+                1u8
+            } else {
+                2u8
+            };
+            let b_prio = if b.needs_attention > 0 {
+                0u8
+            } else if b.working > 0 || b.active_subagents > 0 {
+                1u8
+            } else {
+                2u8
+            };
+            let a_latest = a.sessions.iter().map(|s| s.updated_at).max();
+            let b_latest = b.sessions.iter().map(|s| s.updated_at).max();
+            a_prio
+                .cmp(&b_prio)
+                .then_with(|| b_latest.cmp(&a_latest))
+                .then_with(|| a.display_name.cmp(&b.display_name))
+        });
+        groups
     }
 
     /// Picks the next session needing user attention (round-robin past `current_id`).
@@ -272,10 +433,80 @@ mod tests {
             dirty_files: 2,
             tool_name: None,
             summary: Some(format!("working on {id}")),
+            subagents: Vec::new(),
             started_at: now,
             updated_at: now,
             unread_attention: false,
         }
+    }
+
+    #[test]
+    fn groups_sessions_by_project_directory_and_tracks_subagents() {
+        let mut store = CockpitStore::new();
+
+        let mut alpha_main = mk_session("a1", "agy", CockpitSessionStatus::Working);
+        alpha_main.cwd = Some(PathBuf::from("/work/alpha"));
+        alpha_main.repo_root = Some(PathBuf::from("/work/alpha"));
+        alpha_main.repo_name = Some("alpha".to_string());
+        alpha_main.subagents = vec![
+            SubagentInfo {
+                id: "sub-1".to_string(),
+                name: "research".to_string(),
+                title: Some("Inspect auth flow".to_string()),
+                status: CockpitSessionStatus::Working,
+                depth: 1,
+                updated_at: None,
+            },
+            SubagentInfo {
+                id: "sub-2".to_string(),
+                name: "web-fetch".to_string(),
+                title: Some("Check docs".to_string()),
+                status: CockpitSessionStatus::Done,
+                depth: 1,
+                updated_at: None,
+            },
+        ];
+
+        // A worktree belonging to the same `alpha` repo shares `repo_root`.
+        let mut alpha_wt = mk_session("a2", "claude", CockpitSessionStatus::Done);
+        alpha_wt.cwd = Some(PathBuf::from("/work/.worktrees/alpha-fix"));
+        alpha_wt.repo_root = Some(PathBuf::from("/work/alpha"));
+        alpha_wt.repo_name = Some("alpha".to_string());
+
+        let mut beta = mk_session(
+            "b1",
+            "codex",
+            CockpitSessionStatus::Blocked {
+                reason: BlockedReason::PermissionRequest,
+                message: Some("Approve git push?".to_string()),
+            },
+        );
+        beta.cwd = Some(PathBuf::from("/work/beta"));
+        beta.repo_root = Some(PathBuf::from("/work/beta"));
+        beta.repo_name = Some("beta".to_string());
+
+        store.upsert(alpha_main);
+        store.upsert(alpha_wt);
+        store.upsert(beta);
+
+        let summary = store.summary();
+        assert_eq!(summary.active_subagents, 1);
+
+        let groups = store.grouped_sessions(CockpitFilter::All, None, None, "");
+        assert_eq!(groups.len(), 2);
+        // Blocked project (`beta`) must sort ahead of working project (`alpha`).
+        assert_eq!(groups[0].display_name, "beta");
+        assert_eq!(groups[0].needs_attention, 1);
+        assert_eq!(groups[1].display_name, "alpha");
+        assert_eq!(groups[1].sessions.len(), 2);
+        assert_eq!(groups[1].working, 1);
+        assert_eq!(groups[1].done, 1);
+        assert_eq!(groups[1].active_subagents, 1);
+
+        // Search should also match subagent titles.
+        let sub_match = store.filtered_sessions(CockpitFilter::All, None, None, "auth flow");
+        assert_eq!(sub_match.len(), 1);
+        assert_eq!(sub_match[0].id, "a1");
     }
 
     #[test]

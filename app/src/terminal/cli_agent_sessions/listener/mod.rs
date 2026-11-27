@@ -167,6 +167,10 @@ pub struct CLIAgentSessionListener {
     inner: Box<dyn CLIAgentSessionHandler>,
     #[cfg(not(target_family = "wasm"))]
     _antigravity_poller: Option<warpui::r#async::SpawnedFutureHandle>,
+    #[cfg(not(target_family = "wasm"))]
+    _claude_subagent_poller: Option<warpui::r#async::SpawnedFutureHandle>,
+    #[cfg(not(target_family = "wasm"))]
+    _codex_subagent_poller: Option<warpui::r#async::SpawnedFutureHandle>,
 }
 
 impl warpui::Entity for CLIAgentSessionListener {
@@ -219,12 +223,160 @@ impl CLIAgentSessionListener {
             None
         };
 
+        #[cfg(not(target_family = "wasm"))]
+        let claude_subagent_poller = if agent == CLIAgent::Claude {
+            Some(Self::schedule_claude_subagent_poll(
+                terminal_view_id,
+                std::time::Duration::from_millis(800),
+                ctx,
+            ))
+        } else {
+            None
+        };
+
+        #[cfg(not(target_family = "wasm"))]
+        let codex_subagent_poller = if agent == CLIAgent::Codex {
+            Some(Self::schedule_codex_subagent_poll(
+                terminal_view_id,
+                std::time::Duration::from_millis(800),
+                ctx,
+            ))
+        } else {
+            None
+        };
+
         Self {
             terminal_view_id,
             inner: handler,
             #[cfg(not(target_family = "wasm"))]
             _antigravity_poller: antigravity_poller,
+            #[cfg(not(target_family = "wasm"))]
+            _claude_subagent_poller: claude_subagent_poller,
+            #[cfg(not(target_family = "wasm"))]
+            _codex_subagent_poller: codex_subagent_poller,
         }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn schedule_codex_subagent_poll(
+        terminal_view_id: EntityId,
+        delay: std::time::Duration,
+        ctx: &mut ModelContext<Self>,
+    ) -> warpui::r#async::SpawnedFutureHandle {
+        ctx.spawn(
+            async move {
+                warpui::r#async::Timer::after(delay).await;
+            },
+            move |me, _, ctx| {
+                let (cwd, session_id) = {
+                    let model = CLIAgentSessionsModel::as_ref(ctx);
+                    let Some(session) = model.session(terminal_view_id) else {
+                        return;
+                    };
+                    if session.agent != CLIAgent::Codex {
+                        return;
+                    }
+                    (
+                        session.session_context.cwd.clone(),
+                        session.session_context.session_id.clone(),
+                    )
+                };
+
+                if cwd.is_none() && session_id.is_none() {
+                    me._codex_subagent_poller = Some(Self::schedule_codex_subagent_poll(
+                        terminal_view_id,
+                        std::time::Duration::from_secs(2),
+                        ctx,
+                    ));
+                    return;
+                }
+
+                me._codex_subagent_poller = Some(ctx.spawn(
+                    blocking::unblock(move || {
+                        super::codex_subagent_sync::scan_subagents(
+                            cwd.as_deref(),
+                            session_id.as_deref(),
+                            12,
+                        )
+                    }),
+                    move |me, subagents, ctx| {
+                        CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions_model, ctx| {
+                            sessions_model.sync_session_subagents(
+                                terminal_view_id,
+                                subagents,
+                                ctx,
+                            );
+                        });
+                        me._codex_subagent_poller = Some(Self::schedule_codex_subagent_poll(
+                            terminal_view_id,
+                            std::time::Duration::from_secs(2),
+                            ctx,
+                        ));
+                    },
+                ));
+            },
+        )
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn schedule_claude_subagent_poll(
+        terminal_view_id: EntityId,
+        delay: std::time::Duration,
+        ctx: &mut ModelContext<Self>,
+    ) -> warpui::r#async::SpawnedFutureHandle {
+        ctx.spawn(
+            async move {
+                warpui::r#async::Timer::after(delay).await;
+            },
+            move |me, _, ctx| {
+                let (cwd, session_id) = {
+                    let model = CLIAgentSessionsModel::as_ref(ctx);
+                    let Some(session) = model.session(terminal_view_id) else {
+                        return;
+                    };
+                    if session.agent != CLIAgent::Claude {
+                        return;
+                    }
+                    (
+                        session.session_context.cwd.clone(),
+                        session.session_context.session_id.clone(),
+                    )
+                };
+
+                if cwd.is_none() || session_id.is_none() {
+                    me._claude_subagent_poller = Some(Self::schedule_claude_subagent_poll(
+                        terminal_view_id,
+                        std::time::Duration::from_secs(2),
+                        ctx,
+                    ));
+                    return;
+                }
+
+                me._claude_subagent_poller = Some(ctx.spawn(
+                    blocking::unblock(move || {
+                        super::claude_subagent_sync::scan_subagents(
+                            cwd.as_deref(),
+                            session_id.as_deref(),
+                            12,
+                        )
+                    }),
+                    move |me, subagents, ctx| {
+                        CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions_model, ctx| {
+                            sessions_model.sync_session_subagents(
+                                terminal_view_id,
+                                subagents,
+                                ctx,
+                            );
+                        });
+                        me._claude_subagent_poller = Some(Self::schedule_claude_subagent_poll(
+                            terminal_view_id,
+                            std::time::Duration::from_secs(2),
+                            ctx,
+                        ));
+                    },
+                ));
+            },
+        )
     }
 
     #[cfg(not(target_family = "wasm"))]
@@ -265,12 +417,25 @@ impl CLIAgentSessionListener {
                     }),
                     move |me, matched, ctx| {
                         if let Some(summary) = matched {
+                            let subagents: Vec<super::CLIAgentSubagent> = summary
+                                .subagents
+                                .into_iter()
+                                .map(|sub| super::CLIAgentSubagent {
+                                    id: sub.conversation_id,
+                                    name: sub.name,
+                                    title: sub.title,
+                                    is_running: sub.is_running,
+                                    depth: sub.depth,
+                                    updated_at: sub.last_modified_utc,
+                                })
+                                .collect();
                             CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions_model, ctx| {
                                 sessions_model.sync_antigravity_session(
                                     terminal_view_id,
                                     summary.conversation_id,
                                     summary.title,
                                     summary.is_running,
+                                    subagents,
                                     ctx,
                                 );
                             });

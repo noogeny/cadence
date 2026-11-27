@@ -5,6 +5,17 @@ use std::ptr;
 
 use chrono::{DateTime, Duration as ChronoDuration, NaiveDateTime, Utc};
 
+/// Snapshot of a single child subagent spawned by an Antigravity (`agy`) conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AntigravitySubagentSummary {
+    pub conversation_id: String,
+    pub name: String,
+    pub title: Option<String>,
+    pub is_running: bool,
+    pub depth: u8,
+    pub last_modified_utc: Option<DateTime<Utc>>,
+}
+
 /// Snapshot of a single Antigravity (`agy`) conversation read from
 /// `~/.gemini/antigravity-cli/conversation_summaries.db`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +25,7 @@ pub struct AntigravityConversationSummary {
     pub is_running: bool,
     pub last_modified_utc: Option<DateTime<Utc>>,
     pub workspace_paths: Vec<String>,
+    pub subagents: Vec<AntigravitySubagentSummary>,
 }
 
 /// Returns the default local path to Antigravity CLI's SQLite summary database.
@@ -31,7 +43,7 @@ pub fn default_summaries_db_path() -> Option<PathBuf> {
     })
 }
 
-/// Finds the best matching local Antigravity conversation for a terminal session.
+/// Finds the best matching local Antigravity conversation (and its child subagents) for a terminal session.
 pub fn find_matching_conversation(
     cwd: Option<&str>,
     bound_conversation_id: Option<&str>,
@@ -40,13 +52,15 @@ pub fn find_matching_conversation(
 ) -> Option<AntigravityConversationSummary> {
     let db_path = default_summaries_db_path()?;
     let rows = query_recent_conversations(&db_path, 40)?;
-    select_matching_conversation(
+    let mut matched = select_matching_conversation(
         &rows,
         cwd,
         bound_conversation_id,
         claimed_conversation_ids,
         session_started_at,
-    )
+    )?;
+    matched.subagents = query_child_conversations(&db_path, &matched.conversation_id, 12);
+    Some(matched)
 }
 
 /// Pure selection logic over queried Antigravity conversation rows.
@@ -242,6 +256,7 @@ pub fn query_recent_conversations(
     let sql = CString::new(
         "SELECT conversation_id, title, status, not_fully_idle, last_modified_time, workspace_uris \
          FROM conversation_summaries \
+         WHERE COALESCE(parent_conversation_id, '') = '' AND COALESCE(nesting_depth, 0) = 0 \
          ORDER BY last_modified_time DESC \
          LIMIT ?",
     )
@@ -288,6 +303,7 @@ pub fn query_recent_conversations(
                 is_running,
                 last_modified_utc: parse_timestamp_utc(&last_modified_raw),
                 workspace_paths: parse_workspace_uris(&workspace_uris_raw),
+                subagents: Vec::new(),
             });
         } else {
             break;
@@ -295,6 +311,129 @@ pub fn query_recent_conversations(
     }
 
     Some(results)
+}
+
+/// Queries child/subagent conversations spawned by `parent_conversation_id`,
+/// strictly read-only, sorted by running-first then most recently modified.
+pub fn query_child_conversations(
+    db_path: &Path,
+    parent_conversation_id: &str,
+    limit: i32,
+) -> Vec<AntigravitySubagentSummary> {
+    if !db_path.is_file() || parent_conversation_id.is_empty() {
+        return Vec::new();
+    }
+
+    let Some(c_path) = db_path.to_str().and_then(|s| CString::new(s).ok()) else {
+        return Vec::new();
+    };
+    let Some(c_parent) = CString::new(parent_conversation_id).ok() else {
+        return Vec::new();
+    };
+
+    let mut raw_db: *mut libsqlite3_sys::sqlite3 = ptr::null_mut();
+    let open_flags = libsqlite3_sys::SQLITE_OPEN_READONLY | libsqlite3_sys::SQLITE_OPEN_NOMUTEX;
+    let rc = unsafe {
+        libsqlite3_sys::sqlite3_open_v2(c_path.as_ptr(), &mut raw_db, open_flags, ptr::null())
+    };
+    let db = SqliteDbGuard(raw_db);
+    if rc != libsqlite3_sys::SQLITE_OK || db.0.is_null() {
+        return Vec::new();
+    }
+
+    unsafe {
+        libsqlite3_sys::sqlite3_busy_timeout(db.0, 100);
+    }
+
+    let Some(sql) = CString::new(
+        "SELECT conversation_id, agent_name, title, preview, status, not_fully_idle, nesting_depth, last_modified_time \
+         FROM conversation_summaries \
+         WHERE parent_conversation_id = ?1 \
+            OR conversation_id IN (SELECT conversation_id FROM conversation_parents WHERE parent_id = ?1) \
+         ORDER BY (CASE WHEN status = 'CASCADE_RUN_STATUS_RUNNING' OR not_fully_idle != 0 THEN 0 ELSE 1 END), \
+                  last_modified_time DESC \
+         LIMIT ?2",
+    )
+    .ok() else {
+        return Vec::new();
+    };
+
+    let mut raw_stmt: *mut libsqlite3_sys::sqlite3_stmt = ptr::null_mut();
+    let prep_rc = unsafe {
+        libsqlite3_sys::sqlite3_prepare_v2(
+            db.0,
+            sql.as_ptr(),
+            -1,
+            &mut raw_stmt,
+            ptr::null_mut(),
+        )
+    };
+    let stmt = SqliteStmtGuard(raw_stmt);
+    if prep_rc != libsqlite3_sys::SQLITE_OK || stmt.0.is_null() {
+        return Vec::new();
+    }
+
+    unsafe {
+        libsqlite3_sys::sqlite3_bind_text(
+            stmt.0,
+            1,
+            c_parent.as_ptr(),
+            -1,
+            libsqlite3_sys::SQLITE_TRANSIENT(),
+        );
+        libsqlite3_sys::sqlite3_bind_int(stmt.0, 2, limit);
+    }
+
+    let mut results = Vec::new();
+    loop {
+        let step_rc = unsafe { libsqlite3_sys::sqlite3_step(stmt.0) };
+        if step_rc == libsqlite3_sys::SQLITE_ROW {
+            let conversation_id = unsafe { column_text(stmt.0, 0) };
+            if conversation_id.is_empty() {
+                continue;
+            }
+            let agent_name = unsafe { column_text(stmt.0, 1) };
+            let title_raw = unsafe { column_text(stmt.0, 2) };
+            let preview_raw = unsafe { column_text(stmt.0, 3) };
+            let status = unsafe { column_text(stmt.0, 4) };
+            let not_fully_idle = unsafe { libsqlite3_sys::sqlite3_column_int(stmt.0, 5) };
+            let depth_raw = unsafe { libsqlite3_sys::sqlite3_column_int(stmt.0, 6) };
+            let last_modified_raw = unsafe { column_text(stmt.0, 7) };
+
+            let name = {
+                let trimmed = agent_name.trim();
+                if trimmed.is_empty() {
+                    "subagent".to_owned()
+                } else {
+                    trimmed.to_owned()
+                }
+            };
+            let title = {
+                let t = title_raw.trim();
+                if !t.is_empty() {
+                    Some(t.to_owned())
+                } else {
+                    let p = preview_raw.trim();
+                    (!p.is_empty()).then(|| p.to_owned())
+                }
+            };
+            let is_running = status == "CASCADE_RUN_STATUS_RUNNING" || not_fully_idle != 0;
+            let depth = u8::try_from(depth_raw.max(1)).unwrap_or(1);
+
+            results.push(AntigravitySubagentSummary {
+                conversation_id,
+                name,
+                title,
+                is_running,
+                depth,
+                last_modified_utc: parse_timestamp_utc(&last_modified_raw),
+            });
+        } else {
+            break;
+        }
+    }
+
+    results
 }
 
 #[cfg(test)]
@@ -314,6 +453,7 @@ mod tests {
             is_running,
             last_modified_utc: parse_timestamp_utc(ts),
             workspace_paths: vec![normalize_path_str(ws)],
+            subagents: Vec::new(),
         }
     }
 
