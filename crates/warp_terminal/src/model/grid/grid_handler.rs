@@ -115,22 +115,44 @@ lazy_static! {
     /// we're not in a valid URL. Other characters (e.g. '%') might be used in such a way that they
     /// result in invalid URLs, but we don't halt detection if we find them.
     /// See https://datatracker.ietf.org/doc/html/rfc3986 for more details.
-    static ref URL_SEPARATORS: HashSet<char> = HashSet::from([' ', '<', '>', '"', '{', '}', '|', '\\', '^', '`']);
+    static ref URL_SEPARATORS: HashSet<char> = HashSet::from([' ', '<', '>', '"', '\'', '{', '}', '|', '\\', '^', '`']);
+}
+
+/// Returns true for CJK ideographs, kana, hangul, and fullwidth/halfwidth forms.
+///
+/// In LLM and terminal prose, unencoded CJK text immediately following an ASCII URL
+/// (e.g. `https://example.com/doc的说明`) is almost always surrounding prose rather
+/// than part of the URL path (real internationalized URLs are percent-encoded).
+fn is_cjk_or_fullwidth(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x1100..=0x11FF   // Hangul Jamo
+        | 0x2E80..=0x303F // CJK Radicals, Symbols and Punctuation
+        | 0x3040..=0x30FF // Hiragana & Katakana
+        | 0x3130..=0x318F // Hangul Compatibility Jamo
+        | 0x31F0..=0x31FF // Katakana Phonetic Extensions
+        | 0x3400..=0x4DBF // CJK Unified Ideographs Extension A
+        | 0x4E00..=0x9FFF // CJK Unified Ideographs
+        | 0xAC00..=0xD7AF // Hangul Syllables
+        | 0xF900..=0xFAFF // CJK Compatibility Ideographs
+        | 0xFF00..=0xFFEF // Halfwidth and Fullwidth Forms
+        | 0x20000..=0x2FA1F // CJK Unified Ideographs Extensions B-F & Compat
+    )
 }
 
 /// Returns true when `c` should terminate a clickable URL.
 ///
-/// URL detection allows non-ASCII letters so internationalized paths remain
-/// clickable, but non-ASCII whitespace and punctuation usually indicate prose
-/// around the URL (for example, CJK punctuation like `，` or `。`).
+/// Stops at RFC 3986 disallowed delimiters, CJK / fullwidth prose characters,
+/// non-ASCII whitespace/punctuation, TUI box-drawing / symbol glyphs (e.g. `│`, `─`, `╰`),
+/// and control/format characters so LLM prose and TUI chrome are never swallowed into URLs.
 pub fn is_url_link_separator(c: char) -> bool {
     if URL_SEPARATORS.contains(&c) {
         return true;
     }
     if c.is_ascii() {
-        return false;
+        return c.is_ascii_control();
     }
-    if c.is_whitespace() {
+    if c.is_whitespace() || is_cjk_or_fullwidth(c) {
         return true;
     }
     matches!(
@@ -140,7 +162,57 @@ pub fn is_url_link_separator(c: char) -> bool {
             | GeneralCategory::InitialPunctuation
             | GeneralCategory::FinalPunctuation
             | GeneralCategory::OtherPunctuation
+            | GeneralCategory::OtherSymbol
+            | GeneralCategory::MathSymbol
+            | GeneralCategory::ModifierSymbol
+            | GeneralCategory::CurrencySymbol
+            | GeneralCategory::Control
+            | GeneralCategory::Format
+            | GeneralCategory::PrivateUse
+            | GeneralCategory::Surrogate
+            | GeneralCategory::Unassigned
     )
+}
+
+/// Computes how many trailing `char`s should be stripped from a detected URL candidate.
+///
+/// Strips trailing separators, sentence punctuation (`.,;:!?`), markdown formatting
+/// (`*`, `~`), quotes, and unbalanced closing brackets (`)`, `]`, `}`) while preserving
+/// balanced parentheses/brackets inside URLs (such as Wikipedia links).
+pub fn trim_url_trailing_chars(url: &str) -> usize {
+    let chars: Vec<char> = url.chars().collect();
+    let mut end = chars.len();
+
+    while end > 0 {
+        let last = chars[end - 1];
+        let should_trim = if is_url_link_separator(last)
+            || matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '"' | '*' | '~')
+        {
+            true
+        } else if last == ')' {
+            let opens = chars[..end].iter().filter(|&&c| c == '(').count();
+            let closes = chars[..end].iter().filter(|&&c| c == ')').count();
+            closes > opens
+        } else if last == ']' {
+            let opens = chars[..end].iter().filter(|&&c| c == '[').count();
+            let closes = chars[..end].iter().filter(|&&c| c == ']').count();
+            closes > opens
+        } else if last == '}' {
+            let opens = chars[..end].iter().filter(|&&c| c == '{').count();
+            let closes = chars[..end].iter().filter(|&&c| c == '}').count();
+            closes > opens
+        } else {
+            false
+        };
+
+        if should_trim {
+            end -= 1;
+        } else {
+            break;
+        }
+    }
+
+    chars.len() - end
 }
 
 /// Returns true when `c` should terminate a clickable file path.
@@ -795,7 +867,9 @@ impl GridHandler {
         let mut cursor = self.grapheme_cursor_from(starting_point, grapheme_cursor::Wrap::Soft);
         let mut locator = UrlLocator::new();
         let mut state = UrlLocation::Reset;
-        let mut scheme_buffer = Vec::new();
+        let mut scheme_buffer: Vec<(Point, char)> = Vec::new();
+        let mut url_chars: Vec<(Point, char)> = Vec::new();
+        let mut pending_chars: Vec<(Point, char)> = Vec::new();
         let mut url = Link {
             range: RangeInclusive::new(Point::default(), Point::default()),
             is_empty: true,
@@ -818,9 +892,12 @@ impl GridHandler {
                     range: RangeInclusive::new(Point::default(), Point::default()),
                     is_empty: true,
                 };
+                url_chars.clear();
+                pending_chars.clear();
                 break;
             }
             let current_point = item.point();
+            let current_char = item.cell().c;
 
             if current_point >= original_point {
                 passed_point = true;
@@ -830,7 +907,7 @@ impl GridHandler {
                 break;
             }
 
-            let last_state = mem::replace(&mut state, locator.advance(item.cell().c));
+            let last_state = mem::replace(&mut state, locator.advance(current_char));
             let link_changed = match (state, last_state) {
                 (UrlLocation::Url(_length, _num_illegal_end_chars), UrlLocation::Scheme) => {
                     // Create empty URL.
@@ -838,14 +915,18 @@ impl GridHandler {
                         range: RangeInclusive::new(Point::default(), Point::default()),
                         is_empty: true,
                     };
+                    url_chars.clear();
+                    pending_chars.clear();
 
                     // Push schemes into URL.
-                    for scheme_point in &scheme_buffer {
-                        url.extend_link(*scheme_point);
+                    for &(scheme_point, scheme_char) in &scheme_buffer {
+                        url.extend_link(scheme_point);
+                        url_chars.push((scheme_point, scheme_char));
                     }
 
                     // Push the new char into URL.
                     url.extend_link(current_point);
+                    url_chars.push((current_point, current_char));
                     true
                 }
                 (UrlLocation::Url(_length, num_illegal_end_chars), UrlLocation::Url(..)) => {
@@ -853,7 +934,11 @@ impl GridHandler {
                     // trailing character for a URL, extend the link up to the current
                     // point.
                     if num_illegal_end_chars == 0 {
+                        url_chars.append(&mut pending_chars);
                         url.extend_link(current_point);
+                        url_chars.push((current_point, current_char));
+                    } else {
+                        pending_chars.push((current_point, current_char));
                     }
                     // Whether or not we actually extended the URL, continue processing
                     // characters, as we might find a valid end character, which would
@@ -861,13 +946,14 @@ impl GridHandler {
                     true
                 }
                 (UrlLocation::Scheme, _) => {
-                    scheme_buffer.push(current_point);
+                    scheme_buffer.push((current_point, current_char));
                     true
                 }
                 (UrlLocation::Reset, _) => {
                     locator = UrlLocator::new();
                     state = UrlLocation::Reset;
                     scheme_buffer.clear();
+                    pending_chars.clear();
                     false
                 }
                 _ => false,
@@ -885,6 +971,23 @@ impl GridHandler {
 
             cursor.move_forward();
             total_characters_scanned += 1;
+        }
+
+        // Trim unbalanced trailing delimiters (e.g. Markdown `)`, `]`, `**`, trailing punctuation)
+        // that `urlocator` may include at the end of a URL.
+        if !url_chars.is_empty() {
+            let candidate: String = url_chars.iter().map(|&(_, ch)| ch).collect();
+            let trim_count = trim_url_trailing_chars(&candidate);
+            if trim_count > 0 {
+                let new_len = url_chars.len().saturating_sub(trim_count);
+                url_chars.truncate(new_len);
+                if let (Some(&(first, _)), Some(&(last, _))) = (url_chars.first(), url_chars.last())
+                {
+                    url.range = first..=last;
+                } else {
+                    url.is_empty = true;
+                }
+            }
         }
 
         if url.is_empty || !url.range.contains(&original_point) {

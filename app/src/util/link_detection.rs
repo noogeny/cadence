@@ -13,7 +13,9 @@ use crate::ai::blocklist::block::TextLocation;
 use crate::ai::blocklist::block::view_impl::output::LinkActionConstructors;
 use crate::terminal::ShellLaunchData;
 use crate::terminal::links::should_directly_open_link;
-use crate::terminal::model::grid::grid_handler::{is_file_link_separator, is_url_link_separator};
+use crate::terminal::model::grid::grid_handler::{
+    is_file_link_separator, is_url_link_separator, trim_url_trailing_chars,
+};
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {
@@ -204,9 +206,9 @@ fn detect_urls(text: &str) -> Vec<Range<usize>> {
             return;
         };
 
-        while end > start && text.chars().nth(end - 1).is_some_and(is_url_link_separator) {
-            end -= 1;
-        }
+        let slice: String = text.chars().skip(start).take(end - start).collect();
+        let trimmed = trim_url_trailing_chars(&slice);
+        end = end.saturating_sub(trimmed);
 
         if start < end {
             url_ranges.push(start..end);

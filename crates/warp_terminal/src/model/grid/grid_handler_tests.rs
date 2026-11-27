@@ -727,14 +727,87 @@ fn test_find_url_line_breaks() {
 
 #[test]
 fn test_find_url_wide_characters() {
-    let blockgrid = mock_blockgrid("https://google.com/啊啊啊啊");
+    // Wide CJK prose immediately following a URL must NOT be swallowed into the URL
+    // (common in LLM output such as `参考https://google.com/doc的说明`), while wide
+    // characters preceding a URL must keep column offsets accurate.
+    let blockgrid = mock_blockgrid("查看https://google.com/doc的说明");
     assert!(has_wide_char_character(&blockgrid));
+    assert_eq!(
+        blockgrid
+            .grid_handler
+            .url_at_point(Point { row: 0, col: 6 }),
+        Some(Link {
+            range: Point { row: 0, col: 4 }..=Point { row: 0, col: 25 },
+            is_empty: false
+        })
+    );
+    // Hovering on the trailing Chinese characters must not match as part of the URL.
+    assert_eq!(
+        blockgrid
+            .grid_handler
+            .url_at_point(Point { row: 0, col: 26 }),
+        None
+    );
+}
+
+#[test]
+fn test_find_url_llm_markdown_and_tui_boundaries() {
+    // Markdown link: [docs](https://example.com/a/b)
+    let blockgrid = mock_blockgrid("[docs](https://example.com/a/b)");
+    assert_eq!(
+        blockgrid
+            .grid_handler
+            .url_at_point(Point { row: 0, col: 10 }),
+        Some(Link {
+            range: Point { row: 0, col: 7 }..=Point { row: 0, col: 29 },
+            is_empty: false
+        })
+    );
+    assert_eq!(
+        blockgrid
+            .grid_handler
+            .url_at_point(Point { row: 0, col: 30 }),
+        None
+    );
+
+    // Markdown bold: **https://example.com/foo**
+    let blockgrid = mock_blockgrid("**https://example.com/foo**");
     assert_eq!(
         blockgrid
             .grid_handler
             .url_at_point(Point { row: 0, col: 5 }),
         Some(Link {
-            range: Point { row: 0, col: 0 }..=Point { row: 0, col: 25 },
+            range: Point { row: 0, col: 2 }..=Point { row: 0, col: 24 },
+            is_empty: false
+        })
+    );
+    assert_eq!(
+        blockgrid
+            .grid_handler
+            .url_at_point(Point { row: 0, col: 25 }),
+        None
+    );
+
+    // TUI box-drawing border right after URL: │https://example.com/foo│
+    let blockgrid = mock_blockgrid("│https://example.com/foo│");
+    assert_eq!(
+        blockgrid
+            .grid_handler
+            .url_at_point(Point { row: 0, col: 5 }),
+        Some(Link {
+            range: Point { row: 0, col: 1 }..=Point { row: 0, col: 23 },
+            is_empty: false
+        })
+    );
+
+    // Balanced parentheses inside URL (Wikipedia) must be preserved even inside outer parens.
+    let blockgrid = mock_blockgrid("(https://en.wikipedia.org/wiki/Rust_(lang)).");
+    assert_eq!(
+        blockgrid
+            .grid_handler
+            .url_at_point(Point { row: 0, col: 10 }),
+        Some(Link {
+            range: Point { row: 0, col: 1 }..=Point { row: 0, col: 41 },
             is_empty: false
         })
     );
