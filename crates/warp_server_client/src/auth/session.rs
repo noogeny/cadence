@@ -406,7 +406,7 @@ impl AuthSession {
     ) -> StdResult<oauth2::StandardDeviceAuthorizationResponse, UserAuthenticationError> {
         if ChannelState::is_local_only() || cfg!(feature = "skip_login") {
             return Err(UserAuthenticationError::Unexpected(anyhow::anyhow!(
-                "Device code login is disabled in local-only AgentCockpit mode"
+                "Device code login is disabled in local-only Cadence mode"
             )));
         }
         self.oauth_client
@@ -424,7 +424,7 @@ impl AuthSession {
     ) -> StdResult<FirebaseToken, UserAuthenticationError> {
         if ChannelState::is_local_only() || cfg!(feature = "skip_login") {
             return Err(UserAuthenticationError::Unexpected(anyhow::anyhow!(
-                "Device login is disabled in local-only AgentCockpit mode"
+                "Device login is disabled in local-only Cadence mode"
             )));
         }
         let result = self
@@ -457,7 +457,7 @@ impl AuthSession {
             .join("/api/v1/oauth/device/auth")
             .expect("Invalid device URL");
 
-        oauth2::basic::BasicClient::new(oauth2::ClientId::new("agent-cockpit-local".to_string()))
+        oauth2::basic::BasicClient::new(oauth2::ClientId::new("cadence-local".to_string()))
             .set_token_uri(oauth2::TokenUrl::from_url(token_url))
             .set_device_authorization_url(oauth2::DeviceAuthorizationUrl::from_url(device_url))
     }
@@ -466,7 +466,7 @@ impl AuthSession {
         if ChannelState::is_local_only() || cfg!(feature = "skip_login") {
             return Box::pin(async {
                 Err(TokenRefreshError::unexpected(anyhow::anyhow!(
-                    "Cloud authentication is disabled in local-only AgentCockpit mode"
+                    "Cloud authentication is disabled in local-only Cadence mode"
                 )))
             });
         }

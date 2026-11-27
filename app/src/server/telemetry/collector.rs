@@ -42,7 +42,7 @@ impl TelemetryCollector {
     }
 
     pub fn initialize_telemetry_collection(&self, _ctx: &mut ModelContext<TelemetryCollector>) {
-        // Telemetry collection is disabled in local-only AgentCockpit mode.
+        // Telemetry collection is disabled in local-only Cadence mode.
         clear_event_queue();
     }
 

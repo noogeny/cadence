@@ -1,6 +1,6 @@
 [package]
 authors.workspace = true
-default-run = "agent-cockpit"
+default-run = "cadence"
 description = "Local-first multi-CLI agent cockpit and GPU-accelerated developer terminal"
 edition = "2024"
 autobins = false
@@ -14,8 +14,8 @@ name = "warp"
 path = "src/lib.rs"
 
 [[bin]]
-name = "agent-cockpit"
-path = "src/bin/agent_cockpit.rs"
+name = "cadence"
+path = "src/bin/cadence.rs"
 test = false
 
 [dependencies]

@@ -6,10 +6,10 @@ authors.workspace = true
 publish.workspace = true
 license.workspace = true
 autobins = false
-default-run = "agent-cockpit-tui"
+default-run = "cadence-tui"
 
 [[bin]]
-name = "agent-cockpit-tui"
+name = "cadence-tui"
 path = "src/bin/oss.rs"
 
 [dependencies]

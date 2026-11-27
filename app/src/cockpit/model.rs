@@ -24,7 +24,7 @@ pub enum LocalCockpitModelEvent {
 ///
 /// Aggregates:
 /// - Live CLI agent sessions from [`CLIAgentSessionsModel`] (Claude Code, Codex, Gemini CLI,
-///   OpenCode, and custom CLI agents registered in `~/.config/agent-cockpit/cli_agents.toml`)
+///   OpenCode, and custom CLI agents registered in `~/.config/cadence/cli_agents.toml`)
 /// - Optional heuristic status inference for non-plugin CLI agents
 /// - Local Git worktree discovery & diff stats for the active repository
 /// - Priority ordering (`Needs Attention` first) + round-robin jump tracking
@@ -432,7 +432,7 @@ fn cli_agent_to_registry_id(agent: CLIAgent) -> &'static str {
         CLIAgent::Grok => "grok",
         CLIAgent::Kiro => "kiro",
         CLIAgent::Muse => "muse",
-        CLIAgent::WarpTui => "agent-cockpit-tui",
+        CLIAgent::WarpTui => "cadence-tui",
         CLIAgent::Unknown => "custom",
     }
 }

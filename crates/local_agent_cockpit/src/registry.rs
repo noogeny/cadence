@@ -73,7 +73,7 @@ fn shell_escape(s: &str) -> String {
 pub fn default_cli_agents_config_path() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("agent-cockpit")
+        .join("cadence")
         .join("cli_agents.toml")
 }
 
@@ -164,7 +164,7 @@ impl CliAgentRegistry {
         Self { agents: specs }
     }
 
-    /// Loads from the default `~/.config/agent-cockpit/cli_agents.toml` path.
+    /// Loads from the default `~/.config/cadence/cli_agents.toml` path.
     pub fn load_default() -> Self {
         let path = default_cli_agents_config_path();
         Self::load_with_config(Some(&path))

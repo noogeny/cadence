@@ -127,14 +127,14 @@ fn test_tui_mcp_config_path_is_separate_from_gui() {
 #[test]
 fn test_cache_dir_path() {
     let home_dir = home_dir().expect("Should be able to compute home directory");
-    // ChannelState defaults to local-only AgentCockpit identity.
+    // ChannelState defaults to local-only Cadence identity.
     cfg_if::cfg_if! {
         if #[cfg(target_os = "macos")] {
-            assert_eq!(cache_dir(), home_dir.join("Library/Application Support/dev.local.AgentCockpit"));
+            assert_eq!(cache_dir(), home_dir.join("Library/Application Support/dev.local.Cadence"));
         } else if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
-            assert_eq!(cache_dir(), home_dir.join(".cache/agentcockpit"));
+            assert_eq!(cache_dir(), home_dir.join(".cache/cadence"));
         } else if #[cfg(windows)] {
-            assert_eq!(cache_dir(), home_dir.join("AppData\\Local\\local\\AgentCockpit\\cache"));
+            assert_eq!(cache_dir(), home_dir.join("AppData\\Local\\local\\Cadence\\cache"));
         } else {
             unimplemented!("Need to update tests for current platform!");
         }
@@ -145,13 +145,13 @@ fn test_cache_dir_path() {
 fn test_state_dir_path() {
     let home_dir = home_dir().expect("Should be able to compute home directory");
     cfg_if::cfg_if! {
-        // ChannelState defaults to local-only AgentCockpit identity.
+        // ChannelState defaults to local-only Cadence identity.
         if #[cfg(target_os = "macos")] {
-            assert_eq!(state_dir(), home_dir.join("Library/Application Support/dev.local.AgentCockpit"));
+            assert_eq!(state_dir(), home_dir.join("Library/Application Support/dev.local.Cadence"));
         } else if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
-            assert_eq!(state_dir(), home_dir.join(".local/state/agentcockpit"));
+            assert_eq!(state_dir(), home_dir.join(".local/state/cadence"));
         } else if #[cfg(windows)] {
-            assert_eq!(state_dir(), home_dir.join("AppData\\Local\\local\\AgentCockpit\\data"));
+            assert_eq!(state_dir(), home_dir.join("AppData\\Local\\local\\Cadence\\data"));
         } else {
             unimplemented!("Need to update tests for current platform!");
         }

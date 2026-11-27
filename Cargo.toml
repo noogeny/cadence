@@ -24,7 +24,7 @@ default-members = [
 ]
 
 [workspace.package]
-authors = ["AgentCockpit Contributors"]
+authors = ["Cadence Contributors"]
 license = "AGPL-3.0-only"
 publish = false
 

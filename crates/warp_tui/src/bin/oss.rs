@@ -6,8 +6,8 @@ fn main() -> Result<()> {
     let mut state = ChannelState::new(
         Channel::Oss,
         ChannelConfig {
-            app_id: AppId::new("dev", "local", "AgentCockpitTui"),
-            logfile_name: "agent-cockpit-tui.log".into(),
+            app_id: AppId::new("dev", "local", "CadenceTui"),
+            logfile_name: "cadence-tui.log".into(),
             server_config: WarpServerConfig::local_only(),
             oz_config: OzConfig::local_only(),
             telemetry_config: None,

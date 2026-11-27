@@ -264,7 +264,7 @@ impl LeftPanelView {
         let (title, description) = match (view, availability) {
             (ToolPanelView::WarpDrive, ToolPanelAvailability::RequiresAccount) => (
                 "Cloud Drive disabled",
-                "AgentCockpit runs 100% locally without cloud accounts.",
+                "Cadence runs 100% locally without cloud accounts.",
             ),
             (ToolPanelView::ConversationListView, ToolPanelAvailability::RequiresAccount) => (
                 "Cloud conversations disabled",

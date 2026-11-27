@@ -100,7 +100,7 @@ impl Slide for OzLaunchSlide {
                 "Oz agents can be defined using the standard Skills format. You can use the built in scheduler to setup agents to run autonomously at set intervals, or use the Oz SDK or API to programmatically start and manage Oz agents."
             }
             OzLaunchSlide::AgentManagement => {
-                "Manage your local CLI agents across parallel git worktrees directly inside AgentCockpit."
+                "Manage your local CLI agents across parallel git worktrees directly inside Cadence."
             }
             OzLaunchSlide::LaunchCredits => {
                 "Upgrade to Build this month and receive 1,000 extra credits to try using Oz. Credits are only eligible for Oz runs in Warp-hosted cloud environments."

@@ -37,13 +37,13 @@ pub struct ChannelState {
 impl ChannelState {
     pub fn init() -> Self {
         let channel = Channel::Oss;
-        let app_id = AppId::new("dev", "local", "AgentCockpit");
+        let app_id = AppId::new("dev", "local", "Cadence");
         Self {
             channel,
             additional_features: Default::default(),
             config: ChannelConfig {
                 app_id,
-                logfile_name: "agent-cockpit.log".into(),
+                logfile_name: "cadence.log".into(),
                 server_config: WarpServerConfig::local_only(),
                 oz_config: OzConfig::local_only(),
                 telemetry_config: None,
@@ -417,7 +417,7 @@ impl ChannelState {
     }
 
     pub fn url_scheme() -> &'static str {
-        "agentcockpit"
+        "cadence"
     }
 }
 

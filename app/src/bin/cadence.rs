@@ -19,8 +19,8 @@ fn main() -> Result<()> {
     let mut state = ChannelState::new(
         Channel::Oss,
         ChannelConfig {
-            app_id: AppId::new("dev", "local", "AgentCockpit"),
-            logfile_name: "agent-cockpit.log".into(),
+            app_id: AppId::new("dev", "local", "Cadence"),
+            logfile_name: "cadence.log".into(),
             server_config: WarpServerConfig::local_only(),
             oz_config: OzConfig::local_only(),
             telemetry_config: None,
@@ -49,15 +49,15 @@ embed_plist::embed_info_plist_bytes!(
     <key>CFBundleDevelopmentRegion</key>
     <string>English</string>
     <key>CFBundleDisplayName</key>
-    <string>AgentCockpit</string>
+    <string>Cadence</string>
     <key>CFBundleExecutable</key>
-    <string>agent-cockpit</string>
+    <string>cadence</string>
     <key>CFBundleIdentifier</key>
-    <string>dev.local.AgentCockpit</string>
+    <string>dev.local.Cadence</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>AgentCockpit</string>
+    <string>Cadence</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -69,7 +69,7 @@ embed_plist::embed_info_plist_bytes!(
     <key>UIDesignRequiresCompatibility</key>
     <true/>
     <key>CFBundleURLTypes</key>
-    <array><dict><key>CFBundleURLName</key><string>AgentCockpit</string><key>CFBundleURLSchemes</key><array><string>agentcockpit</string></array></dict></array>
+    <array><dict><key>CFBundleURLName</key><string>Cadence</string><key>CFBundleURLSchemes</key><array><string>cadence</string></array></dict></array>
     </dict>
     </plist>
 "#

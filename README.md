@@ -1,4 +1,4 @@
-# AgentCockpit
+# Cadence
 
 A **100% local-only** Multi-CLI Agent Cockpit and GPU-accelerated developer terminal.
 
@@ -18,7 +18,7 @@ Run Claude Code, Codex, Gemini CLI, OpenCode, Aider, Goose, Cursor CLI, Copilot 
   - Pick any installed CLI agent, type a branch name (e.g. `feat/fix-auth`), and press `Enter` or click **Launch in New Worktree**.
   - Creates a clean sibling Git worktree (`<repo>-worktrees/<branch>`), opens a new terminal tab rooted in that worktree, and launches the selected CLI agent automatically.
   - Lists all local worktrees with branch, short SHA, dirty file count, and `+added/-deleted` diff stats, with safe non-main worktree removal (blocks removal of dirty worktrees by default).
-- **Extensible Custom CLI Agent Registry (`~/.config/agent-cockpit/cli_agents.toml`)**:
+- **Extensible Custom CLI Agent Registry (`~/.config/cadence/cli_agents.toml`)**:
   - Ships with 12 built-in CLI coding agent definitions (`claude`, `codex`, `gemini`, `opencode`, `aider`, `amp`, `droid`, `copilot`, `goose`, `cursor-agent`, `kiro`, `auggie`) with automatic `$PATH` detection.
   - Add custom or internal company CLI agents (with custom flags and regex PTY status heuristics) via Command Palette → `Cockpit: Edit Custom CLI Agents Config`.
 - **Native OS & In-App Agent Notifications**:
@@ -29,10 +29,10 @@ Run Claude Code, Codex, Gemini CLI, OpenCode, Aider, Goose, Cursor CLI, Copilot 
 - **Zero Warp Cloud Traffic**:
   - GraphQL, Firebase Auth, Warp Server Public API, RudderStack Telemetry, Sentry Crash Reporting, Cloud Preferences Sync, Cloud Objects RTC WebSocket, and Autoupdate are all stripped or hard-disabled at compile/runtime.
 - **Independent Identity & Storage**:
-  - App ID: `dev.local.AgentCockpit`
-  - URL scheme: `agentcockpit://`
-  - Log file: `agent-cockpit.log`
-  - Custom CLI agent registry: `~/.config/agent-cockpit/cli_agents.toml`
+  - App ID: `dev.local.Cadence`
+  - URL scheme: `cadence://`
+  - Log file: `cadence.log`
+  - Custom CLI agent registry: `~/.config/cadence/cli_agents.toml`
 
 ---
 
@@ -52,7 +52,7 @@ chmod +x script/run-cockpit
 
 Or directly via Cargo:
 ```bash
-cargo run -p warp --bin agent-cockpit --features "gui"
+cargo run -p warp --bin cadence --features "gui"
 ```
 
 ### Running Tests
@@ -66,7 +66,7 @@ cargo clippy -p local_agent_cockpit --all-targets -- -D warnings
 
 ## Custom CLI Agents Configuration
 
-Open via **Command Palette → `Cockpit: Edit Custom CLI Agents Config`** or create `~/.config/agent-cockpit/cli_agents.toml`:
+Open via **Command Palette → `Cockpit: Edit Custom CLI Agents Config`** or create `~/.config/cadence/cli_agents.toml`:
 
 ```toml
 [[agents]]

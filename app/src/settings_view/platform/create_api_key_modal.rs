@@ -30,8 +30,8 @@ use crate::view_components::dropdown::{DROPDOWN_PADDING, TOP_MENU_BAR_HEIGHT};
 use crate::view_components::{Dropdown as DropdownView, DropdownItem, FilterableDropdown};
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 
-const OZ_AGENTS_URL: &str = "https://github.com/noogeny/warp";
-const API_KEY_DOCS_URL: &str = "https://github.com/noogeny/warp";
+const OZ_AGENTS_URL: &str = "https://github.com/noogeny/cadence";
+const API_KEY_DOCS_URL: &str = "https://github.com/noogeny/cadence";
 
 const LABEL_FONT_SIZE: f32 = 14.;
 const INPUT_WIDTH: f32 = 428.; // 460px - (2 * 16px) padding

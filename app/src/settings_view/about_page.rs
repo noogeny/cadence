@@ -66,7 +66,7 @@ impl SettingsWidget for AboutPageWidget {
         let version = ChannelState::app_version().unwrap_or("0.1.0-local");
 
         let title = ui_builder
-            .paragraph("AgentCockpit")
+            .paragraph("Cadence")
             .with_style(UiComponentStyles {
                 font_size: Some(26.),
                 font_weight: Some(Weight::Bold),
