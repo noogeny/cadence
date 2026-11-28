@@ -50,109 +50,16 @@ fi
 echo "==> [3/5] Generating Cadence.icns macOS app icon..."
 ICONSET_DIR="${STAGE_DIR}/Cadence.iconset"
 mkdir -p "$ICONSET_DIR"
-python3 - "$STAGE_DIR/icon_1024.png" <<'PYEOF'
-import math, struct, sys, zlib
-
-W = H = 1024
-pixels = bytearray(W * H * 4)
-
-def blend_px(x, y, r, g, b, a):
-    if x < 0 or x >= W or y < 0 or y >= H or a <= 0.0:
-        return
-    idx = (y * W + x) * 4
-    sa = min(1.0, max(0.0, a))
-    da = pixels[idx + 3] / 255.0
-    out_a = sa + da * (1.0 - sa)
-    if out_a <= 0.0:
-        return
-    pixels[idx]     = int((r * sa + pixels[idx]     * da * (1.0 - sa)) / out_a)
-    pixels[idx + 1] = int((g * sa + pixels[idx + 1] * da * (1.0 - sa)) / out_a)
-    pixels[idx + 2] = int((b * sa + pixels[idx + 2] * da * (1.0 - sa)) / out_a)
-    pixels[idx + 3] = int(out_a * 255.0)
-
-# macOS squircle background (dark obsidian -> deep slate gradient + subtle emerald/cyan glow)
-margin = 84.0
-half = W / 2.0
-rad = half - margin
-n_exp = 5.0
-
-for y in range(W):
-    ny = (y - half) / rad
-    ay = abs(ny)
-    t_y = y / float(H)
-    for x in range(W):
-        nx = (x - half) / rad
-        ax = abs(nx)
-        d = (ax ** n_exp + ay ** n_exp) ** (1.0 / n_exp)
-        if d <= 1.015:
-            aa = 1.0 if d <= 0.995 else max(0.0, (1.015 - d) / 0.02)
-            # Base dark obsidian gradient
-            r = 12.0 + 10.0 * (1.0 - t_y)
-            g = 17.0 + 14.0 * (1.0 - t_y)
-            b = 28.0 + 18.0 * (1.0 - t_y)
-            # Subtle radial teal/emerald ambient glow
-            gx = (x - W * 0.52) / (W * 0.42)
-            gy = (y - H * 0.48) / (H * 0.42)
-            glow = math.exp(-(gx * gx + gy * gy) * 1.6)
-            r += 10.0 * glow
-            g += 46.0 * glow
-            b += 54.0 * glow
-            # Subtle inner rim highlight
-            if d > 0.965:
-                rim = max(0.0, 1.0 - abs(d - 0.985) / 0.02)
-                r += 45.0 * rim
-                g += 120.0 * rim
-                b += 110.0 * rim
-            blend_px(x, y, min(255, r), min(255, g), min(255, b), aa)
-
-# Draw crisp Cadence rhythmic bars (5 vertical rounded bars forming a pulsing cadence + chevron accent)
-bars = [
-    (286, 210, (16, 185, 129)),   # emerald
-    (398, 370, (20, 184, 166)),   # teal
-    (512, 490, (56, 189, 248)),   # sky cyan (center peak)
-    (626, 330, (20, 184, 166)),   # teal
-    (738, 190, (16, 185, 129)),   # emerald
-]
-bar_half_w = 34.0
-cy = 512.0
-
-for cx, half_h, (br, bg, bb) in bars:
-    x0 = max(0, int(cx - bar_half_w - 2))
-    x1 = min(W - 1, int(cx + bar_half_w + 2))
-    y0 = max(0, int(cy - half_h - 2))
-    y1 = min(H - 1, int(cy + half_h + 2))
-    inner_h = max(0.0, half_h - bar_half_w)
-    for y in range(y0, y1 + 1):
-        dy = max(0.0, abs(y - cy) - inner_h)
-        for x in range(x0, x1 + 1):
-            dx = abs(x - cx)
-            dist = math.hypot(dx, dy)
-            if dist <= bar_half_w + 1.5:
-                aa = 1.0 if dist <= bar_half_w - 0.5 else max(0.0, (bar_half_w + 1.5 - dist) / 2.0)
-                # Vertical sheen on each bar
-                sheen = 1.0 + 0.16 * (1.0 - (y - (cy - half_h)) / (2.0 * half_h))
-                blend_px(x, y, min(255, br * sheen), min(255, bg * sheen), min(255, bb * sheen), aa)
-
-def write_png(path, w, h, rgba):
-    raw = bytearray()
-    stride = w * 4
-    for y in range(h):
-        raw.append(0)
-        raw.extend(rgba[y * stride : (y + 1) * stride])
-    def chunk(tag, data):
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
-    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
-    idat = zlib.compress(bytes(raw), level=6)
-    with open(path, "wb") as f:
-        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", b""))
-
-write_png(sys.argv[1], W, H, pixels)
-PYEOF
+ICON_MASTER="${REPO_ROOT}/resources/icons/cadence_app_icon.png"
+if [[ ! -f "$ICON_MASTER" ]]; then
+  echo "Error: missing master app icon at $ICON_MASTER" >&2
+  exit 1
+fi
 
 for sz in 16 32 128 256 512; do
-  sips -z "$sz" "$sz" "$STAGE_DIR/icon_1024.png" --out "${ICONSET_DIR}/icon_${sz}x${sz}.png" >/dev/null
+  sips -z "$sz" "$sz" "$ICON_MASTER" --out "${ICONSET_DIR}/icon_${sz}x${sz}.png" >/dev/null
   sz2=$((sz * 2))
-  sips -z "$sz2" "$sz2" "$STAGE_DIR/icon_1024.png" --out "${ICONSET_DIR}/icon_${sz}x${sz}@2x.png" >/dev/null
+  sips -z "$sz2" "$sz2" "$ICON_MASTER" --out "${ICONSET_DIR}/icon_${sz}x${sz}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICONSET_DIR" -o "${STAGE_APP}/Contents/Resources/Cadence.icns"
 
