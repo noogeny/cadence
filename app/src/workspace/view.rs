@@ -6416,6 +6416,9 @@ impl Workspace {
                     self.focus_terminal_view_in_other_window(*terminal_view_id, ctx);
                 }
             }
+            LocalCockpitEvent::CloseTerminal { terminal_view_id } => {
+                self.close_terminal_view(*terminal_view_id, ctx);
+            }
             LocalCockpitEvent::InterruptTerminal { terminal_view_id } => {
                 self.interrupt_terminal_view(*terminal_view_id, ctx);
             }
@@ -6470,8 +6473,16 @@ impl Workspace {
                     },
                 );
             }
+            LocalCockpitEvent::LaunchAgentInActiveDirectory { agent_id } => {
+                let dir = self.active_cockpit_cwd(ctx);
+                self.launch_cli_agent_in_directory(agent_id, dir, ctx);
+            }
             LocalCockpitEvent::LaunchAgentInDirectory { agent_id, dir } => {
                 self.launch_cli_agent_in_directory(agent_id, dir.clone(), ctx);
+            }
+            LocalCockpitEvent::NewTerminalInActiveDirectory => {
+                let path = self.active_cockpit_cwd(ctx);
+                self.open_directory_in_new_tab(path, ctx);
             }
             LocalCockpitEvent::OpenDirectoryInNewTab { path } => {
                 self.open_directory_in_new_tab(path.clone(), ctx);
@@ -6551,6 +6562,33 @@ impl Workspace {
             terminal_view.update(ctx, |tv, ctx| {
                 tv.execute_command_or_set_pending(&launch_cmd, ctx);
             });
+        }
+    }
+
+    fn active_cockpit_cwd(&self, ctx: &mut ViewContext<Self>) -> PathBuf {
+        self.active_session_view(ctx)
+            .and_then(|view| view.as_ref(ctx).pwd())
+            .map(PathBuf::from)
+            .or_else(|| LocalCockpitModel::as_ref(ctx).active_directory().map(PathBuf::from))
+            .or_else(dirs::home_dir)
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
+
+    fn close_terminal_view(&mut self, terminal_view_id: EntityId, ctx: &mut ViewContext<Self>) {
+        for (tab_index, tab) in self.tabs.iter().enumerate() {
+            let pane_group = tab.pane_group.as_ref(ctx);
+            if let Some(pane_id) = pane_group.find_pane_id_for_terminal_view(terminal_view_id, ctx)
+            {
+                if pane_group.pane_count() <= 1 {
+                    self.close_tab(tab_index, false, true, ctx);
+                } else {
+                    let pane_group_handle = tab.pane_group.clone();
+                    pane_group_handle.update(ctx, |pg, ctx| {
+                        pg.close_pane(pane_id, ctx);
+                    });
+                }
+                return;
+            }
         }
     }
 

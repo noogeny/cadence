@@ -13,10 +13,11 @@ use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill as WarpThemeFill;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
-    Border, ChildAnchor, ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox,
-    Container, CornerRadius, CrossAxisAlignment, Element, Empty, Fill, Flex, Hoverable,
-    MainAxisAlignment, MainAxisSize, MouseStateHandle, OffsetPositioning, ParentAnchor,
-    ParentElement, ParentOffsetBounds, Radius, ScrollbarWidth, Shrinkable, Stack, Text, Wrap,
+    Border, ChildAnchor, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
+    CornerRadius, CrossAxisAlignment, DispatchEventResult, DropShadow, Element, Empty,
+    EventHandler, Expanded, Fill, Flex, Hoverable, MainAxisAlignment, MainAxisSize,
+    MouseStateHandle, OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, Radius,
+    ScrollbarWidth, Shrinkable, Stack, Text,
 };
 use warpui::fonts::{Properties, Weight};
 use warpui::platform::Cursor;
@@ -24,12 +25,11 @@ use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::ui_components::components::UiComponent;
 use warpui::{
     AppContext, Entity, EntityId, EventContext, FocusContext, SingletonEntity, TypedActionView,
-    View, ViewContext, ViewHandle,
+    View, ViewContext,
 };
 
 use super::model::{LocalCockpitModel, LocalCockpitModelEvent};
 use crate::appearance::Appearance;
-use crate::editor::{EditorView, Event as EditorEvent, SingleLineEditorOptions, TextOptions};
 use crate::terminal::CLIAgent;
 use crate::ui_components::buttons::icon_button_with_color;
 
@@ -42,21 +42,20 @@ pub enum LocalCockpitAction {
     SetFilter(CockpitFilter),
     ToggleGroupByProject,
     ToggleGroupCollapsed(String),
-    ToggleLauncher,
-    ToggleShowAllAgents,
+    ToggleLauncherMenu,
+    CloseLauncherMenu,
     ToggleWorktreesCollapsed,
-    SelectAgent(String),
-    QuickLaunchAgent(String),
+    LaunchAgent(String),
+    LaunchTerminal,
     JumpToNextBlocked,
     OpenConfig,
     FocusSession(EntityId),
+    CloseSession(EntityId),
     InterruptSession(EntityId),
     OpenDiff {
         path: PathBuf,
         terminal_view_id: Option<EntityId>,
     },
-    LaunchInWorktree,
-    LaunchHere,
     LaunchInExistingWorktree(PathBuf),
     OpenWorktreeTab(PathBuf),
     RemoveWorktree(PathBuf),
@@ -67,6 +66,9 @@ pub enum LocalCockpitEvent {
     FocusTerminal {
         terminal_view_id: EntityId,
     },
+    CloseTerminal {
+        terminal_view_id: EntityId,
+    },
     InterruptTerminal {
         terminal_view_id: EntityId,
     },
@@ -74,15 +76,20 @@ pub enum LocalCockpitEvent {
         path: PathBuf,
         terminal_view_id: Option<EntityId>,
     },
+    #[allow(dead_code)]
     LaunchAgentInNewWorktree {
         agent_id: String,
         repo_dir: PathBuf,
         branch_name: String,
     },
+    LaunchAgentInActiveDirectory {
+        agent_id: String,
+    },
     LaunchAgentInDirectory {
         agent_id: String,
         dir: PathBuf,
     },
+    NewTerminalInActiveDirectory,
     OpenDirectoryInNewTab {
         path: PathBuf,
     },
@@ -105,13 +112,10 @@ pub struct LocalCockpitView {
     filter: CockpitFilter,
     group_by_project: bool,
     collapsed_groups: HashSet<String>,
-    launcher_open: bool,
-    show_all_agents: bool,
+    launcher_menu_open: bool,
     worktrees_collapsed: bool,
     anim_tick: u64,
     _anim_timer: Option<SpawnedFutureHandle>,
-    selected_agent_id: String,
-    branch_editor: ViewHandle<EditorView>,
     header_states: HeaderMouseStates,
     hover_states: RefCell<HashMap<String, MouseStateHandle>>,
 }
@@ -127,10 +131,12 @@ impl TypedActionView for LocalCockpitView {
         match action {
             LocalCockpitAction::SetFilter(filter) => {
                 self.filter = *filter;
+                self.launcher_menu_open = false;
                 ctx.notify();
             }
             LocalCockpitAction::ToggleGroupByProject => {
                 self.group_by_project = !self.group_by_project;
+                self.launcher_menu_open = false;
                 ctx.notify();
             }
             LocalCockpitAction::ToggleGroupCollapsed(key) => {
@@ -139,20 +145,20 @@ impl TypedActionView for LocalCockpitView {
                 }
                 ctx.notify();
             }
-            LocalCockpitAction::ToggleLauncher => {
-                self.launcher_open = !self.launcher_open;
-                if self.launcher_open {
+            LocalCockpitAction::ToggleLauncherMenu => {
+                self.launcher_menu_open = !self.launcher_menu_open;
+                if self.launcher_menu_open {
                     LocalCockpitModel::handle(ctx).update(ctx, |model, ctx| {
                         model.reload_registry(ctx);
-                        model.refresh_worktrees(ctx);
                     });
-                    ctx.focus(&self.branch_editor);
                 }
                 ctx.notify();
             }
-            LocalCockpitAction::ToggleShowAllAgents => {
-                self.show_all_agents = !self.show_all_agents;
-                ctx.notify();
+            LocalCockpitAction::CloseLauncherMenu => {
+                if self.launcher_menu_open {
+                    self.launcher_menu_open = false;
+                    ctx.notify();
+                }
             }
             LocalCockpitAction::ToggleWorktreesCollapsed => {
                 self.worktrees_collapsed = !self.worktrees_collapsed;
@@ -163,32 +169,35 @@ impl TypedActionView for LocalCockpitView {
                 }
                 ctx.notify();
             }
-            LocalCockpitAction::SelectAgent(agent_id) => {
-                self.selected_agent_id = agent_id.clone();
+            LocalCockpitAction::LaunchAgent(agent_id) => {
+                self.launcher_menu_open = false;
+                ctx.emit(LocalCockpitEvent::LaunchAgentInActiveDirectory {
+                    agent_id: agent_id.clone(),
+                });
                 ctx.notify();
             }
-            LocalCockpitAction::QuickLaunchAgent(agent_id) => {
-                self.selected_agent_id = agent_id.clone();
-                if let Some(dir) = LocalCockpitModel::as_ref(ctx)
-                    .active_directory()
-                    .or_else(|| LocalCockpitModel::as_ref(ctx).active_repo_root())
-                    .map(PathBuf::from)
-                {
-                    self.launcher_open = false;
-                    ctx.emit(LocalCockpitEvent::LaunchAgentInDirectory {
-                        agent_id: agent_id.clone(),
-                        dir,
-                    });
-                }
+            LocalCockpitAction::LaunchTerminal => {
+                self.launcher_menu_open = false;
+                ctx.emit(LocalCockpitEvent::NewTerminalInActiveDirectory);
+                ctx.notify();
             }
             LocalCockpitAction::JumpToNextBlocked => {
+                self.launcher_menu_open = false;
                 ctx.emit(LocalCockpitEvent::JumpToNextBlockedAgent);
             }
             LocalCockpitAction::OpenConfig => {
+                self.launcher_menu_open = false;
                 ctx.emit(LocalCockpitEvent::OpenCliAgentsConfig);
             }
             LocalCockpitAction::FocusSession(terminal_view_id) => {
+                self.launcher_menu_open = false;
                 ctx.emit(LocalCockpitEvent::FocusTerminal {
+                    terminal_view_id: *terminal_view_id,
+                });
+            }
+            LocalCockpitAction::CloseSession(terminal_view_id) => {
+                self.launcher_menu_open = false;
+                ctx.emit(LocalCockpitEvent::CloseTerminal {
                     terminal_view_id: *terminal_view_id,
                 });
             }
@@ -201,50 +210,16 @@ impl TypedActionView for LocalCockpitView {
                 path,
                 terminal_view_id,
             } => {
+                self.launcher_menu_open = false;
                 ctx.emit(LocalCockpitEvent::OpenDiffForPath {
                     path: path.clone(),
                     terminal_view_id: *terminal_view_id,
                 });
             }
-            LocalCockpitAction::LaunchInWorktree => {
-                let branch_name = self.branch_editor.as_ref(ctx).buffer_text(ctx);
-                let repo_dir = LocalCockpitModel::as_ref(ctx)
-                    .active_repo_root()
-                    .or_else(|| LocalCockpitModel::as_ref(ctx).active_directory())
-                    .map(PathBuf::from);
-                if let Some(repo_dir) = repo_dir {
-                    let effective_branch = if branch_name.trim().is_empty() {
-                        format!("agent/{}", self.selected_agent_id)
-                    } else {
-                        branch_name.trim().to_string()
-                    };
-                    self.branch_editor.update(ctx, |editor, ctx| {
-                        editor.clear_buffer(ctx);
-                    });
-                    self.launcher_open = false;
-                    ctx.emit(LocalCockpitEvent::LaunchAgentInNewWorktree {
-                        agent_id: self.selected_agent_id.clone(),
-                        repo_dir,
-                        branch_name: effective_branch,
-                    });
-                }
-            }
-            LocalCockpitAction::LaunchHere => {
-                if let Some(dir) = LocalCockpitModel::as_ref(ctx)
-                    .active_directory()
-                    .or_else(|| LocalCockpitModel::as_ref(ctx).active_repo_root())
-                    .map(PathBuf::from)
-                {
-                    self.launcher_open = false;
-                    ctx.emit(LocalCockpitEvent::LaunchAgentInDirectory {
-                        agent_id: self.selected_agent_id.clone(),
-                        dir,
-                    });
-                }
-            }
             LocalCockpitAction::LaunchInExistingWorktree(path) => {
+                let agent_id = self.default_agent_id(ctx);
                 ctx.emit(LocalCockpitEvent::LaunchAgentInDirectory {
-                    agent_id: self.selected_agent_id.clone(),
+                    agent_id,
                     dir: path.clone(),
                 });
             }
@@ -268,42 +243,6 @@ impl TypedActionView for LocalCockpitView {
 
 impl LocalCockpitView {
     pub fn new(ctx: &mut ViewContext<Self>) -> Self {
-        let selected_agent_id = {
-            let model = LocalCockpitModel::as_ref(ctx);
-            model
-                .installed_agents()
-                .first()
-                .copied()
-                .or_else(|| model.all_agents().first())
-                .map(|a| a.id.clone())
-                .unwrap_or_else(|| "claude".to_string())
-        };
-
-        let font_family = Appearance::as_ref(ctx).ui_font_family();
-        let branch_editor = ctx.add_typed_action_view(|ctx| {
-            let options = SingleLineEditorOptions {
-                text: TextOptions {
-                    font_family_override: Some(font_family),
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let mut editor = EditorView::single_line(options, ctx);
-            editor.set_placeholder_text("Branch name (optional)", ctx);
-            editor
-        });
-
-        ctx.subscribe_to_view(&branch_editor, |me, _, event, ctx| {
-            if matches!(event, EditorEvent::Enter) {
-                let text = me.branch_editor.as_ref(ctx).buffer_text(ctx);
-                if text.trim().is_empty() {
-                    me.handle_action(&LocalCockpitAction::LaunchHere, ctx);
-                } else {
-                    me.handle_action(&LocalCockpitAction::LaunchInWorktree, ctx);
-                }
-            }
-        });
-
         ctx.subscribe_to_model(&LocalCockpitModel::handle(ctx), |me, _, event, ctx| {
             let LocalCockpitModelEvent::Changed = event;
             me.ensure_animation_loop(ctx);
@@ -315,13 +254,10 @@ impl LocalCockpitView {
             filter: CockpitFilter::All,
             group_by_project: true,
             collapsed_groups: HashSet::new(),
-            launcher_open: false,
-            show_all_agents: false,
+            launcher_menu_open: false,
             worktrees_collapsed: true,
             anim_tick: 0,
             _anim_timer: None,
-            selected_agent_id,
-            branch_editor,
             header_states: HeaderMouseStates::default(),
             hover_states: RefCell::new(HashMap::new()),
         };
@@ -329,10 +265,24 @@ impl LocalCockpitView {
         view
     }
 
+    /// Opens the `+` launcher dropdown menu (invoked by keyboard shortcut).
     pub fn focus_branch_input(&mut self, ctx: &mut ViewContext<Self>) {
-        self.launcher_open = true;
-        ctx.focus(&self.branch_editor);
+        self.launcher_menu_open = true;
+        LocalCockpitModel::handle(ctx).update(ctx, |model, ctx| {
+            model.reload_registry(ctx);
+        });
         ctx.notify();
+    }
+
+    fn default_agent_id(&self, app: &AppContext) -> String {
+        let model = LocalCockpitModel::as_ref(app);
+        model
+            .installed_agents()
+            .first()
+            .copied()
+            .or_else(|| model.all_agents().first())
+            .map(|a| a.id.clone())
+            .unwrap_or_else(|| "claude".to_string())
     }
 
     fn hover_handle(&self, key: &str) -> MouseStateHandle {
@@ -441,19 +391,15 @@ impl LocalCockpitView {
 
         let new_agent_tooltip = appearance
             .ui_builder()
-            .tool_tip(if self.launcher_open {
-                "Close launcher".to_string()
-            } else {
-                "Launch CLI agent".to_string()
-            })
+            .tool_tip("New Agent or Terminal".to_string())
             .build()
             .finish();
         let new_agent_btn = icon_button_with_color(
             appearance,
             Icon::Plus,
-            self.launcher_open,
+            self.launcher_menu_open,
             self.header_states.new_agent.clone(),
-            if self.launcher_open {
+            if self.launcher_menu_open {
                 theme.foreground()
             } else {
                 sub_color
@@ -462,7 +408,7 @@ impl LocalCockpitView {
         .with_tooltip(move || new_agent_tooltip)
         .build()
         .on_click(|ctx, _, _| {
-            ctx.dispatch_typed_action(LocalCockpitAction::ToggleLauncher);
+            ctx.dispatch_typed_action(LocalCockpitAction::ToggleLauncherMenu);
         })
         .with_cursor(Cursor::PointingHand)
         .finish();
@@ -509,133 +455,172 @@ impl LocalCockpitView {
         .finish()
     }
 
-    fn render_launcher_drawer(&self, app: &AppContext) -> Box<dyn Element> {
-        if !self.launcher_open {
-            return Empty::new().finish();
-        }
-
+    fn render_launcher_menu(&self, app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
+        let ui_font = appearance.ui_font_family();
         let model = LocalCockpitModel::as_ref(app);
+        let fg_color = theme.foreground().into_solid();
+        let sub_color = theme.sub_text_color(theme.background()).into_solid();
+        let hover_bg = internal_colors::fg_overlay_2(theme);
+
         let installed = model.installed_agents();
-        let agents_to_show: Vec<_> = if self.show_all_agents || installed.is_empty() {
-            model.ordered_agents()
+        let agents_to_show: Vec<_> = if installed.is_empty() {
+            model.ordered_agents().into_iter().take(6).collect()
         } else {
-            installed.clone()
+            installed
         };
 
-        let mut agent_chips = Wrap::row().with_spacing(5.);
-        for agent in &agents_to_show {
-            let is_selected = self.selected_agent_id == agent.id;
+        let mut menu_col = Flex::column()
+            .with_spacing(1.)
+            .with_main_axis_size(MainAxisSize::Min);
+
+        for agent in agents_to_show {
             let agent_id = agent.id.clone();
-            let handle = self.hover_handle(&format!("launch_agent:{}", agent.id));
-            agent_chips = agent_chips.with_child(render_agent_choice_chip(
-                appearance,
-                &agent.id,
-                &agent.display_name,
-                agent.installed,
-                is_selected,
-                handle,
-                move |ctx| {
-                    ctx.dispatch_typed_action(LocalCockpitAction::SelectAgent(agent_id.clone()));
-                },
-            ));
-        }
+            let display_name = agent.display_name.clone();
+            let is_installed = agent.installed;
+            let handle = self.hover_handle(&format!("menu_agent:{}", agent.id));
 
-        if !installed.is_empty() && model.all_agents().len() > installed.len() {
-            let toggle_label = if self.show_all_agents {
-                "Installed"
-            } else {
-                "More…"
-            };
-            let handle = self.hover_handle("launch:toggle_all");
-            agent_chips = agent_chips.with_child(render_ghost_text_button(
-                appearance,
-                toggle_label,
-                false,
-                handle,
-                |ctx| {
-                    ctx.dispatch_typed_action(LocalCockpitAction::ToggleShowAllAgents);
-                },
-            ));
-        }
-
-        let branch_input = Container::new(
-            ConstrainedBox::new(ChildView::new(&self.branch_editor).finish())
-                .with_min_height(24.)
-                .finish(),
-        )
-        .with_horizontal_padding(8.)
-        .with_vertical_padding(3.)
-        .with_background(theme.background())
-        .with_border(Border::all(1.).with_border_fill(internal_colors::fg_overlay_3(theme)))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.)))
-        .finish();
-
-        let has_repo = model.active_repo_root().is_some();
-        let primary_handle = self.hover_handle("launch:primary");
-        let secondary_handle = self.hover_handle("launch:secondary");
-
-        let mut action_row = Flex::row()
-            .with_spacing(6.)
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_main_axis_size(MainAxisSize::Max);
-
-        if has_repo {
-            action_row = action_row
-                .with_child(
-                    Shrinkable::new(
-                        1.,
-                        render_calm_button(
-                            appearance,
-                            "Launch Here",
-                            true,
-                            primary_handle,
-                            |ctx| {
-                                ctx.dispatch_typed_action(LocalCockpitAction::LaunchHere);
-                            },
-                        ),
+            let item = Hoverable::new(handle, move |state| {
+                let hovered = state.is_hovered();
+                let avatar = render_agent_avatar_sized(&agent_id, theme, 10., 3.);
+                let label_color = if is_installed || hovered {
+                    fg_color
+                } else {
+                    sub_color
+                };
+                let row = Flex::row()
+                    .with_spacing(8.)
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_main_axis_size(MainAxisSize::Max)
+                    .with_child(avatar)
+                    .with_child(
+                        Text::new_inline(display_name.clone(), ui_font, 12.)
+                            .with_color(label_color)
+                            .with_style(Properties {
+                                weight: Weight::Medium,
+                                ..Default::default()
+                            })
+                            .finish(),
                     )
-                    .finish(),
-                )
-                .with_child(render_calm_button(
-                    appearance,
-                    "New Worktree",
-                    false,
-                    secondary_handle,
-                    |ctx| {
-                        ctx.dispatch_typed_action(LocalCockpitAction::LaunchInWorktree);
-                    },
-                ));
-        } else {
-            action_row = action_row.with_child(
-                Shrinkable::new(
-                    1.,
-                    render_calm_button(appearance, "Launch", true, primary_handle, |ctx| {
-                        ctx.dispatch_typed_action(LocalCockpitAction::LaunchHere);
-                    }),
-                )
-                .finish(),
-            );
-        }
+                    .finish();
 
-        let inner = Flex::column()
-            .with_spacing(8.)
-            .with_main_axis_size(MainAxisSize::Min)
-            .with_child(agent_chips.finish())
-            .with_child(branch_input)
-            .with_child(action_row.finish())
+                let bg: Fill = if hovered {
+                    hover_bg.into()
+                } else {
+                    Fill::None
+                };
+
+                Container::new(row)
+                    .with_horizontal_padding(8.)
+                    .with_vertical_padding(5.5)
+                    .with_background(bg)
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.)))
+                    .finish()
+            })
+            .on_click({
+                let agent_id = agent.id.clone();
+                move |ctx, _, _| {
+                    ctx.dispatch_typed_action(LocalCockpitAction::LaunchAgent(agent_id.clone()));
+                }
+            })
+            .with_cursor(Cursor::PointingHand)
             .finish();
 
-        Container::new(
-            Container::new(inner)
-                .with_uniform_padding(9.)
-                .with_background(internal_colors::fg_overlay_1(theme))
-                .with_border(Border::all(1.).with_border_fill(internal_colors::fg_overlay_2(theme)))
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
+            menu_col = menu_col.with_child(item);
+        }
+
+        // Subtle separator between Agents and plain Terminal.
+        menu_col = menu_col.with_child(
+            Container::new(
+                Container::new(
+                    ConstrainedBox::new(Empty::new().finish())
+                        .with_height(1.)
+                        .finish(),
+                )
+                .with_background(internal_colors::fg_overlay_2(theme))
                 .finish(),
+            )
+            .with_vertical_padding(4.)
+            .with_horizontal_padding(6.)
+            .finish(),
+        );
+
+        let term_handle = self.hover_handle("menu_terminal");
+        let term_item = Hoverable::new(term_handle, move |state| {
+            let hovered = state.is_hovered();
+            let icon_badge = Container::new(
+                ConstrainedBox::new(
+                    Icon::Terminal
+                        .to_warpui_icon(WarpThemeFill::Solid(if hovered {
+                            fg_color
+                        } else {
+                            sub_color
+                        }))
+                        .finish(),
+                )
+                .with_width(10.)
+                .with_height(10.)
+                .finish(),
+            )
+            .with_uniform_padding(3.)
+            .with_background(internal_colors::fg_overlay_2(theme))
+            .with_corner_radius(CornerRadius::with_all(Radius::Percentage(50.)))
+            .finish();
+
+            let row = Flex::row()
+                .with_spacing(8.)
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_child(icon_badge)
+                .with_child(
+                    Text::new_inline("Terminal", ui_font, 12.)
+                        .with_color(fg_color)
+                        .with_style(Properties {
+                            weight: Weight::Medium,
+                            ..Default::default()
+                        })
+                        .finish(),
+                )
+                .finish();
+
+            let bg: Fill = if hovered {
+                hover_bg.into()
+            } else {
+                Fill::None
+            };
+
+            Container::new(row)
+                .with_horizontal_padding(8.)
+                .with_vertical_padding(5.5)
+                .with_background(bg)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.)))
+                .finish()
+        })
+        .on_click(|ctx, _, _| {
+            ctx.dispatch_typed_action(LocalCockpitAction::LaunchTerminal);
+        })
+        .with_cursor(Cursor::PointingHand)
+        .finish();
+
+        menu_col = menu_col.with_child(term_item);
+
+        EventHandler::new(
+            ConstrainedBox::new(
+                Container::new(menu_col.finish())
+                    .with_uniform_padding(5.)
+                    .with_background(internal_colors::neutral_1(theme))
+                    .with_border(
+                        Border::all(1.).with_border_fill(internal_colors::fg_overlay_2(theme)),
+                    )
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
+                    .with_drop_shadow(DropShadow::default())
+                    .finish(),
+            )
+            .with_width(184.)
+            .finish(),
         )
-        .with_padding_bottom(10.)
+        .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
         .finish()
     }
 
@@ -794,7 +779,6 @@ impl LocalCockpitView {
         let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
         let ui_font = appearance.ui_font_family();
-        let model = LocalCockpitModel::as_ref(app);
         let sub_color = theme.sub_text_color(theme.background()).into_solid();
 
         if self.filter != CockpitFilter::All {
@@ -808,8 +792,8 @@ impl LocalCockpitView {
             .finish();
         }
 
-        let mut col = Flex::column()
-            .with_spacing(6.)
+        let col = Flex::column()
+            .with_spacing(5.)
             .with_main_axis_size(MainAxisSize::Min)
             .with_child(
                 Text::new_inline("No active agents", ui_font, 12.)
@@ -822,46 +806,18 @@ impl LocalCockpitView {
             )
             .with_child(
                 Text::new(
-                    "Run claude, codex, or agy in any tab, or start one right here.",
+                    "Click + above to start an Agent or Terminal.",
                     ui_font,
                     11.,
                 )
                 .with_color(sub_color)
                 .finish(),
-            );
+            )
+            .finish();
 
-        if !self.launcher_open {
-            let installed = model.installed_agents();
-            if !installed.is_empty() {
-                let mut quick_chips = Wrap::row().with_spacing(5.);
-                for agent in installed.iter().take(5) {
-                    let agent_id = agent.id.clone();
-                    let handle = self.hover_handle(&format!("empty_quick:{}", agent.id));
-                    quick_chips = quick_chips.with_child(render_agent_choice_chip(
-                        appearance,
-                        &agent.id,
-                        &agent.display_name,
-                        true,
-                        false,
-                        handle,
-                        move |ctx| {
-                            ctx.dispatch_typed_action(LocalCockpitAction::QuickLaunchAgent(
-                                agent_id.clone(),
-                            ));
-                        },
-                    ));
-                }
-                col = col.with_child(
-                    Container::new(quick_chips.finish())
-                        .with_padding_top(4.)
-                        .finish(),
-                );
-            }
-        }
-
-        Container::new(col.finish())
+        Container::new(col)
             .with_horizontal_padding(6.)
-            .with_vertical_padding(10.)
+            .with_vertical_padding(12.)
             .finish()
     }
 
@@ -1004,7 +960,7 @@ impl LocalCockpitView {
         let blocked_border = ColorU::new(245, 158, 11, self.pulse_alpha(65, 145));
 
         // Primary title: task summary/prompt first; agent name only if no summary yet.
-        let primary_title = match &session.status {
+        let summary_title = match &session.status {
             CockpitSessionStatus::Blocked { message, .. }
             | CockpitSessionStatus::Failed { message } => message
                 .as_deref()
@@ -1012,10 +968,16 @@ impl LocalCockpitView {
                 .or(session.tool_name.as_deref()),
             _ => session.summary.as_deref().or(session.tool_name.as_deref()),
         }
-        .map(|s| truncate_label(s, 36))
-        .unwrap_or_else(|| session.agent_name.clone());
+        .map(|s| truncate_label(s, 36));
 
-        let mut meta_parts = vec![session.agent_name.clone()];
+        let has_distinct_summary = summary_title.is_some();
+        let primary_title = summary_title.unwrap_or_else(|| session.agent_name.clone());
+
+        // Avoid repeating agent_name on row 2 when row 1 is already the agent_name.
+        let mut meta_parts = Vec::new();
+        if has_distinct_summary {
+            meta_parts.push(session.agent_name.clone());
+        }
         if show_repo_name && let Some(repo) = session.repo_name.as_deref() {
             meta_parts.push(repo.to_string());
         }
@@ -1026,7 +988,11 @@ impl LocalCockpitView {
         if session.dirty_files > 0 {
             meta_parts.push(format!("{} modified", session.dirty_files));
         }
-        let meta_line = truncate_label(&meta_parts.join(" · "), 42);
+        let meta_line = if meta_parts.is_empty() {
+            None
+        } else {
+            Some(truncate_label(&meta_parts.join(" · "), 42))
+        };
 
         let agent_id_clone = session.agent_id.clone();
         let status_clone = session.status.clone();
@@ -1057,7 +1023,6 @@ impl LocalCockpitView {
 
             let avatar = render_agent_avatar(&agent_id_clone, theme);
             let status_el: Box<dyn Element> = if show_actions {
-                // Keep clean room on the right for the floating hover action icons.
                 ConstrainedBox::new(Empty::new().finish())
                     .with_width(if can_interrupt && cwd_for_diff.is_some() {
                         44.
@@ -1102,19 +1067,22 @@ impl LocalCockpitView {
                 .with_child(status_el)
                 .finish();
 
-            let meta_row = Container::new(
-                Text::new_inline(meta_line.clone(), ui_font, 10.5)
-                    .with_color(sub_color)
-                    .finish(),
-            )
-            .with_padding_left(26.)
-            .finish();
-
             let mut content_col = Flex::column()
                 .with_spacing(2.5)
                 .with_main_axis_size(MainAxisSize::Min)
-                .with_child(top_row)
-                .with_child(meta_row);
+                .with_child(top_row);
+
+            if let Some(meta) = &meta_line {
+                content_col = content_col.with_child(
+                    Container::new(
+                        Text::new_inline(meta.clone(), ui_font, 10.5)
+                            .with_color(sub_color)
+                            .finish(),
+                    )
+                    .with_padding_left(26.)
+                    .finish(),
+                );
+            }
 
             if !subagents_clone.is_empty() {
                 content_col = content_col.with_child(render_subagents_tree(
@@ -1149,9 +1117,7 @@ impl LocalCockpitView {
                     .with_border(Border::all(1.).with_border_fill(blocked_border));
             }
 
-            let base_row = row_container.finish();
-
-            let mut stack = Stack::new().with_child(base_row);
+            let mut stack = Stack::new().with_child(row_container.finish());
 
             if show_actions {
                 let mut action_row = Flex::row()
@@ -1264,6 +1230,9 @@ impl LocalCockpitView {
                         ctx.dispatch_typed_action(LocalCockpitAction::FocusSession(tid));
                     }
                 })
+                .on_middle_click(move |ctx, _, _| {
+                    ctx.dispatch_typed_action(LocalCockpitAction::CloseSession(tid));
+                })
                 .with_cursor(Cursor::PointingHand)
                 .finish()
         } else {
@@ -1342,6 +1311,7 @@ impl LocalCockpitView {
         let fg = theme.foreground().into_solid();
         let sub = theme.sub_text_color(theme.background()).into_solid();
         let hover_bg = internal_colors::fg_overlay_1(theme);
+        let ghost_hover_bg = internal_colors::fg_overlay_2(theme);
 
         let branch_label = truncate_label(wt.display_branch(), 22);
         let is_main = wt.is_main;
@@ -1371,7 +1341,6 @@ impl LocalCockpitView {
         let agent_handle = self.hover_handle(&format!("wt_agent:{key}"));
         let diff_handle = self.hover_handle(&format!("wt_diff:{key}"));
         let rm_handle = self.hover_handle(&format!("wt_rm:{key}"));
-        let appearance_cloned = appearance.clone();
 
         Hoverable::new(row_handle, move |state| {
             let hovered = state.is_hovered() || actions_mouse_over;
@@ -1435,8 +1404,11 @@ impl LocalCockpitView {
                     .with_spacing(3.)
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_main_axis_size(MainAxisSize::Min)
-                    .with_child(render_ghost_text_button(
-                        &appearance_cloned,
+                    .with_child(render_ghost_text_button_styled(
+                        ui_font,
+                        fg,
+                        sub,
+                        ghost_hover_bg,
                         "Tab",
                         false,
                         tab_handle.clone(),
@@ -1446,8 +1418,11 @@ impl LocalCockpitView {
                             ));
                         },
                     ))
-                    .with_child(render_ghost_text_button(
-                        &appearance_cloned,
+                    .with_child(render_ghost_text_button_styled(
+                        ui_font,
+                        fg,
+                        sub,
+                        ghost_hover_bg,
                         "+ Agent",
                         false,
                         agent_handle.clone(),
@@ -1457,8 +1432,11 @@ impl LocalCockpitView {
                             );
                         },
                     ))
-                    .with_child(render_ghost_text_button(
-                        &appearance_cloned,
+                    .with_child(render_ghost_text_button_styled(
+                        ui_font,
+                        fg,
+                        sub,
+                        ghost_hover_bg,
                         "Diff",
                         false,
                         diff_handle.clone(),
@@ -1471,8 +1449,11 @@ impl LocalCockpitView {
                     ));
 
                 if !is_main {
-                    actions = actions.with_child(render_ghost_text_button(
-                        &appearance_cloned,
+                    actions = actions.with_child(render_ghost_text_button_styled(
+                        ui_font,
+                        fg,
+                        sub,
+                        ghost_hover_bg,
                         "Remove",
                         true,
                         rm_handle.clone(),
@@ -1517,38 +1498,85 @@ impl View for LocalCockpitView {
     }
 
     fn on_focus(&mut self, focus_ctx: &FocusContext, ctx: &mut ViewContext<Self>) {
-        if focus_ctx.is_self_focused() && self.launcher_open {
-            ctx.focus(&self.branch_editor);
+        if !focus_ctx.is_self_focused() && self.launcher_menu_open {
+            self.launcher_menu_open = false;
+            ctx.notify();
         }
     }
 
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
+        let menu_open = self.launcher_menu_open;
 
-        let body = Container::new(
-            Flex::column()
-                .with_main_axis_size(MainAxisSize::Min)
-                .with_child(self.render_header(app))
-                .with_child(self.render_launcher_drawer(app))
-                .with_child(self.render_filter_row(app))
-                .with_child(self.render_sessions_section(app))
-                .with_child(self.render_worktrees_section(app))
-                .finish(),
+        let header = Container::new(self.render_header(app))
+            .with_horizontal_padding(8.)
+            .with_padding_top(8.)
+            .finish();
+
+        let scroll_body = EventHandler::new(
+            Container::new(
+                Flex::column()
+                    .with_main_axis_size(MainAxisSize::Min)
+                    .with_child(self.render_filter_row(app))
+                    .with_child(self.render_sessions_section(app))
+                    .with_child(self.render_worktrees_section(app))
+                    .finish(),
+            )
+            .with_horizontal_padding(8.)
+            .with_padding_bottom(8.)
+            .finish(),
         )
-        .with_horizontal_padding(8.)
-        .with_vertical_padding(8.)
+        .on_left_mouse_down(move |ctx, _, _| {
+            if menu_open {
+                ctx.dispatch_typed_action(LocalCockpitAction::CloseLauncherMenu);
+            }
+            DispatchEventResult::StopPropagation
+        })
         .finish();
 
-        ClippedScrollable::vertical(
+        let scrollable = ClippedScrollable::vertical(
             self.scroll_state.clone(),
-            body,
+            scroll_body,
             ScrollbarWidth::Auto,
             theme.nonactive_ui_detail().into(),
             theme.active_ui_detail().into(),
             Fill::None,
         )
-        .finish()
+        .finish();
+
+        // Clicking empty space below the list opens a new Terminal in the active tab's directory
+        // (or dismisses the open `+` dropdown menu first).
+        let blank_area_handler = EventHandler::new(scrollable)
+            .on_left_mouse_down(move |ctx, _, _| {
+                if menu_open {
+                    ctx.dispatch_typed_action(LocalCockpitAction::CloseLauncherMenu);
+                } else {
+                    ctx.dispatch_typed_action(LocalCockpitAction::LaunchTerminal);
+                }
+                DispatchEventResult::StopPropagation
+            })
+            .finish();
+
+        let content = Flex::column()
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_child(header)
+            .with_child(Expanded::new(1., blank_area_handler).finish())
+            .finish();
+
+        let mut stack = Stack::new().with_child(content);
+        if self.launcher_menu_open {
+            stack.add_positioned_overlay_child(
+                self.render_launcher_menu(app),
+                OffsetPositioning::offset_from_parent(
+                    vec2f(-8., 36.),
+                    ParentOffsetBounds::WindowByPosition,
+                    ParentAnchor::TopRight,
+                    ChildAnchor::TopRight,
+                ),
+            );
+        }
+        stack.finish()
     }
 }
 
@@ -1921,136 +1949,6 @@ fn render_filter_tab(
     .finish()
 }
 
-fn render_agent_choice_chip(
-    appearance: &Appearance,
-    agent_id: &str,
-    label: &str,
-    installed: bool,
-    selected: bool,
-    mouse_handle: MouseStateHandle,
-    on_click: impl Fn(&mut EventContext) + 'static,
-) -> Box<dyn Element> {
-    let theme = appearance.theme();
-    let ui_font = appearance.ui_font_family();
-    let fg_active = theme.foreground().into_solid();
-    let fg_muted = theme.sub_text_color(theme.background()).into_solid();
-    let selected_bg = internal_colors::fg_overlay_3(theme);
-    let idle_bg = internal_colors::fg_overlay_2(theme);
-    let selected_border: Fill = internal_colors::fg_overlay_4(theme).into();
-    let subtle_border: Fill = internal_colors::fg_overlay_2(theme).into();
-    let agent_id = agent_id.to_string();
-    let label = label.to_string();
-
-    Hoverable::new(mouse_handle, move |mouse_state| {
-        let hovered = mouse_state.is_hovered();
-        let avatar = render_agent_avatar_sized(&agent_id, theme, 9., 2.5);
-        let text_color = if selected || hovered {
-            fg_active
-        } else if installed {
-            fg_muted
-        } else {
-            ColorU::new(fg_muted.r, fg_muted.g, fg_muted.b, 120)
-        };
-
-        let content = Flex::row()
-            .with_spacing(5.)
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_main_axis_size(MainAxisSize::Min)
-            .with_child(avatar)
-            .with_child(
-                Text::new_inline(label.clone(), ui_font, 10.5)
-                    .with_color(text_color)
-                    .with_style(Properties {
-                        weight: if selected {
-                            Weight::Medium
-                        } else {
-                            Weight::Normal
-                        },
-                        ..Default::default()
-                    })
-                    .finish(),
-            )
-            .finish();
-
-        Container::new(content)
-            .with_horizontal_padding(7.)
-            .with_vertical_padding(3.5)
-            .with_background(if selected || hovered {
-                selected_bg
-            } else {
-                idle_bg
-            })
-            .with_border(Border::all(1.).with_border_fill(if selected {
-                selected_border
-            } else {
-                subtle_border
-            }))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.)))
-            .finish()
-    })
-    .on_click(move |ctx, _, _| on_click(ctx))
-    .with_cursor(Cursor::PointingHand)
-    .finish()
-}
-
-fn render_calm_button(
-    appearance: &Appearance,
-    label: &str,
-    primary: bool,
-    mouse_handle: MouseStateHandle,
-    on_click: impl Fn(&mut EventContext) + 'static,
-) -> Box<dyn Element> {
-    let theme = appearance.theme();
-    let ui_font = appearance.ui_font_family();
-    let fg = theme.foreground().into_solid();
-    let sub = theme.sub_text_color(theme.background()).into_solid();
-    let bg_idle = if primary {
-        internal_colors::fg_overlay_3(theme)
-    } else {
-        internal_colors::fg_overlay_1(theme)
-    };
-    let bg_hover = if primary {
-        internal_colors::fg_overlay_4(theme)
-    } else {
-        internal_colors::fg_overlay_2(theme)
-    };
-    let border = if primary {
-        internal_colors::fg_overlay_4(theme)
-    } else {
-        internal_colors::fg_overlay_2(theme)
-    };
-    let label = label.to_string();
-
-    Hoverable::new(mouse_handle, move |state| {
-        let hovered = state.is_hovered();
-        Container::new(
-            Flex::row()
-                .with_main_axis_size(MainAxisSize::Max)
-                .with_main_axis_alignment(MainAxisAlignment::Center)
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_child(
-                    Text::new_inline(label.clone(), ui_font, 11.)
-                        .with_color(if primary || hovered { fg } else { sub })
-                        .with_style(Properties {
-                            weight: Weight::Medium,
-                            ..Default::default()
-                        })
-                        .finish(),
-                )
-                .finish(),
-        )
-        .with_horizontal_padding(10.)
-        .with_vertical_padding(5.)
-        .with_background(if hovered { bg_hover } else { bg_idle })
-        .with_border(Border::all(1.).with_border_fill(border))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.)))
-        .finish()
-    })
-    .on_click(move |ctx, _, _| on_click(ctx))
-    .with_cursor(Cursor::PointingHand)
-    .finish()
-}
-
 fn render_ghost_text_button(
     appearance: &Appearance,
     label: &str,
@@ -2059,21 +1957,43 @@ fn render_ghost_text_button(
     on_click: impl Fn(&mut EventContext) + 'static,
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
-    let ui_font = appearance.ui_font_family();
+    render_ghost_text_button_styled(
+        appearance.ui_font_family(),
+        theme.foreground().into_solid(),
+        theme.sub_text_color(theme.background()).into_solid(),
+        internal_colors::fg_overlay_2(theme),
+        label,
+        danger,
+        mouse_handle,
+        on_click,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_ghost_text_button_styled(
+    ui_font: warpui::fonts::FamilyId,
+    fg: ColorU,
+    sub: ColorU,
+    normal_hover_bg: WarpThemeFill,
+    label: &str,
+    danger: bool,
+    mouse_handle: MouseStateHandle,
+    on_click: impl Fn(&mut EventContext) + 'static,
+) -> Box<dyn Element> {
     let fg_idle = if danger {
         ColorU::new(248, 113, 113, 195)
     } else {
-        theme.sub_text_color(theme.background()).into_solid()
+        sub
     };
     let fg_hover = if danger {
         ColorU::new(248, 113, 113, 255)
     } else {
-        theme.foreground().into_solid()
+        fg
     };
     let hover_bg = if danger {
         ColorU::new(239, 68, 68, 32).into()
     } else {
-        internal_colors::fg_overlay_2(theme)
+        normal_hover_bg
     };
     let label = label.to_string();
 
