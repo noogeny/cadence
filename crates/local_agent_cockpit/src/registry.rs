@@ -125,6 +125,7 @@ impl CliAgentRegistry {
         vec![
             builtin("claude", "Claude Code", "claude", "#D97757"),
             builtin("codex", "Codex CLI", "codex", "#10A37F"),
+            builtin("agy", "Antigravity", "agy", "#38BDF8"),
             builtin("gemini", "Gemini CLI", "gemini", "#4285F4"),
             builtin("opencode", "OpenCode", "opencode", "#94A3B8"),
             builtin("aider", "Aider", "aider", "#22C55E"),
@@ -134,7 +135,6 @@ impl CliAgentRegistry {
             builtin("amp", "Amp", "amp", "#F34E3F"),
             builtin("droid", "Droid", "droid", "#E2E8F0"),
             builtin("pi", "Pi", "pi", "#CBD5E1"),
-            builtin("agy", "Antigravity", "agy", "#38BDF8"),
         ]
     }
 
@@ -281,14 +281,54 @@ fn detect_executable_on_path(command: &str) -> Option<PathBuf> {
     if cmd_path.is_absolute() && cmd_path.is_file() {
         return Some(cmd_path.to_path_buf());
     }
-    let path_var = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path_var) {
+
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join(command);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+
+    // macOS GUI apps launched from Finder/Spotlight inherit a minimal PATH
+    // (`/usr/bin:/bin:/usr/sbin:/sbin`), missing Homebrew, ~/.local/bin, nvm, etc.
+    for dir in fallback_user_bin_dirs() {
         let candidate = dir.join(command);
         if candidate.is_file() {
             return Some(candidate);
         }
     }
+
     None
+}
+
+fn fallback_user_bin_dirs() -> Vec<PathBuf> {
+    let mut dirs_to_check = Vec::new();
+    if let Some(home) = dirs::home_dir() {
+        dirs_to_check.push(home.join(".local").join("bin"));
+        dirs_to_check.push(home.join(".opencode").join("bin"));
+        dirs_to_check.push(home.join(".cargo").join("bin"));
+        dirs_to_check.push(home.join(".bun").join("bin"));
+        dirs_to_check.push(home.join(".volta").join("bin"));
+        dirs_to_check.push(home.join(".npm-global").join("bin"));
+
+        // Probe nvm-managed Node versions (newest version first).
+        let nvm_versions = home.join(".nvm").join("versions").join("node");
+        if let Ok(entries) = std::fs::read_dir(&nvm_versions) {
+            let mut version_bins: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path().join("bin"))
+                .filter(|p| p.is_dir())
+                .collect();
+            version_bins.sort();
+            version_bins.reverse();
+            dirs_to_check.extend(version_bins);
+        }
+    }
+    dirs_to_check.push(PathBuf::from("/opt/homebrew/bin"));
+    dirs_to_check.push(PathBuf::from("/usr/local/bin"));
+    dirs_to_check
 }
 
 #[cfg(test)]
