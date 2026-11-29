@@ -251,10 +251,6 @@ fn toolbelt_tooltip_keybinding(binding_names: &[&'static str], app: &AppContext)
 }
 
 impl LeftPanelView {
-    pub(crate) fn is_agent_cockpit_active(&self) -> bool {
-        self.active_view.get() == ToolPanelView::AgentCockpit
-    }
-
     pub(crate) fn active_view_availability(&self, app: &AppContext) -> ToolPanelAvailability {
         self.active_view.get().availability(app)
     }

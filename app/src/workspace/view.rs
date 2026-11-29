@@ -6902,11 +6902,34 @@ impl Workspace {
                     .with_on_select_action(WorkspaceAction::AddTerminalTab {
                         hide_homepage: false,
                     })
-                    .with_icon(icons::Icon::LayoutAlt01);
+                    .with_icon(icons::Icon::Terminal);
                 if effective_default == DefaultSessionMode::Terminal {
                     terminal_item = terminal_item.with_key_shortcut_label(shortcut_label.clone());
                 }
                 menu_items.push(terminal_item.into_item());
+            }
+        }
+
+        // 2b. Locally installed CLI Coding Agents (Claude Code, Codex, Antigravity, Gemini, OpenCode...)
+        {
+            let installed_agents: Vec<(String, String)> = LocalCockpitModel::as_ref(ctx)
+                .installed_agents()
+                .into_iter()
+                .map(|spec| (spec.id.clone(), spec.display_name.clone()))
+                .collect();
+            if !installed_agents.is_empty() {
+                menu_items.push(MenuItem::Separator);
+                for (agent_id, display_name) in installed_agents {
+                    let icon = local_cli_agent_menu_icon(&agent_id);
+                    menu_items.push(
+                        MenuItemFields::new(display_name)
+                            .with_on_select_action(WorkspaceAction::SelectNewSessionMenuItem(
+                                NewSessionMenuItem::LaunchLocalCliAgent(agent_id),
+                            ))
+                            .with_icon(icon)
+                            .into_item(),
+                    );
+                }
             }
         }
 
@@ -7034,6 +7057,9 @@ impl Workspace {
         open_source: TabConfigsMenuOpenSource,
         ctx: &mut ViewContext<Self>,
     ) {
+        LocalCockpitModel::handle(ctx).update(ctx, |cockpit, ctx| {
+            cockpit.reload_registry(ctx);
+        });
         let menu_items = self.unified_new_session_menu_items(ctx);
         let menu_height = self.new_session_menu_max_height(anchor, ctx);
         ctx.update_view(&self.new_session_dropdown_menu, |context_menu, view_ctx| {
@@ -7176,6 +7202,10 @@ impl Workspace {
                 if FeatureFlag::GroupedTabs.is_enabled() {
                     self.create_new_tab_group(ctx);
                 }
+            }
+            NewSessionMenuItem::LaunchLocalCliAgent(agent_id) => {
+                let dir = self.active_cockpit_cwd(ctx);
+                self.launch_cli_agent_in_directory(&agent_id, dir, ctx);
             }
         }
     }
@@ -20446,13 +20476,9 @@ impl Workspace {
                 .finish();
         }
 
-        // Hide the redundant horizontal tab strip when either Warp vertical tabs OR
-        // our unified Cadence left sidebar (Sessions & Agents) is open.
+        // Check if vertical tabs mode is active
         let vertical_tabs_active =
             FeatureFlag::VerticalTabs.is_enabled() && *TabSettings::as_ref(ctx).use_vertical_tabs;
-        let cockpit_sidebar_active = self.is_left_panel_open(ctx)
-            && self.left_panel_view.as_ref(ctx).is_agent_cockpit_active();
-        let hide_horizontal_tabs = vertical_tabs_active || cockpit_sidebar_active;
 
         // Render config-driven left-side toolbar buttons (both horizontal and vertical tabs)
         let knowledge_center_closed = true;
@@ -20468,7 +20494,7 @@ impl Workspace {
             let left_toolbar_button_count = left_toolbar_buttons.len();
             for (index, button) in left_toolbar_buttons.into_iter().enumerate() {
                 let is_last_left_toolbar_button = index + 1 == left_toolbar_button_count;
-                if !hide_horizontal_tabs && is_last_left_toolbar_button {
+                if !vertical_tabs_active && is_last_left_toolbar_button {
                     tab_bar.add_child(Container::new(button).with_margin_right(8.).finish());
                 } else {
                     tab_bar.add_child(button);
@@ -20476,7 +20502,7 @@ impl Workspace {
             }
         }
 
-        if hide_horizontal_tabs {
+        if vertical_tabs_active {
             let mut right_controls = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_main_axis_size(MainAxisSize::Min);
@@ -28852,4 +28878,24 @@ fn set_opencode_warp_plugin(new_entry: &str) -> String {
         },
         Err(e) => format!("Failed to serialize opencode.json: {e}"),
     }
+}
+
+fn local_cli_agent_menu_icon(agent_id: &str) -> icons::Icon {
+    let cli_agent = match agent_id.to_ascii_lowercase().as_str() {
+        "claude" => Some(crate::terminal::CLIAgent::Claude),
+        "codex" => Some(crate::terminal::CLIAgent::Codex),
+        "agy" | "antigravity" => Some(crate::terminal::CLIAgent::Antigravity),
+        "gemini" => Some(crate::terminal::CLIAgent::Gemini),
+        "opencode" => Some(crate::terminal::CLIAgent::OpenCode),
+        "cursor-agent" | "cursor" => Some(crate::terminal::CLIAgent::CursorCli),
+        "copilot" => Some(crate::terminal::CLIAgent::Copilot),
+        "goose" => Some(crate::terminal::CLIAgent::Goose),
+        "amp" => Some(crate::terminal::CLIAgent::Amp),
+        "droid" => Some(crate::terminal::CLIAgent::Droid),
+        "pi" => Some(crate::terminal::CLIAgent::Pi),
+        _ => None,
+    };
+    cli_agent
+        .and_then(|a| a.icon())
+        .unwrap_or(icons::Icon::Terminal)
 }

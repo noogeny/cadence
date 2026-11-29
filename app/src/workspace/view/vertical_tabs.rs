@@ -4401,7 +4401,18 @@ fn terminal_agent_text(terminal_view: &TerminalView, app: &AppContext) -> Termin
         agent_text.conversation_display_title.is_some() || agent_text.is_oz_agent;
 
     if let Some(session) = cli_agent_session {
-        agent_text.cli_agent_title = session.session_context.title_like_text();
+        agent_text.cli_agent_title = session.session_context.title_like_text().or_else(|| {
+            session.session_context.latest_user_prompt().and_then(|raw| {
+                #[cfg(not(target_family = "wasm"))]
+                {
+                    crate::terminal::cli_agent_sessions::codex_subagent_sync::condense_prompt_to_title(&raw)
+                }
+                #[cfg(target_family = "wasm")]
+                {
+                    Some(raw)
+                }
+            })
+        });
         agent_text.cli_agent_latest_user_prompt = session.session_context.latest_user_prompt();
     }
 
@@ -5556,6 +5567,38 @@ fn render_terminal_right_badges(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(4.);
     let mut has_badges = false;
+
+    if let Some(session) = CLIAgentSessionsModel::as_ref(app).session(terminal_view.id())
+        && !session.session_context.subagents.is_empty()
+    {
+        let total = session.session_context.subagents.len();
+        let active = session
+            .session_context
+            .subagents
+            .iter()
+            .filter(|s| s.is_running)
+            .count();
+        let theme = appearance.theme();
+        let (label, color) = if active > 0 {
+            (
+                format!("↳ {active}/{total}"),
+                ColorU::new(56, 189, 248, 255),
+            )
+        } else {
+            (
+                format!("↳ {total}"),
+                theme.sub_text_color(theme.background()).into_solid(),
+            )
+        };
+        let badge_content = Text::new_inline(label, appearance.ui_font_family(), 10.)
+            .with_color(color)
+            .finish();
+        right_badges.add_child(render_badge_container(
+            badge_content,
+            internal_colors::fg_overlay_1(theme),
+        ));
+        has_badges = true;
+    }
 
     if show_diff_stats && let Some(git_line_changes) = terminal_view.current_diff_line_changes(app)
     {
@@ -6995,6 +7038,16 @@ fn render_terminal_detail_section(
         appearance,
     ));
 
+    if let Some(session) = cli_agent_session
+        && !session.session_context.subagents.is_empty()
+    {
+        section.add_child(render_detail_subagents_tree(
+            &session.session_context.subagents,
+            &text_colors,
+            appearance,
+        ));
+    }
+
     let mut metadata_row = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
         .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
@@ -7040,6 +7093,105 @@ fn render_terminal_detail_section(
     Container::new(section.finish())
         .with_padding(Padding::uniform(DETAIL_SIDECAR_SECTION_PADDING))
         .finish()
+}
+
+fn render_detail_subagents_tree(
+    subagents: &[crate::terminal::cli_agent_sessions::CLIAgentSubagent],
+    text_colors: &DetailSidecarTextColors,
+    appearance: &Appearance,
+) -> Box<dyn Element> {
+    const MAX_VISIBLE: usize = 6;
+    let ui_font = appearance.ui_font_family();
+    let visible = subagents.len().min(MAX_VISIBLE);
+    let active_count = subagents.iter().filter(|s| s.is_running).count();
+
+    let header_label = if active_count > 0 {
+        format!("Subagents ({active_count} active / {})", subagents.len())
+    } else {
+        format!("Subagents ({})", subagents.len())
+    };
+
+    let mut col = Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Start)
+        .with_spacing(2.5)
+        .with_child(
+            Text::new_inline(header_label, ui_font, 10.5)
+                .with_color(text_colors.disabled.into())
+                .with_style(Properties {
+                    weight: Weight::Medium,
+                    ..Default::default()
+                })
+                .finish(),
+        );
+
+    for (idx, sub) in subagents.iter().take(visible).enumerate() {
+        let is_last = idx + 1 == visible && subagents.len() <= visible;
+        let branch = if is_last { "└" } else { "├" };
+        let (glyph, glyph_color) = if sub.is_running {
+            ("●", ColorU::new(56, 189, 248, 255))
+        } else {
+            ("✓", ColorU::new(74, 222, 128, 210))
+        };
+        let label = match sub.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+            Some(title) if !title.eq_ignore_ascii_case(sub.name.trim()) => {
+                format!("{} · {}", sub.name.trim(), title)
+            }
+            Some(title) => title.to_owned(),
+            None => sub.name.trim().to_owned(),
+        };
+        let indent_px = f32::from(sub.depth.saturating_sub(1).min(3)) * 8.;
+
+        let row = Flex::row()
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(4.)
+            .with_child(
+                Text::new_inline(branch.to_owned(), ui_font, 10.)
+                    .with_color(text_colors.disabled.into())
+                    .finish(),
+            )
+            .with_child(
+                Text::new_inline(glyph.to_owned(), ui_font, 9.5)
+                    .with_color(glyph_color)
+                    .finish(),
+            )
+            .with_child(
+                Shrinkable::new(
+                    1.,
+                    Text::new_inline(label, ui_font, 11.)
+                        .with_clip(ClipConfig::ellipsis())
+                        .with_color(if sub.is_running {
+                            text_colors.main.into()
+                        } else {
+                            text_colors.sub.into()
+                        })
+                        .finish(),
+                )
+                .finish(),
+            )
+            .finish();
+
+        let item: Box<dyn Element> = if indent_px > 0. {
+            Container::new(row).with_padding_left(indent_px).finish()
+        } else {
+            row
+        };
+        col.add_child(item);
+    }
+
+    if subagents.len() > visible {
+        col.add_child(
+            Text::new_inline(
+                format!("└ +{} more", subagents.len() - visible),
+                ui_font,
+                10.,
+            )
+            .with_color(text_colors.disabled.into())
+            .finish(),
+        );
+    }
+
+    col.finish()
 }
 
 fn render_code_detail_section(

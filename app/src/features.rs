@@ -50,7 +50,7 @@ fn enabled_features() -> HashSet<FeatureFlag> {
         #[cfg(feature = "viewing_shared_sessions")]
         FeatureFlag::ViewingSharedSessions,
         #[cfg(feature = "creating_shared_sessions")]
-        FeatureFlag::CreatingSharedSessions,
+        // CreatingSharedSessions disabled in local-only Cadence (no cloud sharing).
         #[cfg(feature = "agent_mode")]
         FeatureFlag::AgentMode,
         #[cfg(feature = "shared_session_long_running_commands")]

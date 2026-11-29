@@ -334,6 +334,9 @@ pub enum NewSessionMenuItem {
     CreateNewTabConfig,
     /// Creates a new tab group. Gated by `FeatureFlag::GroupedTabs`.
     CreateNewTabGroup,
+    /// Launches a locally installed CLI coding agent (Claude Code, Codex, Antigravity, etc.)
+    /// in a new terminal tab at the active working directory.
+    LaunchLocalCliAgent(String),
 }
 
 #[derive(Clone, Copy)]
