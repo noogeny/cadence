@@ -483,7 +483,7 @@ use crate::workspace::view::global_search::view::GlobalSearchEntryFocus;
 use crate::workspace::view::left_panel::{
     LeftPanelAction, LeftPanelEvent, LeftPanelView, ToolPanelView,
 };
-use crate::cockpit::{LocalCockpitEvent, LocalCockpitModel};
+use crate::cockpit::{LocalCockpitEvent, LocalCockpitModel, WorkspaceTabSnapshot};
 use crate::workspace::view::right_panel::{RightPanelEvent, RightPanelView};
 use crate::workspace::{ForkFromExchange, ForkedConversationDestination};
 use crate::workspaces::update_manager::TeamUpdateManager;
@@ -6587,6 +6587,7 @@ impl Workspace {
                         pg.close_pane(pane_id, ctx);
                     });
                 }
+                self.sync_cockpit_workspace_tabs(ctx);
                 return;
             }
         }
@@ -17340,6 +17341,36 @@ impl Workspace {
                 }
             }
         }
+
+        self.sync_cockpit_workspace_tabs(ctx);
+    }
+
+    fn sync_cockpit_workspace_tabs(&self, ctx: &mut ViewContext<Self>) {
+        let active_tab_index = self.active_tab_index;
+        let mut snapshots = Vec::with_capacity(self.tabs.len());
+        for (idx, tab) in self.tabs.iter().enumerate() {
+            let pane_group = tab.pane_group.as_ref(ctx);
+            let Some(tv_handle) = pane_group.focused_or_first_terminal_view(ctx) else {
+                continue;
+            };
+            let tv = tv_handle.as_ref(ctx);
+            let cwd = tv.pwd().map(PathBuf::from);
+            let git_branch = tv.current_git_branch(ctx);
+            let custom_title = pane_group.custom_title(ctx);
+            let title = pane_group.display_title(ctx);
+            snapshots.push(WorkspaceTabSnapshot {
+                terminal_view_id: tv_handle.id(),
+                title,
+                custom_title,
+                cwd,
+                git_branch,
+                is_active: idx == active_tab_index,
+            });
+        }
+
+        LocalCockpitModel::handle(ctx).update(ctx, |cockpit, ctx| {
+            cockpit.sync_workspace_tabs(snapshots, ctx);
+        });
     }
 
     fn handle_warp_drive_event(&mut self, event: &DrivePanelEvent, ctx: &mut ViewContext<Self>) {
@@ -20415,9 +20446,13 @@ impl Workspace {
                 .finish();
         }
 
-        // Check if vertical tabs mode is active
+        // Hide the redundant horizontal tab strip when either Warp vertical tabs OR
+        // our unified Cadence left sidebar (Sessions & Agents) is open.
         let vertical_tabs_active =
             FeatureFlag::VerticalTabs.is_enabled() && *TabSettings::as_ref(ctx).use_vertical_tabs;
+        let cockpit_sidebar_active = self.is_left_panel_open(ctx)
+            && self.left_panel_view.as_ref(ctx).is_agent_cockpit_active();
+        let hide_horizontal_tabs = vertical_tabs_active || cockpit_sidebar_active;
 
         // Render config-driven left-side toolbar buttons (both horizontal and vertical tabs)
         let knowledge_center_closed = true;
@@ -20433,7 +20468,7 @@ impl Workspace {
             let left_toolbar_button_count = left_toolbar_buttons.len();
             for (index, button) in left_toolbar_buttons.into_iter().enumerate() {
                 let is_last_left_toolbar_button = index + 1 == left_toolbar_button_count;
-                if !vertical_tabs_active && is_last_left_toolbar_button {
+                if !hide_horizontal_tabs && is_last_left_toolbar_button {
                     tab_bar.add_child(Container::new(button).with_margin_right(8.).finish());
                 } else {
                     tab_bar.add_child(button);
@@ -20441,7 +20476,7 @@ impl Workspace {
             }
         }
 
-        if vertical_tabs_active {
+        if hide_horizontal_tabs {
             let mut right_controls = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_main_axis_size(MainAxisSize::Min);

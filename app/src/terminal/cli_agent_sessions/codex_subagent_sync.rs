@@ -6,15 +6,28 @@ use chrono::{DateTime, TimeZone, Utc};
 
 use super::CLIAgentSubagent;
 
-/// Finds the latest Codex state SQLite database under `~/.codex/state_*.sqlite`
-/// (preferring the highest numeric suffix, e.g. `state_5.sqlite`).
-pub fn latest_codex_state_db_path() -> Option<PathBuf> {
-    let codex_home = std::env::var("CODEX_HOME")
+/// Snapshot of an active Codex thread's concise title and child subagents (read-only).
+#[derive(Debug, Clone, Default)]
+pub struct CodexThreadSnapshot {
+    pub thread_id: Option<String>,
+    pub title: Option<String>,
+    pub subagents: Vec<CLIAgentSubagent>,
+}
+
+/// Finds the Codex home directory (`$CODEX_HOME` or `~/.codex`).
+fn codex_home_dir() -> Option<PathBuf> {
+    std::env::var("CODEX_HOME")
         .ok()
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|h| h.join(".codex")))?;
+        .or_else(|| dirs::home_dir().map(|h| h.join(".codex")))
+}
+
+/// Finds the latest Codex state SQLite database under `~/.codex/state_*.sqlite`
+/// (preferring the highest numeric suffix, e.g. `state_5.sqlite`).
+pub fn latest_codex_state_db_path() -> Option<PathBuf> {
+    let codex_home = codex_home_dir()?;
 
     let entries = std::fs::read_dir(&codex_home).ok()?;
     let mut best: Option<(u32, PathBuf)> = None;
@@ -39,19 +52,16 @@ pub fn latest_codex_state_db_path() -> Option<PathBuf> {
     best.map(|(_, path)| path)
 }
 
-/// Queries Codex subagents for an active Codex terminal session (strictly read-only).
-///
-/// Uses `session_id` as `parent_thread_id` when available; otherwise resolves the most
-/// recently updated top-level Codex thread matching `cwd`.
-pub fn scan_subagents(
+/// Queries Codex thread title + subagents for an active Codex terminal session (strictly read-only).
+pub fn scan_thread_snapshot(
     cwd: Option<&str>,
     session_id: Option<&str>,
     limit: i32,
-) -> Vec<CLIAgentSubagent> {
+) -> CodexThreadSnapshot {
     let Some(db_path) = latest_codex_state_db_path() else {
-        return Vec::new();
+        return CodexThreadSnapshot::default();
     };
-    query_codex_subagents(&db_path, cwd, session_id, limit)
+    query_codex_thread_snapshot(&db_path, cwd, session_id, limit)
 }
 
 struct SqliteDbGuard(*mut libsqlite3_sys::sqlite3);
@@ -187,19 +197,202 @@ fn resolve_parent_thread_id(
     None
 }
 
-/// Pure SQLite query for Codex subagents spawned by a parent thread.
-pub fn query_codex_subagents(
+/// Pure SQLite query for Codex thread title + child subagents.
+pub fn query_codex_thread_snapshot(
     db_path: &Path,
     cwd: Option<&str>,
     session_id: Option<&str>,
     limit: i32,
-) -> Vec<CLIAgentSubagent> {
+) -> CodexThreadSnapshot {
     let Some(db) = open_readonly_db(db_path) else {
-        return Vec::new();
+        return CodexThreadSnapshot::default();
     };
     let Some(parent_id) = resolve_parent_thread_id(db.0, cwd, session_id) else {
-        return Vec::new();
+        return CodexThreadSnapshot::default();
     };
+
+    let db_title = query_thread_title(db.0, &parent_id);
+    let title = resolve_codex_display_title(&parent_id, db_title);
+    let subagents = query_subagents_for_parent(db.0, &parent_id, limit);
+
+    CodexThreadSnapshot {
+        thread_id: Some(parent_id),
+        title,
+        subagents,
+    }
+}
+
+fn query_thread_title(
+    db: *mut libsqlite3_sys::sqlite3,
+    parent_id: &str,
+) -> Option<(String, String, String)> {
+    let c_parent = CString::new(parent_id).ok()?;
+    let sql = CString::new(
+        "SELECT COALESCE(name, ''), COALESCE(title, ''), COALESCE(first_user_message, '') \
+         FROM threads WHERE id = ?1 LIMIT 1",
+    )
+    .ok()?;
+
+    let mut raw_stmt: *mut libsqlite3_sys::sqlite3_stmt = ptr::null_mut();
+    let prep_rc = unsafe {
+        libsqlite3_sys::sqlite3_prepare_v2(db, sql.as_ptr(), -1, &mut raw_stmt, ptr::null_mut())
+    };
+    let stmt = SqliteStmtGuard(raw_stmt);
+    if prep_rc != libsqlite3_sys::SQLITE_OK || stmt.0.is_null() {
+        return None;
+    }
+
+    unsafe {
+        libsqlite3_sys::sqlite3_bind_text(
+            stmt.0,
+            1,
+            c_parent.as_ptr(),
+            -1,
+            libsqlite3_sys::SQLITE_TRANSIENT(),
+        );
+        if libsqlite3_sys::sqlite3_step(stmt.0) == libsqlite3_sys::SQLITE_ROW {
+            let name = column_text(stmt.0, 0);
+            let title = column_text(stmt.0, 1);
+            let first_msg = column_text(stmt.0, 2);
+            return Some((name, title, first_msg));
+        }
+    }
+    None
+}
+
+fn lookup_session_index_thread_name(thread_id: &str) -> Option<String> {
+    let index_path = codex_home_dir()?.join("session_index.jsonl");
+    let content = std::fs::read_to_string(index_path).ok()?;
+    // Walk newest entries first.
+    for line in content.lines().rev().take(200) {
+        if !line.contains(thread_id) {
+            continue;
+        }
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(line)
+            && val.get("id").and_then(|v| v.as_str()) == Some(thread_id)
+            && let Some(name) = val
+                .get("thread_name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
+            return Some(name.to_owned());
+        }
+    }
+    None
+}
+
+fn resolve_codex_display_title(
+    thread_id: &str,
+    db_fields: Option<(String, String, String)>,
+) -> Option<String> {
+    let index_name = lookup_session_index_thread_name(thread_id);
+    let (db_name, db_title, first_msg) = db_fields.unwrap_or_default();
+    let normalized_first = normalize_whitespace(&first_msg);
+
+    // Prefer an explicit AI-generated / user-renamed summary name whenever it differs
+    // from the raw first user prompt.
+    for candidate in [index_name.as_deref(), Some(db_name.as_str())]
+        .into_iter()
+        .flatten()
+    {
+        let trimmed = normalize_whitespace(candidate);
+        if !trimmed.is_empty() && trimmed != normalized_first {
+            return Some(trimmed);
+        }
+    }
+
+    // Fallback: cleanly condense the thread's title/first prompt into a crisp label.
+    for raw in [
+        index_name.as_deref(),
+        Some(db_name.as_str()),
+        Some(db_title.as_str()),
+        Some(first_msg.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Some(condensed) = condense_prompt_to_title(raw) {
+            return Some(condensed);
+        }
+    }
+    None
+}
+
+fn normalize_whitespace(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Condenses a verbose first user prompt into a clean, readable sidebar/tab title
+/// when the agent has not yet written a dedicated summary name.
+pub(crate) fn condense_prompt_to_title(raw: &str) -> Option<String> {
+    // Strip markdown formatting noise (bold, headings, inline code).
+    let cleaned = raw
+        .replace("**", "")
+        .replace("__", "")
+        .replace('`', "")
+        .replace('\r', "\n");
+    let first_line = cleaned
+        .lines()
+        .map(str::trim)
+        .map(|l| l.trim_start_matches(['#', '-', '*', '>', ' ']).trim())
+        .find(|l| !l.is_empty())?;
+
+    let mut text = normalize_whitespace(first_line);
+    for prefix in [
+        "请帮我查一下",
+        "请帮我查下",
+        "请帮我看一下",
+        "请帮我看下",
+        "帮我查一下",
+        "帮我查下",
+        "帮我看一下",
+        "帮我看下",
+        "请帮我",
+        "麻烦帮我",
+        "帮我",
+        "请问一下",
+        "请问",
+        "能不能帮我",
+        "我想问一下",
+        "我想问下",
+        "Please help me ",
+        "Can you help me ",
+        "Help me ",
+        "Please ",
+    ] {
+        if let Some(rest) = text.strip_prefix(prefix) {
+            let trimmed_rest = rest.trim_start_matches(['，', ',', '：', ':', ' ']);
+            if trimmed_rest.chars().count() >= 4 {
+                text = trimmed_rest.to_owned();
+                break;
+            }
+        }
+    }
+
+    // Prefer the first self-contained clause when the prompt is a multi-clause sentence.
+    if text.chars().count() > 22
+        && let Some(clause) = text
+            .split(['，', '。', '！', '？', '；', ';', '\n'])
+            .map(str::trim)
+            .find(|c| c.chars().count() >= 4)
+    {
+        text = clause.to_owned();
+    }
+
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
+fn query_subagents_for_parent(
+    db: *mut libsqlite3_sys::sqlite3,
+    parent_id: &str,
+    limit: i32,
+) -> Vec<CLIAgentSubagent> {
     let Some(c_parent) = CString::new(parent_id).ok() else {
         return Vec::new();
     };
@@ -222,7 +415,7 @@ pub fn query_codex_subagents(
 
     let mut raw_stmt: *mut libsqlite3_sys::sqlite3_stmt = ptr::null_mut();
     let prep_rc = unsafe {
-        libsqlite3_sys::sqlite3_prepare_v2(db.0, sql.as_ptr(), -1, &mut raw_stmt, ptr::null_mut())
+        libsqlite3_sys::sqlite3_prepare_v2(db, sql.as_ptr(), -1, &mut raw_stmt, ptr::null_mut())
     };
     let stmt = SqliteStmtGuard(raw_stmt);
     if prep_rc != libsqlite3_sys::SQLITE_OK || stmt.0.is_null() {

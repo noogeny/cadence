@@ -122,7 +122,8 @@ impl Osc9FallbackSessionHandler {
             cwd: None,
             project: None,
             payload: CLIAgentEventPayload {
-                query: Some(body.to_owned()),
+                // Codex OSC 9 body contains the assistant's reply text, not the user prompt/title.
+                response: Some(body.to_owned()),
                 ..Default::default()
             },
             source: CLIAgentEventSource::CodexOsc9Fallback,
@@ -276,10 +277,11 @@ impl CLIAgentSessionListener {
                     if session.agent != CLIAgent::Codex {
                         return;
                     }
-                    (
-                        session.session_context.cwd.clone(),
-                        session.session_context.session_id.clone(),
-                    )
+                    let cwd = session.session_context.cwd.clone().or_else(|| {
+                        crate::cockpit::LocalCockpitModel::as_ref(ctx)
+                            .cwd_for_terminal(terminal_view_id)
+                    });
+                    (cwd, session.session_context.session_id.clone())
                 };
 
                 if cwd.is_none() && session_id.is_none() {
@@ -293,17 +295,19 @@ impl CLIAgentSessionListener {
 
                 me._codex_subagent_poller = Some(ctx.spawn(
                     blocking::unblock(move || {
-                        super::codex_subagent_sync::scan_subagents(
+                        super::codex_subagent_sync::scan_thread_snapshot(
                             cwd.as_deref(),
                             session_id.as_deref(),
                             12,
                         )
                     }),
-                    move |me, subagents, ctx| {
+                    move |me, snapshot, ctx| {
                         CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions_model, ctx| {
-                            sessions_model.sync_session_subagents(
+                            sessions_model.sync_session_metadata(
                                 terminal_view_id,
-                                subagents,
+                                snapshot.thread_id,
+                                snapshot.title,
+                                snapshot.subagents,
                                 ctx,
                             );
                         });
@@ -337,10 +341,11 @@ impl CLIAgentSessionListener {
                     if session.agent != CLIAgent::Claude {
                         return;
                     }
-                    (
-                        session.session_context.cwd.clone(),
-                        session.session_context.session_id.clone(),
-                    )
+                    let cwd = session.session_context.cwd.clone().or_else(|| {
+                        crate::cockpit::LocalCockpitModel::as_ref(ctx)
+                            .cwd_for_terminal(terminal_view_id)
+                    });
+                    (cwd, session.session_context.session_id.clone())
                 };
 
                 if cwd.is_none() || session_id.is_none() {
@@ -354,17 +359,19 @@ impl CLIAgentSessionListener {
 
                 me._claude_subagent_poller = Some(ctx.spawn(
                     blocking::unblock(move || {
-                        super::claude_subagent_sync::scan_subagents(
+                        super::claude_subagent_sync::scan_session_snapshot(
                             cwd.as_deref(),
                             session_id.as_deref(),
                             12,
                         )
                     }),
-                    move |me, subagents, ctx| {
+                    move |me, snapshot, ctx| {
                         CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions_model, ctx| {
-                            sessions_model.sync_session_subagents(
+                            sessions_model.sync_session_metadata(
                                 terminal_view_id,
-                                subagents,
+                                None,
+                                snapshot.title,
+                                snapshot.subagents,
                                 ctx,
                             );
                         });
@@ -399,8 +406,12 @@ impl CLIAgentSessionListener {
                     if session.agent != CLIAgent::Antigravity {
                         return;
                     }
+                    let cwd = session.session_context.cwd.clone().or_else(|| {
+                        crate::cockpit::LocalCockpitModel::as_ref(ctx)
+                            .cwd_for_terminal(terminal_view_id)
+                    });
                     (
-                        session.session_context.cwd.clone(),
+                        cwd,
                         session.session_context.session_id.clone(),
                         model.claimed_antigravity_session_ids(terminal_view_id),
                     )

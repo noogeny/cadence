@@ -52,16 +52,63 @@ pub fn subagents_dir_for_session(cwd: &str, session_id: &str) -> Option<PathBuf>
     dir.is_dir().then_some(dir)
 }
 
-/// Scans a Claude Code session's local `subagents/` directory (strictly read-only)
-/// and returns up to `limit` subagents sorted by running-first, then most recently updated.
-pub fn scan_subagents(cwd: Option<&str>, session_id: Option<&str>, limit: usize) -> Vec<CLIAgentSubagent> {
+/// Snapshot of a Claude Code session's local title/summary and child subagents (read-only).
+#[derive(Debug, Clone, Default)]
+pub struct ClaudeSessionSnapshot {
+    pub title: Option<String>,
+    pub subagents: Vec<CLIAgentSubagent>,
+}
+
+/// Scans a Claude Code session's local transcript title (`summary`/`custom-title`) and
+/// `subagents/` directory (strictly read-only).
+pub fn scan_session_snapshot(
+    cwd: Option<&str>,
+    session_id: Option<&str>,
+    limit: usize,
+) -> ClaudeSessionSnapshot {
     let (Some(cwd), Some(session_id)) = (cwd, session_id) else {
-        return Vec::new();
+        return ClaudeSessionSnapshot::default();
     };
-    let Some(dir) = subagents_dir_for_session(cwd, session_id) else {
-        return Vec::new();
-    };
-    scan_subagents_in_dir(&dir, SystemTime::now(), limit)
+    let title = read_claude_session_title(cwd, session_id);
+    let subagents = subagents_dir_for_session(cwd, session_id)
+        .map(|dir| scan_subagents_in_dir(&dir, SystemTime::now(), limit))
+        .unwrap_or_default();
+    ClaudeSessionSnapshot { title, subagents }
+}
+
+fn read_claude_session_title(cwd: &str, session_id: &str) -> Option<String> {
+    let home = dirs::home_dir()?;
+    let slug = claude_project_slug(cwd);
+    let sid = session_id.trim();
+    if slug.is_empty() || sid.is_empty() {
+        return None;
+    }
+    let jsonl_path = home
+        .join(".claude")
+        .join("projects")
+        .join(slug)
+        .join(format!("{sid}.jsonl"));
+    let content = std::fs::read_to_string(jsonl_path).ok()?;
+
+    // Prefer the latest explicit custom-title or summary line written by Claude Code.
+    for line in content.lines().rev() {
+        if !line.contains("\"summary\"") && !line.contains("\"custom-title\"") {
+            continue;
+        }
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let kind = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        let candidate = match kind {
+            "custom-title" => val.get("customTitle").and_then(|v| v.as_str()),
+            "summary" => val.get("summary").and_then(|v| v.as_str()),
+            _ => None,
+        };
+        if let Some(title) = candidate.map(str::trim).filter(|s| !s.is_empty()) {
+            return Some(title.to_owned());
+        }
+    }
+    None
 }
 
 /// Pure directory scanner for unit testing and production use.

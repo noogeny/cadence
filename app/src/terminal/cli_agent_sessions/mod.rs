@@ -91,6 +91,9 @@ pub struct CLIAgentSessionContext {
     pub tool_name: Option<String>,
     pub tool_input_preview: Option<String>,
     pub summary: Option<String>,
+    /// Concise session title synced from agent-local metadata (e.g. Antigravity title,
+    /// Codex thread name, Claude Code session summary). Never cleared by permission flows.
+    pub session_title: Option<String>,
     pub query: Option<String>,
     pub response: Option<String>,
     pub subagents: Vec<CLIAgentSubagent>,
@@ -141,7 +144,7 @@ pub enum CLIAgentInputEntrypoint {
 
 impl CLIAgentSessionContext {
     pub(crate) fn display_title(&self) -> Option<String> {
-        self.latest_user_prompt().or_else(|| self.title_like_text())
+        self.title_like_text().or_else(|| self.latest_user_prompt())
     }
 
     pub(crate) fn latest_user_prompt(&self) -> Option<String> {
@@ -152,12 +155,18 @@ impl CLIAgentSessionContext {
             .map(str::to_owned)
     }
 
-    /// Returns summary text suitable as a fallback title when no user prompt is available.
+    /// Returns a concise session title or summary suitable for sidebar / tab display.
     pub(crate) fn title_like_text(&self) -> Option<String> {
-        self.summary
+        self.session_title
             .as_deref()
             .map(str::trim)
-            .filter(|summary| !summary.is_empty())
+            .filter(|title| !title.is_empty())
+            .or_else(|| {
+                self.summary
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|summary| !summary.is_empty())
+            })
             .map(str::to_owned)
     }
 }
@@ -264,7 +273,15 @@ impl CLIAgentSession {
                 CLIAgentSessionStatus::InProgress
             }
             CLIAgentEventType::Stop => {
-                self.session_context.query = event.payload.query.clone();
+                if let Some(q) = event
+                    .payload
+                    .query
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|q| !q.is_empty())
+                {
+                    self.session_context.query = Some(q.to_owned());
+                }
                 self.session_context.response = event.payload.response.clone();
                 self.clear_permission_scoped_state();
                 // The agent will wake itself again once that work finishes, so this turn
@@ -275,7 +292,15 @@ impl CLIAgentSession {
                 CLIAgentSessionStatus::Success
             }
             CLIAgentEventType::StopFailure => {
-                self.session_context.query = event.payload.query.clone();
+                if let Some(q) = event
+                    .payload
+                    .query
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|q| !q.is_empty())
+                {
+                    self.session_context.query = Some(q.to_owned());
+                }
                 self.session_context.response = event.payload.response.clone();
                 self.clear_permission_scoped_state();
                 CLIAgentSessionStatus::Failed {
@@ -587,6 +612,7 @@ impl CLIAgentSessionsModel {
 
         session.session_context.session_id = Some(conversation_id);
         if let Some(summary) = next_summary {
+            session.session_context.session_title = Some(summary.clone());
             session.session_context.summary = Some(summary);
         }
         session.session_context.subagents = subagents;
@@ -608,22 +634,50 @@ impl CLIAgentSessionsModel {
         });
     }
 
-    /// Synchronizes child subagents for any active CLI agent session (e.g. Claude Code).
+    /// Synchronizes local session metadata (session/thread ID, concise summary title, and
+    /// child subagents) for active CLI agent sessions such as Codex and Claude Code.
     #[cfg(not(target_family = "wasm"))]
-    pub fn sync_session_subagents(
+    pub fn sync_session_metadata(
         &mut self,
         terminal_view_id: EntityId,
+        session_id: Option<String>,
+        session_title: Option<String>,
         subagents: Vec<CLIAgentSubagent>,
         ctx: &mut ModelContext<Self>,
     ) {
         let Some(session) = self.sessions.get_mut(&terminal_view_id) else {
             return;
         };
-        if session.session_context.subagents == subagents {
+        let next_id = session_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let next_title = session_title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+
+        let id_changed = next_id.is_some()
+            && session.session_context.session_id.is_none();
+        let title_changed =
+            next_title.is_some() && session.session_context.session_title != next_title;
+        let subagents_changed = session.session_context.subagents != subagents;
+
+        if !id_changed && !title_changed && !subagents_changed {
             return;
         }
-        let agent = session.agent;
+
+        if id_changed {
+            session.session_context.session_id = next_id;
+        }
+        if let Some(title) = next_title {
+            session.session_context.session_title = Some(title);
+        }
         session.session_context.subagents = subagents;
+
+        let agent = session.agent;
         ctx.emit(CLIAgentSessionsModelEvent::SessionUpdated {
             terminal_view_id,
             agent,

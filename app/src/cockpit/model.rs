@@ -21,17 +21,27 @@ pub enum LocalCockpitModelEvent {
     Changed,
 }
 
-/// Singleton model backing the Local Multi-CLI Agent Cockpit.
-///
-/// Aggregates:
-/// - Live CLI agent sessions from [`CLIAgentSessionsModel`] (Claude Code, Codex, Gemini CLI,
-///   OpenCode, and custom CLI agents registered in `~/.config/cadence/cli_agents.toml`)
-/// - Optional heuristic status inference for non-plugin CLI agents
-/// - Local Git worktree discovery & diff stats for the active repository
-/// - Priority ordering (`Needs Attention` first) + round-robin jump tracking
+/// Lightweight snapshot of an open Workspace tab (plain Terminal or CLI Agent)
+/// synced into the unified left sidebar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceTabSnapshot {
+    pub terminal_view_id: EntityId,
+    pub title: String,
+    pub custom_title: Option<String>,
+    pub cwd: Option<PathBuf>,
+    pub git_branch: Option<String>,
+    pub is_active: bool,
+}
+
+/// Sentinel `agent_id` used for plain Terminal tabs in the unified sidebar.
+pub const TERMINAL_SESSION_AGENT_ID: &str = "terminal";
+
+/// Singleton model backing the Local Multi-CLI Agent Cockpit & Unified Sessions Sidebar.
 pub struct LocalCockpitModel {
     store: CockpitStore,
     registry: CliAgentRegistry,
+    workspace_tabs: Vec<WorkspaceTabSnapshot>,
+    active_terminal_view_id: Option<EntityId>,
     active_directory: Option<PathBuf>,
     active_repo_root: Option<PathBuf>,
     active_worktrees: Vec<WorktreeInfo>,
@@ -57,6 +67,8 @@ impl LocalCockpitModel {
         let mut model = Self {
             store: CockpitStore::new(),
             registry,
+            workspace_tabs: Vec::new(),
+            active_terminal_view_id: None,
             active_directory: None,
             active_repo_root: None,
             active_worktrees: Vec::new(),
@@ -128,8 +140,148 @@ impl LocalCockpitModel {
         summary.working > 0 || summary.needs_attention > 0 || summary.active_subagents > 0
     }
 
+    pub fn active_terminal_view_id(&self) -> Option<EntityId> {
+        self.active_terminal_view_id
+    }
+
+    /// Returns the live working directory string for a given terminal view from workspace tab state.
+    pub fn cwd_for_terminal(&self, terminal_view_id: EntityId) -> Option<String> {
+        self.workspace_tabs
+            .iter()
+            .find(|t| t.terminal_view_id == terminal_view_id)
+            .and_then(|t| t.cwd.as_ref())
+            .map(|p| p.to_string_lossy().into_owned())
+    }
+
     pub fn active_directory(&self) -> Option<&Path> {
         self.active_directory.as_deref()
+    }
+
+    /// Synchronizes all open Workspace tabs (both CLI Agents and plain Terminals) plus the
+    /// active tab selection into the unified sidebar store.
+    pub fn sync_workspace_tabs(
+        &mut self,
+        tabs: Vec<WorkspaceTabSnapshot>,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if self.workspace_tabs == tabs {
+            return;
+        }
+
+        let next_active_id = tabs
+            .iter()
+            .find(|t| t.is_active)
+            .map(|t| t.terminal_view_id);
+        let next_active_dir = tabs
+            .iter()
+            .find(|t| t.is_active)
+            .and_then(|t| t.cwd.clone());
+
+        self.active_terminal_view_id = next_active_id;
+        self.workspace_tabs = tabs.clone();
+
+        if let Some(dir) = next_active_dir {
+            self.set_active_directory(dir, ctx);
+        }
+
+        let live_tab_ids: HashSet<EntityId> = tabs.iter().map(|t| t.terminal_view_id).collect();
+
+        // Remove plain terminal entries (or closed CLI sessions) whose tabs are gone.
+        let stale_keys: Vec<String> = self
+            .terminal_ids
+            .iter()
+            .filter_map(|(key, tid)| {
+                if !live_tab_ids.contains(tid)
+                    && CLIAgentSessionsModel::as_ref(ctx).session(*tid).is_none()
+                {
+                    Some(key.clone())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for key in stale_keys {
+            self.store.remove(&key);
+            self.terminal_ids.remove(&key);
+        }
+
+        for tab in &tabs {
+            let cli_session = CLIAgentSessionsModel::as_ref(ctx)
+                .session(tab.terminal_view_id)
+                .cloned();
+            if let Some(cli) = cli_session {
+                self.sync_cli_session(tab.terminal_view_id, &cli, ctx);
+            } else {
+                self.sync_plain_terminal_tab(tab, ctx);
+            }
+        }
+
+        ctx.emit(LocalCockpitModelEvent::Changed);
+    }
+
+    fn sync_plain_terminal_tab(
+        &mut self,
+        tab: &WorkspaceTabSnapshot,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        let session_key = session_key_for_terminal(tab.terminal_view_id);
+        let now = Utc::now();
+        let started_at = self
+            .store
+            .get(&session_key)
+            .map(|existing| existing.started_at)
+            .unwrap_or(now);
+
+        let cwd = tab.cwd.clone();
+        let cached_repo_root = cwd
+            .as_ref()
+            .and_then(|dir| self.repo_root_cache.get(dir).cloned())
+            .flatten();
+
+        if let Some(dir) = cwd.clone() {
+            self.ensure_repo_root_for_cwd(dir, ctx);
+        }
+
+        let repo_name = cached_repo_root
+            .as_deref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().to_string())
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                cwd.as_deref()
+                    .and_then(|p| p.file_name())
+                    .map(|n| n.to_string_lossy().to_string())
+            });
+
+        let summary = Some(clean_terminal_tab_title(
+            tab.custom_title.as_deref(),
+            &tab.title,
+            cwd.as_deref(),
+        ));
+
+        let mut cockpit_session = CockpitSession {
+            id: session_key.clone(),
+            agent_id: TERMINAL_SESSION_AGENT_ID.to_string(),
+            agent_name: "Terminal".to_string(),
+            status: CockpitSessionStatus::Idle,
+            cwd,
+            repo_root: cached_repo_root,
+            repo_name,
+            branch: tab.git_branch.clone(),
+            is_worktree: false,
+            dirty_files: 0,
+            tool_name: None,
+            summary,
+            subagents: Vec::new(),
+            started_at,
+            updated_at: started_at,
+            unread_attention: false,
+        };
+
+        self.apply_worktree_metadata(&mut cockpit_session);
+        self.terminal_ids
+            .insert(session_key, tab.terminal_view_id);
+        self.store.upsert(cockpit_session);
     }
 
     pub fn active_repo_root(&self) -> Option<&Path> {
@@ -300,9 +452,18 @@ impl LocalCockpitModel {
         let terminal_view_id = event.terminal_view_id();
         match event {
             CLIAgentSessionsModelEvent::Ended { .. } => {
-                let key = session_key_for_terminal(terminal_view_id);
-                self.store.remove(&key);
-                self.terminal_ids.remove(&key);
+                if let Some(tab) = self
+                    .workspace_tabs
+                    .iter()
+                    .find(|t| t.terminal_view_id == terminal_view_id)
+                    .cloned()
+                {
+                    self.sync_plain_terminal_tab(&tab, ctx);
+                } else {
+                    let key = session_key_for_terminal(terminal_view_id);
+                    self.store.remove(&key);
+                    self.terminal_ids.remove(&key);
+                }
                 ctx.emit(LocalCockpitModelEvent::Changed);
             }
             CLIAgentSessionsModelEvent::Started { .. }
@@ -337,12 +498,19 @@ impl LocalCockpitModel {
             .map(|existing| existing.started_at)
             .unwrap_or(now);
 
+        let matching_tab = self
+            .workspace_tabs
+            .iter()
+            .find(|t| t.terminal_view_id == terminal_view_id)
+            .cloned();
+
         let cwd = cli_session
             .session_context
             .cwd
             .as_deref()
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
+            .or_else(|| matching_tab.as_ref().and_then(|t| t.cwd.clone()))
             .or_else(|| self.active_directory.clone());
 
         let cached_repo_root = cwd
@@ -372,13 +540,31 @@ impl LocalCockpitModel {
                     .map(|n| n.to_string_lossy().to_string())
             });
 
-        let summary = cli_session.session_context.display_title().or_else(|| {
-            cli_session
-                .session_context
-                .tool_input_preview
-                .clone()
-                .filter(|s| !s.trim().is_empty())
-        });
+        let summary = cli_session
+            .session_context
+            .title_like_text()
+            .or_else(|| {
+                cli_session
+                    .session_context
+                    .latest_user_prompt()
+                    .and_then(|raw| {
+                        #[cfg(not(target_family = "wasm"))]
+                        {
+                            crate::terminal::cli_agent_sessions::codex_subagent_sync::condense_prompt_to_title(&raw)
+                        }
+                        #[cfg(target_family = "wasm")]
+                        {
+                            Some(raw)
+                        }
+                    })
+            })
+            .or_else(|| {
+                cli_session
+                    .session_context
+                    .tool_input_preview
+                    .clone()
+                    .filter(|s| !s.trim().is_empty())
+            });
 
         let subagents: Vec<SubagentInfo> = cli_session
             .session_context
@@ -395,7 +581,7 @@ impl LocalCockpitModel {
             cwd,
             repo_root: cached_repo_root,
             repo_name,
-            branch: None,
+            branch: matching_tab.as_ref().and_then(|t| t.git_branch.clone()),
             is_worktree: false,
             dirty_files: 0,
             tool_name: cli_session.session_context.tool_name.clone(),
@@ -564,4 +750,52 @@ fn map_cli_status(status: &CLIAgentSessionStatus) -> CockpitSessionStatus {
             }
         }
     }
+}
+
+/// Produces a clean, concise display title for a plain Terminal tab in the unified sidebar.
+/// Strips noisy `user@hostname:` prefixes (e.g. `bytedance@huzhigen:~` -> `~`).
+fn clean_terminal_tab_title(
+    custom_title: Option<&str>,
+    shell_title: &str,
+    cwd: Option<&Path>,
+) -> String {
+    if let Some(custom) = custom_title.map(str::trim).filter(|s| !s.is_empty()) {
+        return custom.to_owned();
+    }
+
+    let trimmed = shell_title.trim();
+    if !trimmed.is_empty() {
+        // Detect typical shell titles like `user@host:~` or `user@host:/path/to/dir`
+        if let Some((left, right)) = trimmed.split_once(':')
+            && left.contains('@')
+            && !left.contains(' ')
+        {
+            let path_part = right.trim();
+            if path_part == "~" || path_part == "/" {
+                return path_part.to_owned();
+            }
+            if let Some(last) = path_part.trim_end_matches('/').rsplit('/').next()
+                && !last.is_empty()
+            {
+                return last.to_owned();
+            }
+        }
+        return trimmed.to_owned();
+    }
+
+    if let Some(dir) = cwd {
+        if let Some(home) = dirs::home_dir()
+            && dir == home
+        {
+            return "~".to_owned();
+        }
+        if let Some(name) = dir.file_name().and_then(|n| n.to_str())
+            && !name.is_empty()
+        {
+            return name.to_owned();
+        }
+        return dir.display().to_string();
+    }
+
+    "Terminal".to_owned()
 }

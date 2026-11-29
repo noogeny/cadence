@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use local_agent_cockpit::{
     BlockedReason, CockpitFilter, CockpitProjectGroup, CockpitSession, CockpitSessionStatus,
@@ -28,13 +28,14 @@ use warpui::{
     View, ViewContext,
 };
 
-use super::model::{LocalCockpitModel, LocalCockpitModelEvent};
+use super::model::{LocalCockpitModel, LocalCockpitModelEvent, TERMINAL_SESSION_AGENT_ID};
 use crate::appearance::Appearance;
 use crate::terminal::CLIAgent;
 use crate::ui_components::buttons::icon_button_with_color;
 
 const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const ANIMATION_TICK_INTERVAL: Duration = Duration::from_millis(120);
+const DOUBLE_CLICK_THRESHOLD: Duration = Duration::from_millis(400);
 const MAX_VISIBLE_SUBAGENTS_PER_CARD: usize = 5;
 
 #[derive(Clone, Debug)]
@@ -44,6 +45,7 @@ pub enum LocalCockpitAction {
     ToggleGroupCollapsed(String),
     ToggleLauncherMenu,
     CloseLauncherMenu,
+    BlankAreaClick,
     ToggleWorktreesCollapsed,
     LaunchAgent(String),
     LaunchTerminal,
@@ -114,6 +116,7 @@ pub struct LocalCockpitView {
     collapsed_groups: HashSet<String>,
     launcher_menu_open: bool,
     worktrees_collapsed: bool,
+    last_blank_click_at: Option<Instant>,
     anim_tick: u64,
     _anim_timer: Option<SpawnedFutureHandle>,
     header_states: HeaderMouseStates,
@@ -158,6 +161,24 @@ impl TypedActionView for LocalCockpitView {
                 if self.launcher_menu_open {
                     self.launcher_menu_open = false;
                     ctx.notify();
+                }
+            }
+            LocalCockpitAction::BlankAreaClick => {
+                if self.launcher_menu_open {
+                    self.launcher_menu_open = false;
+                    self.last_blank_click_at = None;
+                    ctx.notify();
+                    return;
+                }
+                let now = Instant::now();
+                let is_double_click = self
+                    .last_blank_click_at
+                    .is_some_and(|prev| now.duration_since(prev) <= DOUBLE_CLICK_THRESHOLD);
+                if is_double_click {
+                    self.last_blank_click_at = None;
+                    ctx.emit(LocalCockpitEvent::NewTerminalInActiveDirectory);
+                } else {
+                    self.last_blank_click_at = Some(now);
                 }
             }
             LocalCockpitAction::ToggleWorktreesCollapsed => {
@@ -256,6 +277,7 @@ impl LocalCockpitView {
             collapsed_groups: HashSet::new(),
             launcher_menu_open: false,
             worktrees_collapsed: true,
+            last_blank_click_at: None,
             anim_tick: 0,
             _anim_timer: None,
             header_states: HeaderMouseStates::default(),
@@ -349,7 +371,7 @@ impl LocalCockpitView {
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_main_axis_size(MainAxisSize::Min)
             .with_child(
-                Text::new_inline("Agents", ui_font, 12.5)
+                Text::new_inline("Sessions", ui_font, 12.5)
                     .with_color(theme.foreground().into_solid())
                     .with_style(Properties {
                         weight: Weight::Semibold,
@@ -759,14 +781,20 @@ impl LocalCockpitView {
             if sessions.is_empty() {
                 col = col.with_child(self.render_empty_state(app));
             } else {
+                let active_tid = model.active_terminal_view_id();
                 let mut rows = Flex::column()
                     .with_spacing(2.)
                     .with_main_axis_size(MainAxisSize::Min);
                 for session in sessions {
                     let terminal_id = model.terminal_id_for_session(&session.id);
-                    rows = rows.with_child(
-                        self.render_session_row(session, terminal_id, true, appearance),
-                    );
+                    let is_active = terminal_id.is_some() && terminal_id == active_tid;
+                    rows = rows.with_child(self.render_session_row(
+                        session,
+                        terminal_id,
+                        is_active,
+                        true,
+                        appearance,
+                    ));
                 }
                 col = col.with_child(rows.finish());
             }
@@ -928,14 +956,20 @@ impl LocalCockpitView {
             .with_child(group_header);
 
         if !is_collapsed {
+            let active_tid = model.active_terminal_view_id();
             let mut rows = Flex::column()
                 .with_spacing(2.)
                 .with_main_axis_size(MainAxisSize::Min);
             for session in &group.sessions {
                 let terminal_id = model.terminal_id_for_session(&session.id);
-                rows = rows.with_child(
-                    self.render_session_row(session, terminal_id, false, appearance),
-                );
+                let is_active = terminal_id.is_some() && terminal_id == active_tid;
+                rows = rows.with_child(self.render_session_row(
+                    session,
+                    terminal_id,
+                    is_active,
+                    false,
+                    appearance,
+                ));
             }
             group_col = group_col.with_child(rows.finish());
         }
@@ -947,6 +981,7 @@ impl LocalCockpitView {
         &self,
         session: &CockpitSession,
         terminal_id: Option<EntityId>,
+        is_active: bool,
         show_repo_name: bool,
         appearance: &Appearance,
     ) -> Box<dyn Element> {
@@ -955,6 +990,9 @@ impl LocalCockpitView {
         let fg_color = theme.foreground().into_solid();
         let sub_color = theme.sub_text_color(theme.background()).into_solid();
         let row_hover_bg = internal_colors::fg_overlay_1(theme);
+        let active_bg = internal_colors::fg_overlay_3(theme);
+        let active_border = internal_colors::fg_overlay_4(theme);
+        let is_plain_terminal = session.agent_id == TERMINAL_SESSION_AGENT_ID;
         let needs_attention = session.status.needs_attention();
         let blocked_bg = ColorU::new(245, 158, 11, 18);
         let blocked_border = ColorU::new(245, 158, 11, self.pulse_alpha(65, 145));
@@ -973,9 +1011,10 @@ impl LocalCockpitView {
         let has_distinct_summary = summary_title.is_some();
         let primary_title = summary_title.unwrap_or_else(|| session.agent_name.clone());
 
-        // Avoid repeating agent_name on row 2 when row 1 is already the agent_name.
+        // Avoid repeating agent_name on row 2 when row 1 is already the agent_name,
+        // and omit redundant "Terminal" subtitle on plain terminal tabs.
         let mut meta_parts = Vec::new();
-        if has_distinct_summary {
+        if has_distinct_summary && !is_plain_terminal {
             meta_parts.push(session.agent_name.clone());
         }
         if show_repo_name && let Some(repo) = session.repo_name.as_deref() {
@@ -1053,7 +1092,11 @@ impl LocalCockpitView {
                                     Text::new_inline(primary_title.clone(), ui_font, 12.)
                                         .with_color(fg_color)
                                         .with_style(Properties {
-                                            weight: Weight::Medium,
+                                            weight: if is_active {
+                                                Weight::Semibold
+                                            } else {
+                                                Weight::Medium
+                                            },
                                             ..Default::default()
                                         })
                                         .finish(),
@@ -1095,11 +1138,13 @@ impl LocalCockpitView {
             }
 
             let bg: Fill = if needs_attention {
-                if hovered {
-                    ColorU::new(245, 158, 11, 28).into()
+                if hovered || is_active {
+                    ColorU::new(245, 158, 11, 32).into()
                 } else {
                     blocked_bg.into()
                 }
+            } else if is_active {
+                active_bg.into()
             } else if hovered {
                 row_hover_bg.into()
             } else {
@@ -1115,6 +1160,9 @@ impl LocalCockpitView {
             if needs_attention {
                 row_container = row_container
                     .with_border(Border::all(1.).with_border_fill(blocked_border));
+            } else if is_active {
+                row_container = row_container
+                    .with_border(Border::all(1.).with_border_fill(active_border));
             }
 
             let mut stack = Stack::new().with_child(row_container.finish());
@@ -1545,15 +1593,11 @@ impl View for LocalCockpitView {
         )
         .finish();
 
-        // Clicking empty space below the list opens a new Terminal in the active tab's directory
-        // (or dismisses the open `+` dropdown menu first).
+        // Double-clicking empty space below the list opens a new Terminal in the active tab's
+        // directory; single-clicking dismisses the open `+` dropdown menu without opening a tab.
         let blank_area_handler = EventHandler::new(scrollable)
             .on_left_mouse_down(move |ctx, _, _| {
-                if menu_open {
-                    ctx.dispatch_typed_action(LocalCockpitAction::CloseLauncherMenu);
-                } else {
-                    ctx.dispatch_typed_action(LocalCockpitAction::LaunchTerminal);
-                }
+                ctx.dispatch_typed_action(LocalCockpitAction::BlankAreaClick);
                 DispatchEventResult::StopPropagation
             })
             .finish();

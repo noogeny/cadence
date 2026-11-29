@@ -9,19 +9,24 @@ fn codex_parses_any_text_as_stop() {
         .unwrap();
     assert_eq!(event.event, CLIAgentEventType::Stop);
     assert_eq!(event.agent, CLIAgent::Codex);
-    assert_eq!(event.payload.query.as_deref(), Some("Agent turn complete"));
+    assert_eq!(event.payload.query, None);
+    assert_eq!(
+        event.payload.response.as_deref(),
+        Some("Agent turn complete")
+    );
 }
 
 #[test]
-fn codex_body_becomes_query() {
+fn codex_body_becomes_response_not_query() {
     let event = Osc9FallbackSessionHandler::parse_osc9_text(
         CLIAgent::Codex,
         "I've updated the README with the new instructions.",
     )
     .unwrap();
     assert_eq!(event.event, CLIAgentEventType::Stop);
+    assert_eq!(event.payload.query, None);
     assert_eq!(
-        event.payload.query.as_deref(),
+        event.payload.response.as_deref(),
         Some("I've updated the README with the new instructions.")
     );
 }
@@ -34,8 +39,9 @@ fn codex_approval_text_still_becomes_stop() {
     )
     .unwrap();
     assert_eq!(event.event, CLIAgentEventType::Stop);
+    assert_eq!(event.payload.query, None);
     assert_eq!(
-        event.payload.query.as_deref(),
+        event.payload.response.as_deref(),
         Some("Approval requested: rm -rf /tmp/foo")
     );
 }
