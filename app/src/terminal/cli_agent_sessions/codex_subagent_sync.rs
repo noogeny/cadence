@@ -1,4 +1,5 @@
 use std::ffi::{CStr, CString};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::ptr;
 
@@ -6,11 +7,20 @@ use chrono::{DateTime, TimeZone, Utc};
 
 use super::CLIAgentSubagent;
 
-/// Snapshot of an active Codex thread's concise title and child subagents (read-only).
+/// Live turn execution state inferred from a Codex thread's local rollout JSONL file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodexLiveStatus {
+    InProgress,
+    Blocked,
+    Success,
+}
+
+/// Snapshot of an active Codex thread's concise title, live status, and child subagents (read-only).
 #[derive(Debug, Clone, Default)]
 pub struct CodexThreadSnapshot {
     pub thread_id: Option<String>,
     pub title: Option<String>,
+    pub live_status: Option<CodexLiveStatus>,
     pub subagents: Vec<CLIAgentSubagent>,
 }
 
@@ -219,24 +229,36 @@ pub fn query_codex_thread_snapshot(
         return CodexThreadSnapshot::default();
     };
 
-    let db_title = query_thread_title(db.0, &parent_id);
+    let thread_info = query_thread_info(db.0, &parent_id);
+    let rollout_path = thread_info
+        .as_ref()
+        .map(|(_, _, _, rp)| rp.clone())
+        .filter(|rp| !rp.is_empty());
+    let db_title = thread_info.map(|(n, t, f, _)| (n, t, f));
     let title = resolve_codex_display_title(&parent_id, db_title);
     let subagents = query_subagents_for_parent(db.0, &parent_id, limit);
+    let mut live_status = rollout_path
+        .as_deref()
+        .and_then(|rp| infer_codex_live_status_from_rollout(Path::new(rp)));
+    if subagents.iter().any(|s| s.is_running) && live_status != Some(CodexLiveStatus::Blocked) {
+        live_status = Some(CodexLiveStatus::InProgress);
+    }
 
     CodexThreadSnapshot {
         thread_id: Some(parent_id),
         title,
+        live_status,
         subagents,
     }
 }
 
-fn query_thread_title(
+fn query_thread_info(
     db: *mut libsqlite3_sys::sqlite3,
     parent_id: &str,
-) -> Option<(String, String, String)> {
+) -> Option<(String, String, String, String)> {
     let c_parent = CString::new(parent_id).ok()?;
     let sql = CString::new(
-        "SELECT COALESCE(name, ''), COALESCE(title, ''), COALESCE(first_user_message, '') \
+        "SELECT COALESCE(name, ''), COALESCE(title, ''), COALESCE(first_user_message, ''), COALESCE(rollout_path, '') \
          FROM threads WHERE id = ?1 LIMIT 1",
     )
     .ok()?;
@@ -262,10 +284,103 @@ fn query_thread_title(
             let name = column_text(stmt.0, 0);
             let title = column_text(stmt.0, 1);
             let first_msg = column_text(stmt.0, 2);
-            return Some((name, title, first_msg));
+            let rollout_path = column_text(stmt.0, 3);
+            return Some((name, title, first_msg, rollout_path));
         }
     }
     None
+}
+
+/// Tail-reads a Codex rollout JSONL file (strictly read-only) and infers whether the
+/// latest turn is currently running, blocked on approval/input, or completed.
+pub(crate) fn infer_codex_live_status_from_rollout(path: &Path) -> Option<CodexLiveStatus> {
+    const MAX_TAIL_BYTES: u64 = 128 * 1024;
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let truncated = len > MAX_TAIL_BYTES;
+    if truncated {
+        file.seek(SeekFrom::Start(len - MAX_TAIL_BYTES)).ok()?;
+    }
+    let mut buf = Vec::with_capacity(len.min(MAX_TAIL_BYTES) as usize);
+    file.read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+
+    let mut lines = text.lines();
+    if truncated {
+        // Discard potentially partial first line after seeking into the middle of the file.
+        lines.next();
+    }
+
+    let mut status: Option<CodexLiveStatus> = None;
+    for line in lines {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || !trimmed.starts_with('{') {
+            continue;
+        }
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+            continue;
+        };
+        let Some(top_type) = val.get("type").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        match top_type {
+            "turn_context" => {
+                status = Some(CodexLiveStatus::InProgress);
+            }
+            "event_msg" => {
+                let payload_type = val
+                    .get("payload")
+                    .and_then(|p| p.get("type"))
+                    .and_then(|t| t.as_str());
+                match payload_type {
+                    Some(
+                        "task_started"
+                        | "user_message"
+                        | "exec_command_begin"
+                        | "mcp_tool_call_begin"
+                        | "item_started"
+                        | "item_completed"
+                        | "agent_reasoning",
+                    ) => {
+                        status = Some(CodexLiveStatus::InProgress);
+                    }
+                    Some(
+                        "exec_approval_request"
+                        | "apply_patch_approval_request"
+                        | "request_user_input"
+                        | "elicitation_request"
+                        | "permission_request",
+                    ) => {
+                        status = Some(CodexLiveStatus::Blocked);
+                    }
+                    Some("task_complete" | "turn_aborted" | "turn_cancelled") => {
+                        status = Some(CodexLiveStatus::Success);
+                    }
+                    _ => {}
+                }
+            }
+            "response_item" => {
+                let payload_type = val
+                    .get("payload")
+                    .and_then(|p| p.get("type"))
+                    .and_then(|t| t.as_str());
+                if matches!(
+                    payload_type,
+                    Some(
+                        "reasoning"
+                            | "custom_tool_call"
+                            | "custom_tool_call_output"
+                            | "function_call"
+                            | "function_call_output"
+                    )
+                ) {
+                    status = Some(CodexLiveStatus::InProgress);
+                }
+            }
+            _ => {}
+        }
+    }
+    status
 }
 
 fn lookup_session_index_thread_name(thread_id: &str) -> Option<String> {
@@ -388,7 +503,28 @@ pub(crate) fn condense_prompt_to_title(raw: &str) -> Option<String> {
         text = clause.to_owned();
     }
 
-    let trimmed = text.trim();
+    // Strip conversational question tails so raw prompts read like crisp topic titles.
+    let mut trimmed = text.trim().trim_end_matches(['？', '?', '！', '!', '。']).trim();
+    for suffix in [
+        "是怎么样的",
+        "是怎样的",
+        "是什么样的",
+        "怎么样",
+        "咋样",
+        "吗",
+        "呀",
+        "呢",
+        "啊",
+    ] {
+        if let Some(stem) = trimmed.strip_suffix(suffix) {
+            let stem = stem.trim();
+            if stem.chars().count() >= 4 {
+                trimmed = stem;
+                break;
+            }
+        }
+    }
+
     if trimmed.is_empty() {
         None
     } else {

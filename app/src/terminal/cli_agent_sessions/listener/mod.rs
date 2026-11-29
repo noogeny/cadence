@@ -308,10 +308,11 @@ impl CLIAgentSessionListener {
                     }),
                     move |me, snapshot, ctx| {
                         CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions_model, ctx| {
-                            sessions_model.sync_session_metadata(
+                            sessions_model.sync_codex_session_status(
                                 terminal_view_id,
                                 snapshot.thread_id,
                                 snapshot.title,
+                                snapshot.live_status,
                                 snapshot.subagents,
                                 ctx,
                             );
@@ -319,7 +320,7 @@ impl CLIAgentSessionListener {
                         me._codex_subagent_poller = Some(Self::schedule_codex_subagent_poll(
                             terminal_view_id,
                             started_at,
-                            std::time::Duration::from_secs(2),
+                            std::time::Duration::from_secs(1),
                             ctx,
                         ));
                     },

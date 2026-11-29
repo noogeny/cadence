@@ -634,6 +634,87 @@ impl CLIAgentSessionsModel {
         });
     }
 
+    /// Synchronizes live Codex session metadata AND turn execution state inferred from the
+    /// thread's local rollout JSONL file so Codex tabs get rich status (photon ring while running,
+    /// warm amber pulse while waiting for approval, green check when done) even without an
+    /// OSC 777 plugin hook.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn sync_codex_session_status(
+        &mut self,
+        terminal_view_id: EntityId,
+        session_id: Option<String>,
+        session_title: Option<String>,
+        live_status: Option<codex_subagent_sync::CodexLiveStatus>,
+        subagents: Vec<CLIAgentSubagent>,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        let Some(session) = self.sessions.get_mut(&terminal_view_id) else {
+            return;
+        };
+        if session.agent != CLIAgent::Codex {
+            return;
+        }
+
+        let next_id = session_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let next_title = session_title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+
+        let next_status = live_status.map(|st| match st {
+            codex_subagent_sync::CodexLiveStatus::InProgress => CLIAgentSessionStatus::InProgress,
+            codex_subagent_sync::CodexLiveStatus::Blocked => CLIAgentSessionStatus::Blocked {
+                message: Some("Waiting for approval".to_owned()),
+                source: BlockedSource::PermissionRequest,
+            },
+            codex_subagent_sync::CodexLiveStatus::Success => CLIAgentSessionStatus::Success,
+        });
+
+        let id_changed = next_id.is_some() && session.session_context.session_id.is_none();
+        let title_changed =
+            next_title.is_some() && session.session_context.session_title != next_title;
+        let subagents_changed = session.session_context.subagents != subagents;
+        let status_changed = next_status.as_ref().is_some_and(|st| {
+            &session.status != st || !session.received_rich_notification
+        });
+
+        if !id_changed && !title_changed && !subagents_changed && !status_changed {
+            return;
+        }
+
+        if id_changed {
+            session.session_context.session_id = next_id;
+        }
+        if let Some(title) = next_title {
+            session.session_context.session_title = Some(title);
+        }
+        session.session_context.subagents = subagents;
+
+        if let Some(status) = next_status {
+            session.received_rich_notification = true;
+            session.status = status.clone();
+            if status_changed {
+                ctx.emit(CLIAgentSessionsModelEvent::StatusChanged {
+                    terminal_view_id,
+                    agent: CLIAgent::Codex,
+                    status,
+                    is_prompt_submit: false,
+                    session_context: Box::new(session.session_context.clone()),
+                });
+            }
+        }
+
+        ctx.emit(CLIAgentSessionsModelEvent::SessionUpdated {
+            terminal_view_id,
+            agent: CLIAgent::Codex,
+        });
+    }
+
     /// Synchronizes local session metadata (session/thread ID, concise summary title, and
     /// child subagents) for active CLI agent sessions such as Codex and Claude Code.
     #[cfg(not(target_family = "wasm"))]

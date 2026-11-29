@@ -275,7 +275,6 @@ axum.workspace = true
 build_cache.workspace = true
 cloud_object_persistence.workspace = true
 comfy-table = "7.1.4"
-computer_use_mcp.workspace = true
 inquire = "0.9.1"
 diesel = { workspace = true, features = ["sqlite", "chrono"] }
 diesel_migrations = { version = "2.2.0", features = ["sqlite"] }

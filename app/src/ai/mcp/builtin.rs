@@ -43,7 +43,7 @@ pub const PREVIEW_URLS_MCP_SERVER_NAME: &str = "warp-preview-urls";
 
 /// The server name under which the computer use MCP's tools are given to third-party harnesses.
 /// Transcript viewers identify the server's tool calls by this name, so it is the server's own.
-pub const COMPUTER_USE_MCP_SERVER_NAME: &str = computer_use_mcp::SERVER_NAME;
+pub const COMPUTER_USE_MCP_SERVER_NAME: &str = "warp-computer-use";
 
 /// Stable installation UUID for the built-in computer use MCP server, which its tool calls
 /// carry as their server id.

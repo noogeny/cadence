@@ -1,11 +1,10 @@
 use pathfinder_geometry::vector::vec2f;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::phenomenon::PhenomenonStyle;
-use warpui::assets::asset_cache::AssetSource;
 use warpui::elements::{
-    CacheOption, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius,
-    CrossAxisAlignment, Expanded, Flex, Image, MainAxisSize, OffsetPositioning, ParentAnchor,
-    ParentElement, ParentOffsetBounds, Radius, Stack, Text,
+    ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty,
+    Expanded, Flex, MainAxisSize, OffsetPositioning, ParentAnchor, ParentElement,
+    ParentOffsetBounds, Radius, Stack, Text,
 };
 use warpui::fonts::{Properties, Weight};
 use warpui::{Element, ViewHandle};
@@ -16,7 +15,6 @@ use crate::view_components::action_button::ActionButton;
 
 const BANNER_WIDTH: f32 = 420.;
 const HERO_HEIGHT: f32 = 92.;
-const HERO_IMAGE_PATH: &str = "async/png/onboarding/hoa_welcome_banner.png";
 
 struct FeatureItem {
     icon: Icon,
@@ -52,22 +50,10 @@ pub fn render_welcome_banner(
     cta_button: &ViewHandle<ActionButton>,
     appearance: &Appearance,
 ) -> Box<dyn Element> {
-    // Hero image with close button overlay
-    let hero = ConstrainedBox::new(
-        Image::new(
-            AssetSource::Bundled {
-                path: HERO_IMAGE_PATH,
-            },
-            CacheOption::Original,
-        )
-        .with_corner_radius(CornerRadius::with_top(Radius::Pixels(8.)))
-        .cover()
-        .top_aligned()
-        .finish(),
-    )
-    .with_width(BANNER_WIDTH)
-    .with_height(HERO_HEIGHT)
-    .finish();
+    let hero = ConstrainedBox::new(Empty::new().finish())
+        .with_width(BANNER_WIDTH)
+        .with_height(HERO_HEIGHT)
+        .finish();
 
     let close_el = Container::new(ChildView::new(close_button).finish()).finish();
 
