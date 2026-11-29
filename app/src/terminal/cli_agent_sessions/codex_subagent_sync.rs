@@ -56,12 +56,13 @@ pub fn latest_codex_state_db_path() -> Option<PathBuf> {
 pub fn scan_thread_snapshot(
     cwd: Option<&str>,
     session_id: Option<&str>,
+    session_started_at: DateTime<Utc>,
     limit: i32,
 ) -> CodexThreadSnapshot {
     let Some(db_path) = latest_codex_state_db_path() else {
         return CodexThreadSnapshot::default();
     };
-    query_codex_thread_snapshot(&db_path, cwd, session_id, limit)
+    query_codex_thread_snapshot(&db_path, cwd, session_id, session_started_at, limit)
 }
 
 struct SqliteDbGuard(*mut libsqlite3_sys::sqlite3);
@@ -153,6 +154,7 @@ fn resolve_parent_thread_id(
     db: *mut libsqlite3_sys::sqlite3,
     cwd: Option<&str>,
     session_id: Option<&str>,
+    session_started_at: DateTime<Utc>,
 ) -> Option<String> {
     if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
         return Some(sid.to_owned());
@@ -160,11 +162,15 @@ fn resolve_parent_thread_id(
 
     let target_cwd = normalize_cwd(cwd?);
     let c_cwd = CString::new(target_cwd).ok()?;
+    // Only bind an unbound Codex terminal to a thread updated at or after this session started
+    // (5s skew tolerance), so a brand-new `codex` tab never pulls in closed historical threads.
+    let min_updated_at = session_started_at.timestamp().saturating_sub(5);
     let sql = CString::new(
         "SELECT id FROM threads \
          WHERE rtrim(cwd, '/') = ?1 \
            AND source NOT LIKE '{\"subagent\"%' \
            AND COALESCE(archived, 0) = 0 \
+           AND COALESCE(updated_at, 0) >= ?2 \
          ORDER BY updated_at DESC \
          LIMIT 1",
     )
@@ -187,6 +193,7 @@ fn resolve_parent_thread_id(
             -1,
             libsqlite3_sys::SQLITE_TRANSIENT(),
         );
+        libsqlite3_sys::sqlite3_bind_int64(stmt.0, 2, min_updated_at);
         if libsqlite3_sys::sqlite3_step(stmt.0) == libsqlite3_sys::SQLITE_ROW {
             let id = column_text(stmt.0, 0);
             if !id.is_empty() {
@@ -202,12 +209,13 @@ pub fn query_codex_thread_snapshot(
     db_path: &Path,
     cwd: Option<&str>,
     session_id: Option<&str>,
+    session_started_at: DateTime<Utc>,
     limit: i32,
 ) -> CodexThreadSnapshot {
     let Some(db) = open_readonly_db(db_path) else {
         return CodexThreadSnapshot::default();
     };
-    let Some(parent_id) = resolve_parent_thread_id(db.0, cwd, session_id) else {
+    let Some(parent_id) = resolve_parent_thread_id(db.0, cwd, session_id, session_started_at) else {
         return CodexThreadSnapshot::default();
     };
 

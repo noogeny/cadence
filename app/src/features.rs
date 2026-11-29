@@ -394,11 +394,7 @@ fn enabled_features() -> HashSet<FeatureFlag> {
         #[cfg(feature = "inline_repo_menu")]
         FeatureFlag::InlineRepoMenu,
         #[cfg(feature = "cloud_mode")]
-        FeatureFlag::CloudMode,
-        #[cfg(feature = "cloud_mode_from_local_session")]
-        FeatureFlag::CloudModeFromLocalSession,
-        #[cfg(feature = "cloud_mode_image_context")]
-        FeatureFlag::CloudModeImageContext,
+        // CloudMode* disabled in local-only Cadence (no Warp cloud agents).
         #[cfg(feature = "summarization_via_message_replacement")]
         FeatureFlag::SummarizationViaMessageReplacement,
         #[cfg(feature = "pluggable_notifications")]

@@ -179,8 +179,10 @@ impl View for TerminalViewZeroStateBlock {
                     .finish(),
             );
 
-        let mut items = vec![
-            render_standard_message(
+        let warp_ai_enabled = AISettings::as_ref(app).is_any_ai_enabled(app);
+        let mut items = Vec::new();
+        if warp_ai_enabled {
+            items.push(render_standard_message(
                 Message::new(vec![MessageItem::clickable(
                     vec![
                         MessageItem::keystroke(ENTER_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE.clone()),
@@ -196,8 +198,8 @@ impl View for TerminalViewZeroStateBlock {
                     self.state_handles.start_new_conversation.clone(),
                 )]),
                 app,
-            ),
-            render_standard_message(
+            ));
+            items.push(render_standard_message(
                 Message::new(vec![MessageItem::clickable(
                     vec![
                         MessageItem::keystroke(
@@ -211,24 +213,28 @@ impl View for TerminalViewZeroStateBlock {
                     self.state_handles.start_cloud_conversation.clone(),
                 )]),
                 app,
-            ),
-            render_standard_message(
-                Message::new(vec![MessageItem::clickable(
-                    vec![
-                        MessageItem::keystroke(Keystroke {
-                            key: "up".to_owned(),
-                            ..Default::default()
-                        }),
-                        MessageItem::text("cycle past commands and conversations"),
-                    ],
-                    |ctx| {
-                        ctx.dispatch_typed_action(TerminalAction::OpenInlineHistoryMenu);
-                    },
-                    self.state_handles.open_history_menu.clone(),
-                )]),
-                app,
-            ),
-        ];
+            ));
+        }
+        items.push(render_standard_message(
+            Message::new(vec![MessageItem::clickable(
+                vec![
+                    MessageItem::keystroke(Keystroke {
+                        key: "up".to_owned(),
+                        ..Default::default()
+                    }),
+                    MessageItem::text(if warp_ai_enabled {
+                        "cycle past commands and conversations"
+                    } else {
+                        "cycle past commands"
+                    }),
+                ],
+                |ctx| {
+                    ctx.dispatch_typed_action(TerminalAction::OpenInlineHistoryMenu);
+                },
+                self.state_handles.open_history_menu.clone(),
+            )]),
+            app,
+        ));
 
         if *TabSettings::as_ref(app).show_code_review_button
             && let Some(keystroke) =

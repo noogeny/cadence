@@ -45,12 +45,9 @@ impl WarpDriveSettings {
     /// preference. Logged-out and anonymous users can retain their onboarding
     /// preference so Warp Drive appears automatically after signup, while the
     /// feature remains unavailable until then.
-    pub fn is_warp_drive_available(app: &warpui::AppContext) -> bool {
-        use warpui::SingletonEntity as _;
-        !FeatureFlag::SkipFirebaseAnonymousUser.is_enabled()
-            || !crate::auth::AuthStateProvider::as_ref(app)
-                .get()
-                .is_anonymous_or_logged_out()
+    pub fn is_warp_drive_available(_app: &warpui::AppContext) -> bool {
+        // Cadence runs 100% locally without Warp Drive cloud sync.
+        false
     }
     /// Returns whether Warp Drive should be considered enabled.
     /// Returns `false` when the user is anonymous or fully logged out,

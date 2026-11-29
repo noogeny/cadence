@@ -97,23 +97,21 @@ pub fn select_matching_conversation(
         return None;
     }
 
+    // Only bind an unbound terminal session to a conversation that was actively updated
+    // at or after this terminal started `agy` (small 5s tolerance for clock/write skew).
+    // Never steal old/closed historical conversations from the same directory when a brand-new
+    // `agy` session has not yet submitted a prompt.
+    let start_cutoff = session_started_at - ChronoDuration::seconds(5);
+    matching.retain(|r| r.last_modified_utc.is_some_and(|ts| ts >= start_cutoff));
+    if matching.is_empty() {
+        return None;
+    }
+
     // Prefer a currently running conversation in this workspace.
     if let Some(running) = matching.iter().find(|r| r.is_running) {
         return Some((*running).clone());
     }
 
-    // Next, prefer the most recently modified conversation updated around or after session start.
-    let start_cutoff = session_started_at - ChronoDuration::seconds(60);
-    if let Some(recent) = matching
-        .iter()
-        .find(|r| r.last_modified_utc.is_some_and(|ts| ts >= start_cutoff))
-    {
-        return Some((*recent).clone());
-    }
-
-    // Finally, if the user resumed an existing conversation with a title, pick the most recent
-    // unclaimed conversation in this workspace that has a non-empty title.
-    matching.retain(|r| !r.title.trim().is_empty());
     matching.first().map(|r| (*r).clone())
 }
 
@@ -484,13 +482,14 @@ mod tests {
             ),
         ];
 
-        // First tab in repo-a gets conv-1
+        // First tab started before conv-1/conv-3 updated gets conv-1
+        let started_before = parse_timestamp_utc("2026-11-27 04:08:00+00:00").unwrap();
         let m1 = select_matching_conversation(
             &rows,
             Some("/Users/dev/repo-a"),
             None,
             &HashSet::new(),
-            now,
+            started_before,
         )
         .unwrap();
         assert_eq!(m1.conversation_id, "conv-1");
@@ -503,10 +502,23 @@ mod tests {
             Some("/Users/dev/repo-a"),
             None,
             &claimed,
-            now,
+            started_before,
         )
         .unwrap();
         assert_eq!(m2.conversation_id, "conv-3");
+
+        // A brand-new tab started AFTER historical conversations must NOT steal old sessions
+        let fresh_start = parse_timestamp_utc("2026-11-27 05:00:00+00:00").unwrap();
+        assert!(
+            select_matching_conversation(
+                &rows,
+                Some("/Users/dev/repo-b"),
+                None,
+                &HashSet::new(),
+                fresh_start,
+            )
+            .is_none()
+        );
 
         // Bound tab stays locked to conv-2 even if another row is newer
         let m3 = select_matching_conversation(

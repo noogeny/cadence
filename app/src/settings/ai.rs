@@ -2274,15 +2274,11 @@ impl AISettings {
         !user_workspaces.is_ai_allowed_in_remote_sessions(&scope)
     }
 
-    pub fn is_any_ai_enabled(&self, app: &AppContext) -> bool {
-        // Disable AI for anonymous and logged-out users.
-        let is_anonymous_or_logged_out = AuthStateProvider::as_ref(app)
-            .get()
-            .is_anonymous_or_logged_out();
-
-        *self.is_any_ai_enabled
-            && !is_anonymous_or_logged_out
-            && !self.is_ai_disabled_due_to_remote_session_org_policy(app)
+    pub fn is_any_ai_enabled(&self, _app: &AppContext) -> bool {
+        // Cadence runs 100% locally without Warp's cloud AI Assistant / Warp Agent.
+        // Local CLI coding agents (Claude Code, Codex, Antigravity, Gemini, OpenCode)
+        // operate independently of Warp's cloud AI setting.
+        false
     }
 
     /// Returns whether conversation history is available for the current

@@ -237,8 +237,10 @@ impl CLIAgentSessionListener {
 
         #[cfg(not(target_family = "wasm"))]
         let codex_subagent_poller = if agent == CLIAgent::Codex {
+            let started_at = chrono::Utc::now();
             Some(Self::schedule_codex_subagent_poll(
                 terminal_view_id,
+                started_at,
                 std::time::Duration::from_millis(800),
                 ctx,
             ))
@@ -261,6 +263,7 @@ impl CLIAgentSessionListener {
     #[cfg(not(target_family = "wasm"))]
     fn schedule_codex_subagent_poll(
         terminal_view_id: EntityId,
+        started_at: chrono::DateTime<chrono::Utc>,
         delay: std::time::Duration,
         ctx: &mut ModelContext<Self>,
     ) -> warpui::r#async::SpawnedFutureHandle {
@@ -287,6 +290,7 @@ impl CLIAgentSessionListener {
                 if cwd.is_none() && session_id.is_none() {
                     me._codex_subagent_poller = Some(Self::schedule_codex_subagent_poll(
                         terminal_view_id,
+                        started_at,
                         std::time::Duration::from_secs(2),
                         ctx,
                     ));
@@ -298,6 +302,7 @@ impl CLIAgentSessionListener {
                         super::codex_subagent_sync::scan_thread_snapshot(
                             cwd.as_deref(),
                             session_id.as_deref(),
+                            started_at,
                             12,
                         )
                     }),
@@ -313,6 +318,7 @@ impl CLIAgentSessionListener {
                         });
                         me._codex_subagent_poller = Some(Self::schedule_codex_subagent_poll(
                             terminal_view_id,
+                            started_at,
                             std::time::Duration::from_secs(2),
                             ctx,
                         ));

@@ -4591,6 +4591,9 @@ impl Workspace {
     }
 
     fn toggle_ai_assistant_panel(&mut self, ctx: &mut ViewContext<Self>) {
+        if !AISettings::as_ref(ctx).is_any_ai_enabled(ctx) {
+            return;
+        }
         // Now that the user has interacted with the panel, we can close
         // the dialogue and mark it as dismissed.
         if self.should_show_ai_assistant_warm_welcome {
