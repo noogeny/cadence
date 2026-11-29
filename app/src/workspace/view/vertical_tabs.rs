@@ -1,3 +1,4 @@
+mod status_border_animation;
 pub mod telemetry;
 
 use std::cell::RefCell;
@@ -59,7 +60,7 @@ use crate::tab::{
     SelectedTabColor, TAB_INDICATOR_SYNCED_COLOR, TabData, reveals_tab_shortcut_hints,
     tab_activate_binding_name, tab_position_id,
 };
-use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
+use crate::terminal::cli_agent_sessions::{CLIAgentSessionStatus, CLIAgentSessionsModel};
 use crate::terminal::session_settings::SessionSettings;
 use crate::terminal::view::TerminalViewState;
 use crate::terminal::{CLIAgent, TerminalView};
@@ -78,6 +79,9 @@ use crate::workspace::tab_group::{TabGroup, TabGroupId};
 use crate::workspace::tab_settings::{
     TabSettings, VerticalTabsCompactSubtitle, VerticalTabsDisplayGranularity,
     VerticalTabsPrimaryInfo, VerticalTabsTabItemMode, VerticalTabsViewMode,
+};
+use crate::workspace::view::vertical_tabs::status_border_animation::{
+    TabBorderAnimationKind, TabStatusBorderOverlay,
 };
 use crate::workspace::view::vertical_tabs::telemetry::{
     VerticalTabsChipEntrypoint, VerticalTabsTelemetryEvent,
@@ -368,13 +372,88 @@ fn pane_row_background(
     }
 }
 
+fn border_animation_from_conversation_status(
+    status: &ConversationStatus,
+) -> Option<TabBorderAnimationKind> {
+    match status {
+        ConversationStatus::Blocked { .. } => Some(TabBorderAnimationKind::BlockedAmberPulse),
+        ConversationStatus::InProgress => Some(TabBorderAnimationKind::RunningPhoton),
+        _ => None,
+    }
+}
+
+fn resolve_pane_border_animation(
+    typed: &TypedPane<'_>,
+    app: &AppContext,
+) -> Option<TabBorderAnimationKind> {
+    let TypedPane::Terminal(terminal_pane) = typed else {
+        return None;
+    };
+    let terminal_view = terminal_pane.terminal_view(app);
+    let terminal_view = terminal_view.as_ref(app);
+
+    let mut animation = None;
+    if let Some(session) = CLIAgentSessionsModel::as_ref(app)
+        .session(terminal_view.id())
+        .filter(|s| !matches!(s.agent, CLIAgent::Unknown))
+    {
+        if session.supports_rich_status() {
+            animation = TabBorderAnimationKind::combine(
+                animation,
+                match session.status {
+                    CLIAgentSessionStatus::Blocked { .. } => {
+                        Some(TabBorderAnimationKind::BlockedAmberPulse)
+                    }
+                    CLIAgentSessionStatus::InProgress => {
+                        Some(TabBorderAnimationKind::RunningPhoton)
+                    }
+                    _ => None,
+                },
+            );
+        }
+        if session
+            .session_context
+            .subagents
+            .iter()
+            .any(|subagent| subagent.is_running)
+        {
+            animation = TabBorderAnimationKind::combine(
+                animation,
+                Some(TabBorderAnimationKind::RunningPhoton),
+            );
+        }
+    }
+
+    if let Some(
+        IconWithStatusVariant::CLIAgent {
+            status: Some(status),
+            ..
+        }
+        | IconWithStatusVariant::OzAgent {
+            status: Some(status),
+            ..
+        },
+    ) = terminal_view_agent_icon_variant(terminal_view, app)
+    {
+        animation = TabBorderAnimationKind::combine(
+            animation,
+            border_animation_from_conversation_status(&status),
+        );
+    }
+
+    animation
+}
+
 fn render_pane_row_element(
     props: PaneProps<'_>,
     padding: Padding,
     defer_events_to_children: bool,
     content: Box<dyn Element>,
     theme: &WarpTheme,
+    border_animation: Option<TabBorderAnimationKind>,
 ) -> Box<dyn Element> {
+    let bg_color: ColorU = theme.background().into();
+    let is_dark_theme = (bg_color.r as u16 + bg_color.g as u16 + bg_color.b as u16) < 384;
     let detail_target = supports_vertical_tabs_detail_sidecar(&props.typed).then(|| {
         detail_target_for_hovered_row(
             props.pane_group_id,
@@ -445,6 +524,11 @@ fn render_pane_row_element(
                 ElementFill::None
             }))
             .finish();
+        let pane: Box<dyn Element> = if let Some(kind) = border_animation {
+            TabStatusBorderOverlay::new(pane, kind, corner_radius, is_dark_theme).finish()
+        } else {
+            pane
+        };
 
         // Pin indicator anchored at the visible pane's top-right corner. Pin
         // is visible when the container is not hovered.
@@ -3618,6 +3702,7 @@ fn render_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn Element> {
         content_col.finish()
     };
 
+    let border_animation = resolve_pane_border_animation(&props.typed, app);
     let content = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
         .with_cross_axis_alignment(icon_alignment)
@@ -3626,7 +3711,14 @@ fn render_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn Element> {
         .with_child(Shrinkable::new(1., text_content).finish())
         .finish();
 
-    render_pane_row_element(props, Padding::uniform(8.), true, content, theme)
+    render_pane_row_element(
+        props,
+        Padding::uniform(8.),
+        true,
+        content,
+        theme,
+        border_animation,
+    )
 }
 
 enum TypedPane<'a> {
@@ -5039,6 +5131,16 @@ fn render_summary_tab_item(
         );
     }
 
+    let mut border_animation = resolve_pane_border_animation(&props.typed, app);
+    for label in &summary.primary_labels {
+        if let Some(status) = &label.status {
+            border_animation = TabBorderAnimationKind::combine(
+                border_animation,
+                border_animation_from_conversation_status(status),
+            );
+        }
+    }
+
     let content = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
@@ -5047,7 +5149,14 @@ fn render_summary_tab_item(
         .with_child(Shrinkable::new(1., text_col.finish()).finish())
         .finish();
 
-    render_pane_row_element(props, Padding::uniform(8.), true, content, theme)
+    render_pane_row_element(
+        props,
+        Padding::uniform(8.),
+        true,
+        content,
+        theme,
+        border_animation,
+    )
 }
 
 fn render_summary_primary_label_line(
@@ -7704,6 +7813,7 @@ fn render_compact_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn El
         text_col.add_child(subtitle);
     }
 
+    let border_animation = resolve_pane_border_animation(&props.typed, app);
     let content = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
         .with_cross_axis_alignment(icon_alignment)
@@ -7712,7 +7822,14 @@ fn render_compact_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn El
         .with_child(Shrinkable::new(1., text_col.finish()).finish())
         .finish();
 
-    render_pane_row_element(props, Padding::uniform(8.), true, content, theme)
+    render_pane_row_element(
+        props,
+        Padding::uniform(8.),
+        true,
+        content,
+        theme,
+        border_animation,
+    )
 }
 
 impl Workspace {
