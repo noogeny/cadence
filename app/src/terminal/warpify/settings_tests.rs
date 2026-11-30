@@ -179,7 +179,7 @@ fn test_legacy_wrapper_migration_is_one_time_and_preserves_reenabled_warpificati
                 *WarpifySettings::as_ref(ctx)
                     .enable_ssh_warpification
                     .value(),
-                "re-enabled Warpify SSH persists across launches (#13228)"
+                "re-enabled Cadencify SSH persists across launches (#13228)"
             );
         });
     });

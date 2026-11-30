@@ -550,7 +550,7 @@ pub(super) fn sent_referral_reward() -> WarpTheme {
         Some(Details::Darker),
         dark_mode_colors(),
         None,
-        Some("Warp Referral".to_string()),
+        Some("Cadence Referral".to_string()),
     )
 }
 

@@ -731,7 +731,7 @@ fn refused_by(
 ) -> Option<String> {
     if chain.total >= HOOK_FOLLOW_UP_CAP {
         return Some(format!(
-            "this turn already had {} follow-ups, the most Warp allows ({HOOK_FOLLOW_UP_CAP})",
+            "this turn already had {} follow-ups, the most Cadence allows ({HOOK_FOLLOW_UP_CAP})",
             chain.total
         ));
     }

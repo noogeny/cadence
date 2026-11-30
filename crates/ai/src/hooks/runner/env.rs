@@ -140,7 +140,7 @@ pub fn invocation_environment(
     let mut put = |name: &str, value: OsString| set(&mut variables, name.into(), value);
     for (name, value) in session_env {
         if is_protected(OsStr::new(name)) {
-            log::warn!("hook-session variable {name} was ignored: Warp sets it");
+            log::warn!("hook-session variable {name} was ignored: Cadence sets it");
             continue;
         }
         if !is_usable_name(name) || value.contains('\0') {

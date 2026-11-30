@@ -26,8 +26,8 @@ Run Claude Code, Codex, Gemini CLI, OpenCode, Aider, Goose, Cursor CLI, Copilot 
 
 ### 2. Local-Only Privacy & Decoupling Guarantee
 - **Zero Login / Zero Onboarding**: Boots straight into your local terminal workspace and Agent Cockpit.
-- **Zero Warp Cloud Traffic**:
-  - GraphQL, Firebase Auth, Warp Server Public API, RudderStack Telemetry, Sentry Crash Reporting, Cloud Preferences Sync, Cloud Objects RTC WebSocket, and Autoupdate are all stripped or hard-disabled at compile/runtime.
+- **Zero Cloud Traffic**:
+  - GraphQL, Firebase Auth, upstream Server Public API, RudderStack Telemetry, Sentry Crash Reporting, Cloud Preferences Sync, Cloud Objects RTC WebSocket, and Autoupdate are all stripped or hard-disabled at compile/runtime.
 - **Independent Identity & Storage**:
   - App ID: `dev.local.Cadence`
   - URL scheme: `cadence://`
@@ -52,7 +52,7 @@ chmod +x script/run-cadence
 
 Or directly via Cargo:
 ```bash
-cargo run -p warp --bin cadence --features "gui"
+cargo run -p cadence --bin cadence --features "gui"
 ```
 
 ### Running Tests

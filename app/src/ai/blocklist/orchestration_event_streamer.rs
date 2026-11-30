@@ -2666,7 +2666,7 @@ impl OrchestrationEventStreamer {
             log::info!(
                 "[orch-external-harness] Not queueing {} message(s) and {} lifecycle event(s) \
                  for conversation {conversation_id:?}: an external harness drives its turns, \
-                 so they cannot be injected into Warp's agent loop",
+                 so they cannot be injected into Cadence's agent loop",
                 messages.len(),
                 lifecycle_events.len()
             );

@@ -604,7 +604,7 @@ fn test_tools_panel_preferences_activate_after_signup_and_ai_enablement() {
                 settings
                     .enable_warp_drive
                     .set_value(true, ctx)
-                    .expect("remember Warp Drive preference");
+                    .expect("remember Cadence Drive preference");
             });
             AISettings::handle(ctx).update(ctx, |settings, ctx| {
                 settings
@@ -627,7 +627,7 @@ fn test_tools_panel_preferences_activate_after_signup_and_ai_enablement() {
                 workspace
                     .left_panel_views
                     .contains(&ToolPanelView::WarpDrive),
-                "the stored preference should keep the locked Warp Drive entry visible"
+                "the stored preference should keep the locked Cadence Drive entry visible"
             );
             assert!(
                 workspace
@@ -3018,7 +3018,7 @@ fn test_open_or_toggle_warp_drive() {
             );
             assert!(
                 workspace.current_workspace_state.is_warp_drive_open,
-                "Warp Drive should be open"
+                "Cadence Drive should be open"
             );
             assert!(
                 !workspace
@@ -3026,7 +3026,7 @@ fn test_open_or_toggle_warp_drive() {
                     .as_ref(ctx)
                     .features_used
                     .contains(&Tip::Action(TipAction::OpenWarpDrive)),
-                "Warp drive welcome tip should not be completed"
+                "Cadence drive welcome tip should not be completed"
             );
 
             // Next, toggle warp drive as a user action. WD should be closed and tip should not be filled out.
@@ -3037,7 +3037,7 @@ fn test_open_or_toggle_warp_drive() {
             );
             assert!(
                 !workspace.current_workspace_state.is_warp_drive_open,
-                "Warp Drive should be closed"
+                "Cadence Drive should be closed"
             );
             assert!(
                 !workspace
@@ -3045,7 +3045,7 @@ fn test_open_or_toggle_warp_drive() {
                     .as_ref(ctx)
                     .features_used
                     .contains(&Tip::Action(TipAction::OpenWarpDrive)),
-                "Warp drive welcome tip should not be completed"
+                "Cadence drive welcome tip should not be completed"
             );
 
             // Finally, toggle warp drive again as a user action. WD should be open and tip filled out.
@@ -3056,7 +3056,7 @@ fn test_open_or_toggle_warp_drive() {
             );
             assert!(
                 workspace.current_workspace_state.is_warp_drive_open,
-                "Warp Drive should be open"
+                "Cadence Drive should be open"
             );
             assert!(
                 workspace
@@ -3064,7 +3064,7 @@ fn test_open_or_toggle_warp_drive() {
                     .as_ref(ctx)
                     .features_used
                     .contains(&Tip::Action(TipAction::OpenWarpDrive)),
-                "Warp drive welcome tip should not be completed"
+                "Cadence drive welcome tip should not be completed"
             );
         });
     });
@@ -3309,7 +3309,7 @@ fn test_switch_focus_panels() {
         workspace.update(&mut app, |view, ctx| {
             assert!(
                 view.left_panel_view.is_self_or_child_focused(ctx),
-                "Expected Warp Drive panel to be focused"
+                "Expected Cadence Drive panel to be focused"
             );
         });
 
@@ -5428,7 +5428,7 @@ fn test_tools_panel_warp_drive_toggle_updates_available_views() {
                 workspace
                     .left_panel_views
                     .contains(&ToolPanelView::WarpDrive),
-                "Warp Drive should be an available tools-panel tab by default"
+                "Cadence Drive should be an available tools-panel tab by default"
             );
             workspace.left_panel_view.update(ctx, |lp, ctx| {
                 lp.handle_action_with_force_open(&LeftPanelAction::WarpDrive, false, ctx);
@@ -5436,7 +5436,7 @@ fn test_tools_panel_warp_drive_toggle_updates_available_views() {
             assert_eq!(
                 workspace.left_panel_view.as_ref(ctx).active_view(),
                 ToolPanelView::WarpDrive,
-                "Warp Drive should be selectable as the active view"
+                "Cadence Drive should be selectable as the active view"
             );
         });
 
@@ -5456,13 +5456,13 @@ fn test_tools_panel_warp_drive_toggle_updates_available_views() {
                 !workspace
                     .left_panel_views
                     .contains(&ToolPanelView::WarpDrive),
-                "Disabling the setting should remove Warp Drive from the tools panel"
+                "Disabling the setting should remove Cadence Drive from the tools panel"
             );
             if !workspace.left_panel_views.is_empty() {
                 assert_ne!(
                     workspace.left_panel_view.as_ref(ctx).active_view(),
                     ToolPanelView::WarpDrive,
-                    "Active view should fall back to a remaining tab when Warp Drive is removed"
+                    "Active view should fall back to a remaining tab when Cadence Drive is removed"
                 );
             }
         });
@@ -5481,7 +5481,7 @@ fn test_tools_panel_warp_drive_toggle_updates_available_views() {
                 workspace
                     .left_panel_views
                     .contains(&ToolPanelView::WarpDrive),
-                "Re-enabling the setting should restore Warp Drive to the tools panel"
+                "Re-enabling the setting should restore Cadence Drive to the tools panel"
             );
             workspace.left_panel_view.update(ctx, |lp, ctx| {
                 lp.handle_action_with_force_open(&LeftPanelAction::WarpDrive, false, ctx);
@@ -5489,7 +5489,7 @@ fn test_tools_panel_warp_drive_toggle_updates_available_views() {
             assert_eq!(
                 workspace.left_panel_view.as_ref(ctx).active_view(),
                 ToolPanelView::WarpDrive,
-                "Warp Drive should be selectable again after re-enabling"
+                "Cadence Drive should be selectable again after re-enabling"
             );
         });
     });

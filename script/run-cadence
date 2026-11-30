@@ -10,4 +10,4 @@ if [[ "${1:-}" == "--release" ]]; then
   shift
 fi
 
-exec cargo run $PROFILE_FLAG -p warp --bin cadence --features "gui" -- "$@"
+exec cargo run $PROFILE_FLAG -p cadence --bin cadence --features "gui" -- "$@"

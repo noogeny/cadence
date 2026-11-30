@@ -148,7 +148,7 @@ impl OrchestrationEventService {
             log::info!(
                 "[orch-external-harness] Dropping {} queued orchestration event(s) for \
                  conversation {conversation_id:?}: an external harness drives its turns, so \
-                 they cannot be injected into Warp's agent loop",
+                 they cannot be injected into Cadence's agent loop",
                 dropped.len()
             );
         }

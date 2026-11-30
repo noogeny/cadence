@@ -153,7 +153,7 @@ pub async fn generate_multi_agent_output(
     let (tx, rx) = async_channel::unbounded();
     let _ = tx
         .send(Err(Arc::new(AIApiError::Other(anyhow::anyhow!(
-            "Local-only mode: Warp cloud agent backend is disabled. Launch a local CLI agent from the Agent Cockpit."
+            "Local-only mode: Cadence cloud agent backend is disabled. Launch a local CLI agent from the Agent Cockpit."
         )))))
         .await;
     Ok(Box::pin(rx))

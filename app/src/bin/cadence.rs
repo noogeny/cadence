@@ -36,7 +36,7 @@ fn main() -> Result<()> {
     }
     ChannelState::set(state);
 
-    warp::run()
+    cadence::run()
 }
 
 #[cfg(all(not(feature = "extern_plist"), target_os = "macos"))]

@@ -10543,14 +10543,14 @@ fn copy_forwards_etx_to_pty_on_linux_alt_screen_without_warp_selection() {
             assert_eq!(
                 read_from_clipboard(ctx),
                 "",
-                "Copy must not write anything to the clipboard when Warp has no selection"
+                "Copy must not write anything to the clipboard when Cadence has no selection"
             );
         });
 
         assert_eq!(
             *pty_writes.borrow(),
             vec![vec![C0::ETX]],
-            "Copy on Linux alt screen with no Warp selection must forward exactly one ETX byte to the PTY"
+            "Copy on Linux alt screen with no Cadence selection must forward exactly one ETX byte to the PTY"
         );
     })
 }
@@ -10598,13 +10598,13 @@ fn copy_does_not_forward_when_alt_screen_has_warp_selection() {
             assert_eq!(
                 read_from_clipboard(ctx),
                 "h",
-                "Copy must still copy the Warp alt-screen selection to the clipboard"
+                "Copy must still copy the Cadence alt-screen selection to the clipboard"
             );
         });
 
         assert!(
             pty_writes.borrow().is_empty(),
-            "Copy must not forward ETX to the PTY when a Warp alt-screen selection was copied"
+            "Copy must not forward ETX to the PTY when a Cadence alt-screen selection was copied"
         );
     })
 }
@@ -10713,7 +10713,7 @@ fn warp_tui_listener_does_not_auto_open_rich_input() {
         terminal.read(&app, |view, ctx| {
             let session = CLIAgentSessionsModel::as_ref(ctx)
                 .session(view.view_id)
-                .expect("Warp TUI session should be registered");
+                .expect("Cadence TUI session should be registered");
             assert!(session.listener.is_some());
             assert!(!session.should_auto_toggle_input);
             assert!(!view.has_active_cli_agent_input_session(ctx));
@@ -10735,7 +10735,7 @@ fn active_cli_agent_recognizes_detected_warp_tui_session() {
             assert_eq!(
                 view.active_cli_agent(ctx),
                 Some(CLIAgent::WarpTui),
-                "Warp TUI should be recognized as a code-review destination while running"
+                "Cadence TUI should be recognized as a code-review destination while running"
             );
         });
     });
@@ -10758,7 +10758,7 @@ fn active_cli_agent_ignores_warp_tui_when_hoa_code_review_disabled() {
             assert_eq!(
                 view.active_cli_agent(ctx),
                 None,
-                "Warp TUI should not be a review destination when HoaCodeReview is disabled"
+                "Cadence TUI should not be a review destination when HoaCodeReview is disabled"
             );
         });
     });

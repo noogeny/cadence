@@ -794,7 +794,7 @@ fn test_warp_tui_does_not_match_acp_bridge_with_shell_syntax() {
         Some(EscapeChar::Backslash),
     ));
     assert!(!CLIAgent::WarpTui.matches_command(
-        r#""C:\Program Files\Warp\warp" acp-bridge --launch-file launch.json"#,
+        r#""C:\Program Files\Cadence\warp" acp-bridge --launch-file launch.json"#,
         Some(EscapeChar::Backtick),
     ));
 }
@@ -823,7 +823,7 @@ fn test_warp_tui_variant_properties() {
             "run-tui",
         ]
     );
-    assert_eq!(CLIAgent::WarpTui.display_name(), "Warp TUI");
+    assert_eq!(CLIAgent::WarpTui.display_name(), "Cadence TUI");
     assert_eq!(CLIAgent::WarpTui.brand_color(), Some(ColorU::black()));
     assert_eq!(CLIAgent::WarpTui.icon(), Some(Icon::Warp));
     assert_eq!(CLIAgent::WarpTui.brand_icon_color(), ColorU::white());

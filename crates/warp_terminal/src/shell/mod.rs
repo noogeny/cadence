@@ -755,7 +755,7 @@ impl ShellType {
         match self {
             ShellType::PowerShell => Some(
                 "$names = Get-Command -CommandType Function | Where-Object { \
-                -not $_.Name.StartsWith('Warp') } | Select-Object -ExpandProperty Name; \
+                -not $_.Name.StartsWith('Cadence') } | Select-Object -ExpandProperty Name; \
                 $text = [string]::Join([Environment]::NewLine, $names); \
                 $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($text); \
                 [Console]::OpenStandardOutput().Write($bytes, 0, $bytes.Length)",

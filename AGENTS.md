@@ -5,11 +5,11 @@ This file provides guidance when working with code in this repository.
 ## Development Commands
 
 ### Build and Run
-- `./script/run-cadence` (or `cargo run -p warp --bin cadence --features gui`) - Build and run the GUI app (wgpu renderer)
+- `./script/run-cadence` (or `cargo run -p cadence --bin cadence --features gui`) - Build and run the GUI app (wgpu renderer)
 - `./script/run-cadence --release` - Release build
 - `./script/install-cadence-app [--clean]` - Build a Release `Cadence.app` and install it to `/Applications`
 
-Cadence is local-only: there is no Warp server, login, or cloud backend to connect to.
+Cadence is local-only: there is no server, login, or cloud backend to connect to.
 
 ### Testing
 - `cargo nextest run -p local_agent_cockpit` - Cockpit core (registry, heuristics, worktrees, session store)
@@ -40,9 +40,9 @@ Run the full presubmit only when explicitly required.
 
 ## Architecture Overview
 
-Cadence is a local-only fork of the Warp terminal: a GPU-rendered Rust terminal plus a multi-CLI
+Cadence is a local-only, GPU-rendered Rust terminal plus a multi-CLI
 Agent Cockpit for running Claude Code, Codex, Gemini, Antigravity (agy) and other CLI agents
-side-by-side in isolated Git worktrees. Warp's cloud features (auth, GraphQL server, Drive sync,
+side-by-side in isolated Git worktrees. Upstream cloud features (auth, GraphQL server, Drive sync,
 telemetry, crash reporting, autoupdate) are being removed; there is a single GUI front-end (no TUI).
 
 ### Key Components
@@ -64,11 +64,11 @@ telemetry, crash reporting, autoupdate) are being removed; there is a single GUI
 - `Element`s describe visual layout (Flutter-inspired), rendered on the GPU (WGSL).
 - Mouse input uses `MouseStateHandle`: create it once during construction and reference/clone it wherever mouse input is tracked. An inline `MouseStateHandle::default()` while rendering means no mouse interactions work.
 
-**Main app** (`app/`, crate `warp`, binary `cadence`):
+**Main app** (`app/`, crate `cadence`, binary `cadence`):
 - Terminal emulation and shell management (`terminal/`)
 - Workspace, tabs, and panes (`workspace/`, `pane_group/`)
 - Settings and preferences (`settings/`, `settings_view/`)
-- Legacy Warp surfaces still compiled but mostly disabled: `ai/`, `drive/`, `cloud_object/`, `server/`, `auth/`, `notebooks/`, `workflows/`
+- Legacy upstream surfaces still compiled but mostly disabled: `ai/`, `drive/`, `cloud_object/`, `server/`, `auth/`, `notebooks/`, `workflows/`
 
 **Core Libraries**:
 - `crates/warp_core/` - Core utilities and platform abstractions
@@ -152,7 +152,7 @@ for itself.
 
 ### Feature Flags
 
-Warp uses compile-time feature flags with a small runtime plumbing layer.
+Cadence uses compile-time feature flags with a small runtime plumbing layer.
 
 How to add a feature flag:
 - Add a new variant to `crates/warp_features/src/lib.rs` in the `FeatureFlag` enum

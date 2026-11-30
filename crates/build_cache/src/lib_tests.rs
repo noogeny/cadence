@@ -242,7 +242,7 @@ fn is_global(command: &Command) -> bool {
 
 #[test]
 fn repo_cache_key_is_stable_for_canonical_identity() {
-    let first = RepoCacheKey::derive(&identity(" GitHub.COM ", "WarpDev", "Warp"));
+    let first = RepoCacheKey::derive(&identity(" GitHub.COM ", "WarpDev", "Cadence"));
     let second = RepoCacheKey::derive(&identity("github.com", "warpdev", "warp"));
     assert_eq!(first, second);
     assert_eq!(first.as_str().len(), 64);

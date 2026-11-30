@@ -4343,7 +4343,7 @@ fn combined_completions_show_file_paths_after_empty_native_results() {
                 settings
                     .warp_completions_enabled
                     .set_value(true, ctx)
-                    .expect("Warp completions setting must update");
+                    .expect("Cadence completions setting must update");
                 settings
                     .native_shell_completions_enabled
                     .set_value(true, ctx)
@@ -4401,7 +4401,7 @@ fn combined_completions_preserve_nonempty_native_results() {
                 settings
                     .warp_completions_enabled
                     .set_value(true, ctx)
-                    .expect("Warp completions setting must update");
+                    .expect("Cadence completions setting must update");
                 settings
                     .native_shell_completions_enabled
                     .set_value(true, ctx)

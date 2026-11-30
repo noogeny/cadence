@@ -277,10 +277,10 @@ fn validate_definition(
     }
     match spec.boundary {
         None => warnings.push(format!(
-            "{event}[{index}]: Warp has no {event} moment; this hook will never run"
+            "{event}[{index}]: Cadence has no {event} moment; this hook will never run"
         )),
         Some(_) if !spec.fires_in_phase_1 => warnings.push(format!(
-            "{event}[{index}]: Warp does not fire {event} yet; this hook will never run"
+            "{event}[{index}]: Cadence does not fire {event} yet; this hook will never run"
         )),
         Some(_) => {}
     }
@@ -319,7 +319,7 @@ fn validate_loop_limit(
     };
     if loop_limit.is_null() {
         warnings.push(format!(
-            "{event}[{index}]: loop_limit null asks for no limit; Warp caps follow-ups at \
+            "{event}[{index}]: loop_limit null asks for no limit; Cadence caps follow-ups at \
              {LOOP_LIMIT_HOST_CAP}"
         ));
         return Ok(Some(LOOP_LIMIT_HOST_CAP));
@@ -331,7 +331,7 @@ fn validate_loop_limit(
     };
     if limit > u64::from(LOOP_LIMIT_HOST_CAP) {
         warnings.push(format!(
-            "{event}[{index}]: loop_limit {limit} is above Warp's cap; {LOOP_LIMIT_HOST_CAP} \
+            "{event}[{index}]: loop_limit {limit} is above Cadence's cap; {LOOP_LIMIT_HOST_CAP} \
              is used"
         ));
         return Ok(Some(LOOP_LIMIT_HOST_CAP));

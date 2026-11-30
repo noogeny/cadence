@@ -26,8 +26,8 @@ STAGE_DIR="$(mktemp -d /tmp/cadence-bundle.XXXXXX)"
 STAGE_APP="${STAGE_DIR}/${APP_NAME}.app"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 
-echo "==> [1/5] Building Release binary (cargo build --profile release-cadence -p warp --bin cadence --features gui)..."
-cargo build --profile release-cadence -p warp --bin cadence --features "gui"
+echo "==> [1/5] Building Release binary (cargo build --profile release-cadence -p cadence --bin cadence --features gui)..."
+cargo build --profile release-cadence -p cadence --bin cadence --features "gui"
 
 BIN_SRC="${REPO_ROOT}/target/release-cadence/cadence"
 if [[ ! -x "$BIN_SRC" ]]; then

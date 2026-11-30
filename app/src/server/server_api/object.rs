@@ -20,7 +20,7 @@ use warp_graphql::object_permissions::AccessLevel;
 
 use super::ServerApi;
 
-const LOCAL_ONLY_ERR: &str = "Local-only mode: Warp Drive cloud sync removed";
+const LOCAL_ONLY_ERR: &str = "Local-only mode: Cadence Drive cloud sync removed";
 
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]
