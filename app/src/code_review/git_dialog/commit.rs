@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use warp_core::send_telemetry_from_ctx;
+
 use warp_core::ui::appearance::Appearance;
 use warp_errors::report_error;
 use warpui::elements::{
@@ -22,7 +22,7 @@ use crate::code_review::git_dialog::{
     render_file_changes_box, should_send_git_ops_ai_request, show_toast, user_facing_git_error,
 };
 use crate::code_review::telemetry_event::{
-    CodeReviewTelemetryEvent, GitDialogStatus, GitOperationKind,
+    GitDialogStatus, GitOperationKind,
 };
 use crate::editor::{
     EditorOptions, EditorView, Event as EditorEvent, InteractionState,
@@ -429,15 +429,6 @@ pub(super) fn finish_commit_chain(
             show_toast(user_facing_git_error(err), ctx);
         }
     }
-    send_telemetry_from_ctx!(
-        CodeReviewTelemetryEvent::GitDialogCompleted {
-            is_local: Some(!me.repo_location().is_remote()),
-            operation,
-            status,
-            error,
-        },
-        ctx
-    );
     ctx.emit(GitDialogEvent::Completed);
 }
 

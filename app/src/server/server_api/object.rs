@@ -10,7 +10,7 @@ use cloud_object_client::{
     GetCloudObjectResponse, InitialLoadResponse, ObjectActionHistory, ObjectActionType,
     ObjectDeleteResult, ObjectMetadataUpdateResult, ObjectPermissionUpdateResult,
     ObjectPermissionsUpdateData, ObjectType, ObjectUpdateMessage, ObjectsToUpdate, Owner,
-    Revision, SerializedModel, ServerCloudObject, ServerFolder, ServerMetadata, ServerNotebook,
+    Revision, SerializedModel, ServerFolder, ServerMetadata, ServerNotebook,
     ServerObject, ServerPermissions, ServerWorkflow, UpdateCloudObjectResult, WorkflowId,
 };
 pub use cloud_object_client::{GuestIdentifier, ObjectClient};

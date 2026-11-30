@@ -1,7 +1,6 @@
 mod collector;
-pub mod context_provider;
 mod events;
-mod macros;
+pub mod context_provider;
 pub mod secret_redaction;
 
 use std::path::Path;

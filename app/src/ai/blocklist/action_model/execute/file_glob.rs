@@ -22,7 +22,7 @@ use crate::terminal::model::session::command_executor::shell_quote_arg;
 use crate::terminal::model::session::{ExecuteCommandOptions, Session};
 use crate::terminal::shell::ShellType;
 use crate::workspaces::user_workspaces::TeamContext;
-use crate::{TelemetryEvent, send_telemetry_from_app_ctx};
+
 
 const FILE_GLOB_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -40,7 +40,6 @@ pub struct FileGlobExecutor {
 
 fn log_file_glob_error(conversation_id: AIConversationId, ctx: &mut AppContext) {
     let server_output_id = get_server_output_id(conversation_id, ctx);
-    send_telemetry_from_app_ctx!(TelemetryEvent::FileGlobToolFailed { server_output_id }, ctx);
 }
 
 impl FileGlobExecutor {
@@ -152,10 +151,6 @@ impl FileGlobExecutor {
                             log_file_glob_error(conversation_id_clone, ctx);
                         }
                         FileGlobV2Result::Success { .. } => {
-                            send_telemetry_from_app_ctx!(
-                                TelemetryEvent::FileGlobToolSucceeded,
-                                ctx
-                            );
                         }
                         _ => {}
                     }

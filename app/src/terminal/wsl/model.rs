@@ -36,7 +36,6 @@ impl WslInfo {
             // This error merely occurs when the user doesn't have WSL installed/enabled.
             Err(Error::MainKey(err)) => {
                 log::info!("{err:#}");
-                send_telemetry_from_ctx!(TelemetryEvent::WSLRegistryError, ctx);
                 Vec::new()
             }
             Err(err @ Error::DistributionIterator(_)) => {

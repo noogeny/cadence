@@ -4,14 +4,10 @@ use remote_server::manager::RemoteServerManager;
 // `crate::remote_server::*` imports in `app` continue to work.
 pub use remote_server::*;
 #[cfg(not(target_family = "wasm"))]
-use warp_server_client::auth::AuthEvent;
-#[cfg(not(target_family = "wasm"))]
 use warpui::SingletonEntity as _;
 
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::{AIRequestUsageModel, AIRequestUsageModelEvent};
-#[cfg(not(target_family = "wasm"))]
-use crate::server::server_api::ServerApiProvider;
 
 #[cfg(not(target_family = "wasm"))]
 pub mod auth_context;

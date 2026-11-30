@@ -8,7 +8,7 @@ use ai::agent::orchestration_config::{
 use serde::Serialize;
 use serde_json::{Value, json};
 use strum_macros::{EnumDiscriminants, EnumIter};
-use warp_core::send_telemetry_from_app_ctx;
+
 use warp_core::telemetry::{EnablementState, TelemetryEvent, TelemetryEventDesc};
 use warpui::AppContext;
 
@@ -444,14 +444,6 @@ pub(crate) fn send_run_agents_completed_telemetry(
     else {
         return;
     };
-    send_telemetry_from_app_ctx!(
-        BlocklistOrchestrationTelemetryEvent::RunAgentsCompleted(run_agents_completed_event(
-            conversation_id,
-            request,
-            result,
-        )),
-        ctx
-    );
 }
 
 fn diverged_orchestration_fields(

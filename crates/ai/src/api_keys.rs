@@ -10,7 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 use url::Url;
 use uuid::Uuid;
-use warp_core::send_telemetry_from_ctx;
+
 use warp_errors::report_error;
 use warp_multi_agent_api as api;
 use warpui_core::{Entity, ModelContext, SingletonEntity};
@@ -644,14 +644,6 @@ fn send_provider_credential_telemetry(
     let Some(provider) = provider_telemetry_provider(provider) else {
         return;
     };
-    send_telemetry_from_ctx!(
-        AITelemetryEvent::ProviderCredentialChanged {
-            provider,
-            credential_kind,
-            action,
-        },
-        ctx
-    );
 }
 
 impl ApiKeyManager {

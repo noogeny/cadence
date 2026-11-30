@@ -22,7 +22,7 @@ use crate::ai::{
     },
 };
 #[cfg(not(target_family = "wasm"))]
-use crate::send_telemetry_from_ctx;
+
 
 pub struct StopRecordingExecutor;
 
@@ -119,10 +119,6 @@ impl StopRecordingExecutor {
                     RecordingController::handle(ctx).update(ctx, |controller, _| {
                         controller.consume_finalized(&recording_id);
                     });
-                    send_telemetry_from_ctx!(
-                        recording_stopped_telemetry(&recording_id, actual_reason, &result),
-                        ctx
-                    );
                     AIAgentActionResultType::StopRecording(result)
                 },
             )

@@ -32,8 +32,8 @@ use crate::pane_group::pane::{
 use crate::pane_group::{
     BackingView, Direction, PaneDragDropLocation, PaneId, TabBarAxis, TabBarHoverIndex,
 };
-use crate::send_telemetry_from_ctx;
-use crate::server::telemetry::{SharingDialogSource, TelemetryEvent};
+
+use crate::server::telemetry::{SharingDialogSource};
 use crate::settings::CodeSettings;
 use crate::tab::tab_position_id;
 use crate::terminal::view::TerminalAction;
@@ -921,7 +921,6 @@ impl<P: BackingView> TypedActionView for PaneHeader<P> {
                 self.share_pane_contents(SharingDialogSource::PaneHeader, ctx)
             }
             PaneHeaderAction::PaneHeaderDragStarted => {
-                send_telemetry_from_ctx!(TelemetryEvent::PaneDragInitiated, ctx);
             }
             PaneHeaderAction::PaneHeaderDragged {
                 origin,
@@ -989,12 +988,6 @@ impl<P: BackingView> TypedActionView for PaneHeader<P> {
                         ctx.emit(Event::PaneDroppedOutsideofTabBarOrPaneGroup)
                     }
                 }
-                send_telemetry_from_ctx!(
-                    TelemetryEvent::PaneDropped {
-                        drop_location: *drop_location
-                    },
-                    ctx
-                );
             }
             PaneHeaderAction::PaneHeaderClicked => ctx.emit(Event::PaneHeaderClicked),
         }

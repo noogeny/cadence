@@ -73,7 +73,7 @@ use crate::terminal::TerminalModel;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model_events::ModelEventDispatcher;
 use crate::workspaces::user_workspaces::TeamContextResolver;
-use crate::{TelemetryEvent, send_telemetry_from_ctx};
+
 
 /// The status of an action from an AI output.
 #[derive(Clone, Debug)]
@@ -1293,14 +1293,6 @@ impl BlocklistAIActionModel {
                 .conversation(&conversation_id)
                 .and_then(|c| c.server_conversation_token())
                 .map(|t| t.as_str().to_string());
-            send_telemetry_from_ctx!(
-                TelemetryEvent::ComputerUseCancelled {
-                    client_conversation_id: conversation_id,
-                    server_conversation_id,
-                    ambient_agent_task_id: self.ambient_agent_task_id,
-                },
-                ctx
-            );
         }
 
         let cancelled_result = pending_action.action.cancelled_result();

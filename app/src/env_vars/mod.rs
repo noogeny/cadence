@@ -18,7 +18,7 @@ use crate::drive::items::WarpDriveItem;
 use crate::server::ids::SyncId;
 use crate::server::sync_queue::QueueItem;
 use crate::terminal::shell::ShellType;
-use crate::{Appearance, CloudObjectTypeAndId};
+use crate::Appearance;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum EnvVarCollectionType {

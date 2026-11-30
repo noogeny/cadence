@@ -27,7 +27,6 @@ use crate::server::ids::ServerId;
 use crate::server::retry_strategies::{
     OUT_OF_BAND_REQUEST_RETRY_STRATEGY, PERIODIC_POLL, PERIODIC_POLL_RETRY_STRATEGY, with_retry,
 };
-use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::team::TeamClient;
 
 pub enum TeamUpdateManagerEvent {

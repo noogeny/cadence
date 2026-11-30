@@ -6,7 +6,6 @@ use ai::api_keys::{
 };
 use futures::channel::oneshot;
 use serde::{Deserialize, Serialize};
-use vec1::vec1;
 use warp_errors::report_error;
 use warpui::r#async::Timer;
 use warpui::{AppContext, ModelContext, SingletonEntity};

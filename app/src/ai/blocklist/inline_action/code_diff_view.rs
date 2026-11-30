@@ -56,9 +56,7 @@ use crate::ai::agent::{
 };
 use crate::ai::blocklist::RequestedEditResolution;
 use crate::ai::blocklist::action_model::{
-    AIActionStatus, BlocklistAIActionEvent, BlocklistAIActionModel,
-    EditAcceptAndContinueClickedEvent, EditAcceptClickedEvent, EditResolvedEvent, EditStats,
-    MalformedFinalLineProxyEvent, RequestFileEditsFormatKind, RequestFileEditsTelemetryEvent,
+    AIActionStatus, BlocklistAIActionEvent, BlocklistAIActionModel, RequestFileEditsFormatKind,
 };
 use crate::ai::blocklist::diff_storage::{
     DiffStorage, DiffStorageHelper, FileSnapshot, RegisteredDiffStorage, SaveFuture,
@@ -76,7 +74,7 @@ use crate::ai::mcp::{MCPProvider, mcp_provider_from_file_path};
 use crate::ai::paths::host_native_absolute_path;
 use crate::ai::predict::prompt_suggestions::ACCEPT_PROMPT_SUGGESTION_KEYBINDING;
 use crate::ai::skills::{
-    SkillManager, SkillOpenOrigin, SkillReference, SkillTelemetryEvent,
+    SkillManager, SkillReference,
     icon_override_for_skill_name, render_skill_button, skill_path_from_location,
 };
 use crate::code::diff_viewer::{DiffViewer, DisplayMode};
@@ -88,9 +86,6 @@ use crate::menu::{Event as MenuEvent, Menu, MenuItemFields, MenuVariant};
 use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::pane::{PaneId, view};
 use crate::pane_group::{BackingView, PaneEvent};
-use crate::server::telemetry::{
-    AgentModeCodeFileNavigationSource, ToggleCodeSuggestionsSettingSource,
-};
 use crate::settings::AISettings;
 use crate::terminal::ShellLaunchData;
 use crate::terminal::input::SET_INPUT_MODE_AGENT_ACTION_NAME;
@@ -107,7 +102,7 @@ use crate::view_components::compactible_action_button::{
 };
 use crate::view_components::compactible_split_action_button::CompactibleSplitActionButton;
 use crate::workspace::ToastStack;
-use crate::{TelemetryEvent, cmd_or_ctrl_shift, send_telemetry_from_ctx};
+use crate::{cmd_or_ctrl_shift};
 
 const REQUESTED_EDIT_CANCEL_LABEL: &str = "Cancel";
 const REQUESTED_EDIT_REFINE_LABEL: &str = "Refine";
@@ -575,10 +570,6 @@ impl CodeDiffView {
                     return;
                 };
 
-                send_telemetry_from_ctx!(
-                    TelemetryEvent::AgentModeCodeSuggestionEditedByUser { output_id },
-                    ctx
-                );
             }
         });
     }
@@ -960,23 +951,8 @@ impl CodeDiffView {
 
         match selection {
             AcceptSelection::Only => {
-                send_telemetry_from_ctx!(
-                    RequestFileEditsTelemetryEvent::EditAcceptClicked(EditAcceptClickedEvent {
-                        identifiers: self.identifiers.clone(),
-                        passive_diff: self.is_passive,
-                    }),
-                    ctx
-                );
             }
             AcceptSelection::AndContinueWithAgent => {
-                send_telemetry_from_ctx!(
-                    RequestFileEditsTelemetryEvent::EditAcceptAndContinueClicked(
-                        EditAcceptAndContinueClickedEvent {
-                            identifiers: self.identifiers.clone(),
-                        }
-                    ),
-                    ctx
-                );
             }
             AcceptSelection::AndAutoExecute => {}
         }
@@ -2058,10 +2034,6 @@ impl CodeDiffView {
         };
 
         if let Some(output_id) = self.server_output_id() {
-            send_telemetry_from_ctx!(
-                TelemetryEvent::AgentModeCodeDiffHunksNavigated { output_id },
-                ctx
-            );
         }
     }
 
@@ -2091,13 +2063,6 @@ impl CodeDiffView {
         ctx.notify();
 
         if let Some(output_id) = self.server_output_id() {
-            send_telemetry_from_ctx!(
-                TelemetryEvent::AgentModeCodeFilesNavigated {
-                    output_id,
-                    source: AgentModeCodeFileNavigationSource::NavigationCommand
-                },
-                ctx
-            );
         }
     }
 
@@ -2208,19 +2173,6 @@ impl CodeDiffView {
         ctx: &mut ViewContext<Self>,
     ) {
         let (lines_added, lines_removed) = self.pending_diffs_line_counts(ctx);
-        send_telemetry_from_ctx!(
-            RequestFileEditsTelemetryEvent::EditResolved(EditResolvedEvent {
-                identifiers: self.identifiers.clone(),
-                response,
-                stats: EditStats {
-                    files_edited: self.pending_diffs.len(),
-                    lines_added,
-                    lines_removed,
-                },
-                passive_diff: self.is_passive,
-            }),
-            ctx
-        );
     }
 
     /// Emits the malformed-final-line proxy telemetry, computed from editor state
@@ -2277,21 +2229,6 @@ impl CodeDiffView {
         }
 
         if correction_count > 0 {
-            send_telemetry_from_ctx!(
-                RequestFileEditsTelemetryEvent::MalformedFinalLineProxy(
-                    MalformedFinalLineProxyEvent {
-                        identifiers: self.identifiers.clone(),
-                        file_count: self.pending_diffs.len(),
-                        edited_file_count,
-                        correction_count,
-                        edited_correction_count,
-                        unedited_correction_count,
-                        format_kind: self.edit_format_kind,
-                        passive_diff: self.is_passive,
-                    }
-                ),
-                ctx
-            );
         }
     }
 
@@ -2641,13 +2578,6 @@ impl TypedActionView for CodeDiffView {
                     ctx.notify();
 
                     if let Some(output_id) = self.server_output_id() {
-                        send_telemetry_from_ctx!(
-                            TelemetryEvent::AgentModeCodeFilesNavigated {
-                                output_id,
-                                source: AgentModeCodeFileNavigationSource::SelectedFileTab
-                            },
-                            ctx
-                        );
                     }
                 }
             }
@@ -2667,12 +2597,6 @@ impl TypedActionView for CodeDiffView {
             }
             CodeDiffViewAction::ScrollToExpand => {
                 self.expand_inline_banner(ctx);
-                send_telemetry_from_ctx!(
-                    TelemetryEvent::ExpandedCodeSuggestions {
-                        identifiers: self.identifiers.clone(),
-                    },
-                    ctx
-                );
             }
             CodeDiffViewAction::ToggleCodeSuggestions => {
                 let checked = AISettings::handle(ctx).update(ctx, |settings, ctx| {
@@ -2683,13 +2607,6 @@ impl TypedActionView for CodeDiffView {
                 ctx.notify();
 
                 if let Ok(checked) = checked {
-                    send_telemetry_from_ctx!(
-                        TelemetryEvent::ToggleCodeSuggestionsSetting {
-                            source: ToggleCodeSuggestionsSettingSource::Speedbump,
-                            is_code_suggestions_enabled: checked,
-                        },
-                        ctx
-                    );
                 }
             }
             CodeDiffViewAction::OpenSettings => {
@@ -2713,16 +2630,6 @@ impl TypedActionView for CodeDiffView {
                 mouse_state,
             } => {
                 // Sends a telemetry event when a skill is opened from a code diff view
-                send_telemetry_from_ctx!(
-                    SkillTelemetryEvent::Opened {
-                        reference: reference.clone(),
-                        name: SkillManager::as_ref(ctx)
-                            .skill_by_reference(reference)
-                            .map(|skill| skill.name.clone()),
-                        origin: SkillOpenOrigin::EditFiles,
-                    },
-                    ctx
-                );
 
                 // Resets the interaction state of the skill button to avoid an immediate re-hover
                 if let Ok(mut state) = mouse_state.lock() {

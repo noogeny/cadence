@@ -16,13 +16,9 @@ use warp_graphql::mutations::report_harness_transport::{
     ReportHarnessTransport, ReportHarnessTransportInput, ReportHarnessTransportResult,
     ReportHarnessTransportVariables,
 };
-#[cfg(not(target_family = "wasm"))]
-use warp_server_client::PresignedDownloadResponse;
 
 
 use super::ServerApi;
-#[cfg(feature = "local_fs")]
-pub use super::presigned_upload::FileUploadBody;
 pub use super::presigned_upload::UploadBody;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::ambient_agents::AmbientAgentTaskId;

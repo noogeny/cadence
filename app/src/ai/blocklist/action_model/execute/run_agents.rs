@@ -21,7 +21,7 @@ use uuid::Uuid;
 use warp_cli::agent::Harness;
 use warp_core::execution_mode::AppExecutionMode;
 use warp_core::telemetry::TelemetryEvent as _;
-use warp_core::{send_telemetry_from_app_ctx, send_telemetry_from_ctx};
+
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use super::start_agent::{StartAgentExecutor, StartAgentOutcome};
@@ -32,9 +32,6 @@ use crate::ai::agent::{
     StartAgentExecutionMode,
 };
 use crate::ai::blocklist::hooks::subagent::{self, ChildDecision};
-use crate::ai::blocklist::telemetry::{
-    BlocklistOrchestrationTelemetryEvent, run_agents_completed_event,
-};
 use crate::ai::blocklist::{BlocklistAIHistoryModel, BlocklistAIPermissions};
 use crate::ai::document::plan_publication::{
     prepare_plan_publications, wait_for_plan_publications,
@@ -515,12 +512,6 @@ impl RunAgentsExecutor {
             ctx,
         ) {
             let result = RunAgentsResult::Denied { reason };
-            send_telemetry_from_ctx!(
-                BlocklistOrchestrationTelemetryEvent::RunAgentsCompleted(
-                    run_agents_completed_event(parent_conversation_id, &request, &result)
-                ),
-                ctx
-            );
             return ActionExecution::Sync(AIAgentActionResultType::RunAgents(result));
         }
         let telemetry_request = request.clone();
@@ -539,12 +530,6 @@ impl RunAgentsExecutor {
                 Ok(result) => result,
                 Err(_) => RunAgentsResult::Cancelled,
             };
-            send_telemetry_from_app_ctx!(
-                BlocklistOrchestrationTelemetryEvent::RunAgentsCompleted(
-                    run_agents_completed_event(parent_conversation_id, &telemetry_request, &result,)
-                ),
-                ctx
-            );
             AIAgentActionResultType::RunAgents(result)
         })
     }
