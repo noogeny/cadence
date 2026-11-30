@@ -4,12 +4,10 @@ use warp_core::interval_timer::TimingDataPoint;
 use warp_core::telemetry::{TelemetryEvent as TelemetryEventTrait, TelemetryEventDesc};
 pub use warp_terminal::ImageProtocol;
 
-use crate::ai::agent::{
-    AIAgentActionId, AIAgentInput as FullAIAgentInput, PassiveSuggestionTrigger,
-};
-use crate::ai::agent_management::notifications::NotificationSourceAgent;
-use crate::ai::blocklist::QueuedQueryOrigin;
-use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
+
+
+
+
 use crate::notebooks::NotebookLocation;
 use crate::notebooks::telemetry::NotebookTelemetryAction;
 use crate::search::command_search::searcher::CommandSearchItemAction;

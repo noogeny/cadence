@@ -11,7 +11,7 @@ use warpui::App;
 use warpui::platform::WindowStyle;
 
 use super::{HistoryInputSuggestion, InputSuggestions, TabCompletionsPreselectOption};
-use crate::ai::blocklist::AIQueryHistory;
+
 use crate::input_suggestions::{HistoryOrder, filter_tab_suggestions};
 use crate::terminal::HistoryEntry;
 use crate::terminal::model::session::SessionId;

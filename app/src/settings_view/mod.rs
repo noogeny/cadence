@@ -7,7 +7,6 @@ use code_editor_review_page::{EditorAndCodeReviewPageAction, EditorAndCodeReview
 use features_page::{FeaturesPageView, FeaturesSettingsPageEvent};
 use itertools::Itertools as _;
 use keybindings::KeybindingsView;
-use mcp_servers_page::MCPServersSettingsPageView;
 use nav::SettingsNavItem;
 use pathfinder_geometry::vector::Vector2F;
 use scripting_page::ScriptingSettingsPageView;
@@ -38,8 +37,8 @@ use warpui::{
 };
 
 use crate::GlobalResourceHandlesProvider;
-use crate::ai::custom_model_routers::CustomModelRouter;
-use crate::ai::execution_profiles::ExecutionProfileId;
+
+
 use crate::appearance::Appearance;
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
@@ -50,7 +49,7 @@ use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::pane::view;
 use crate::pane_group::{BackingView, Direction, PaneConfiguration, PaneEvent, SplitPaneState};
 use crate::settings::{AISettings, BlockVisibilitySettings, SettingsFileError};
-use crate::settings_view::mcp_servers_page::{MCPServersSettingsPage, MCPServersSettingsPageEvent};
+
 use crate::terminal::SizeInfo;
 use crate::terminal::model::blockgrid::BlockGrid;
 use crate::ui_components::icons;
@@ -60,7 +59,6 @@ use crate::workspace::WorkspaceAction;
 use crate::workspaces::workspace::{BillingMetadata, CustomerType};
 
 mod about_page;
-mod ai_shared;
 mod appearance_page;
 mod cli_agents_page;
 mod code_editor_review_page;
@@ -68,8 +66,6 @@ mod directory_color_add_picker;
 mod features;
 mod features_page;
 pub mod keybindings;
-pub mod mcp_servers;
-pub mod mcp_servers_page;
 mod nav;
 pub mod pane_manager;
 mod scripting_page;

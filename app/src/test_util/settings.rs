@@ -42,7 +42,7 @@ pub fn initialize_settings_for_tests_with_mode_and_headlessness(
     use warp_core::execution_mode::AppExecutionMode;
     use warp_core::semantic_selection::SemanticSelection;
 
-    use crate::ai::cloud_agent_settings::CloudAgentSettings;
+
     use crate::search::command_search::settings::CommandSearchSettings;
     use crate::settings::app_icon::AppIconSettings;
     use crate::settings::manager::SettingsManager;
@@ -62,7 +62,7 @@ pub fn initialize_settings_for_tests_with_mode_and_headlessness(
     use crate::terminal::safe_mode_settings::SafeModeSettings;
     use crate::terminal::session_settings::SessionSettings;
     use crate::terminal::settings::TerminalSettings;
-    use crate::terminal::shared_session::settings::SharedSessionSettings;
+
     use crate::terminal::warpify::settings::WarpifySettings;
     use crate::undo_close::UndoCloseSettings;
     use crate::user_config::WarpConfig;

@@ -5,7 +5,7 @@ use warpui::{Entity, SingletonEntity};
 
 use super::server_api::{ServerApi, TranscribeError};
 use super::team_scope::RequestTeamScope;
-use crate::ai::voice::transcribe::{Provider, TranscribeRequest};
+
 use crate::voice::transcriber::Transcriber;
 
 pub struct ServerVoiceTranscriber {

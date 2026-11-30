@@ -5,7 +5,7 @@ use warp_multi_agent_api::message::messages_received_from_agents::ReceivedMessag
 use warp_multi_agent_api::run_agents::GitHubCommitAttribution;
 
 use super::*;
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+
 
 /// Builds an in-memory SQLite database with all migrations applied.
 fn test_connection() -> SqliteConnection {

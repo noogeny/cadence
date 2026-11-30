@@ -7,7 +7,7 @@ use instant::Instant;
 use uuid::Uuid;
 use warp_terminal::event::ObservedExitStatus;
 
-use crate::ai::agent::AIAgentActionId;
+
 use crate::terminal::model::block::BlockId;
 use crate::terminal::model::session::SessionId;
 

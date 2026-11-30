@@ -55,11 +55,9 @@ use warpui::{AddSingletonModel, App, Element, TypedActionView, View, ViewHandle,
 use warpui_extras::user_preferences;
 
 use super::*;
-use crate::ai::blocklist::is_agent_mode_autonomy_allowed;
-use crate::ai::execution_profiles::ActionPermission;
-use crate::ai::llms::{
-    AvailableLLMs, LLMInfo, LLMModelHost, LLMProvider, MODELS_BY_FEATURE_CACHE_KEY, ModelsByFeature,
-};
+
+
+
 use crate::auth::AuthManager;
 use crate::features::FeatureFlag;
 use crate::network::NetworkStatus;

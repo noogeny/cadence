@@ -32,7 +32,7 @@ use warpui::{
     ViewContext, ViewHandle, WindowId,
 };
 
-use crate::ai::cloud_environments::environment_by_id;
+
 use crate::editor::{
     EditorOptions, EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, TextOptions,
 };

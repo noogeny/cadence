@@ -37,8 +37,7 @@ use crate::terminal::local_tty::{
 };
 #[cfg(feature = "remote_tty")]
 use crate::terminal::remote_tty::TerminalManager as RemoteTtyTerminalManager;
-#[cfg(all(feature = "local_tty", not(feature = "remote_tty")))]
-use crate::terminal::shared_session::IsSharedSessionCreator;
+
 
 /// Default base Docker image used for newly created sandbox shells.
 ///

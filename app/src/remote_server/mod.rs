@@ -6,8 +6,7 @@ pub use remote_server::*;
 #[cfg(not(target_family = "wasm"))]
 use warpui::SingletonEntity as _;
 
-#[cfg(not(target_family = "wasm"))]
-use crate::ai::{AIRequestUsageModel, AIRequestUsageModelEvent};
+
 
 #[cfg(not(target_family = "wasm"))]
 pub mod auth_context;
@@ -19,8 +18,6 @@ pub mod diff_state_proto;
 #[cfg(not(target_family = "wasm"))]
 pub mod diff_state_tracker;
 pub mod git_status_proto;
-#[cfg(not(target_family = "wasm"))]
-pub(crate) mod handoff_snapshot;
 #[cfg(not(target_family = "wasm"))]
 mod ripgrep_search;
 #[cfg(not(target_family = "wasm"))]

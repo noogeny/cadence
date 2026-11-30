@@ -12,7 +12,7 @@ use warpui::{App, Element as _, ModelHandle, SingletonEntity, ViewHandle};
 
 use super::*;
 use crate::NotebookKeybindings;
-use crate::ai::request_usage_model::AIRequestUsageModel;
+
 use crate::auth::AuthStateProvider;
 use crate::code::buffer_location::LocalOrRemotePath;
 use crate::code::editor::view::{CodeEditorRenderOptions, CodeEditorView};

@@ -35,7 +35,7 @@ use super::cli_agents_page::CLIAgentsPageView;
 use super::code_editor_review_page::EditorAndCodeReviewPageView;
 use super::features_page::FeaturesPageView;
 use super::keybindings::KeybindingsView;
-use super::mcp_servers_page::MCPServersSettingsPageView;
+
 use super::scripting_page::ScriptingSettingsPageView;
 use super::warpify_page::WarpifyPageView;
 use crate::appearance::Appearance;

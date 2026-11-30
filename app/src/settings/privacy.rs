@@ -12,7 +12,7 @@ use warp_graphql::mutations::update_user_settings::UpdateUserSettingsInput;
 pub use warp_terminal::model::secrets::RegexDisplayInfo;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity, UpdateModel};
 
-use crate::ai::blocklist::telemetry_banner::should_collect_ai_ugc_telemetry;
+
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_state::AuthState;
 use crate::server::server_api::ServerApiProvider;

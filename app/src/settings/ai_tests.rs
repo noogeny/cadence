@@ -5,7 +5,7 @@ use warp_graphql::scalars::time::ServerTimestamp;
 use warpui::{App, SingletonEntity};
 
 use super::*;
-use crate::ai::request_usage_model::{RequestLimitInfo, RequestLimitRefreshDuration};
+
 use crate::auth::AuthStateProvider;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::user_workspaces::UserWorkspaces;

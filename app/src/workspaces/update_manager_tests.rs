@@ -6,8 +6,8 @@ use warpui::{AddSingletonModel, App};
 use warpui_extras::user_preferences;
 
 use super::*;
-use crate::ai::credit_availability::{AICreditAvailability, AICreditDenialReason};
-use crate::ai::llms::{AvailableLLMs, LLMId, LLMInfo, LLMPreferences, ModelsByFeature};
+
+
 use crate::auth::AuthManager;
 use crate::server::ids::SyncId;
 use crate::server::server_api::team::MockTeamClient;

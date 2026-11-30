@@ -2,7 +2,7 @@ use chrono::Utc;
 use warp_graphql::billing::BonusGrantType;
 
 use super::BonusGrantNotificationModel;
-use crate::ai::request_usage_model::{BonusGrant, BonusGrantScope};
+
 use crate::server::ids::ServerId;
 use crate::settings::UsageDisplayUnit;
 use crate::workspaces::workspace::WorkspaceUid;

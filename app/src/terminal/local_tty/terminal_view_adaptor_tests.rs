@@ -10,12 +10,12 @@ use session_sharing_protocol::common::{
 use warpui::{App, SingletonEntity};
 
 use super::{accept_agent_prompt, is_setup_failure_debug_prompt_authorized};
-use crate::ai::agent::BaseUserQuery;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
-use crate::ai::blocklist::pending_cli_harness_prompt_queue::PendingCliHarnessPromptQueue;
+
+
+
+
 use crate::auth::UserUid;
-use crate::server::server_api::ai::{AIClient, MockAIClient};
+
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::{
     CLIAgentInputState, CLIAgentSession, CLIAgentSessionStatus, CLIAgentSessionsModel,
