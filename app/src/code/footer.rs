@@ -1,3 +1,7 @@
+use crate::persisted_workspace::PersistedWorkspaceEvent;
+use crate::persisted_workspace::LSPEnablementResultForFile;
+use crate::persisted_workspace::LspRepoStatus;
+use crate::persisted_workspace::PersistedWorkspace;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 

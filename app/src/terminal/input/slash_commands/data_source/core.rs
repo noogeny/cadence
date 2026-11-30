@@ -1,3 +1,5 @@
+use crate::skills::SkillDescriptor;
+use crate::skills::SkillManager;
 use std::collections::HashMap;
 use std::path::PathBuf;
 

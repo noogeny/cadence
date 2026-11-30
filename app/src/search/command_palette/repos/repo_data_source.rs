@@ -1,3 +1,4 @@
+use crate::persisted_workspace::PersistedWorkspace;
 use ai::workspace::WorkspaceMetadata;
 use fuzzy_match::{FuzzyMatchResult, match_indices_case_insensitive};
 use itertools::Itertools;

@@ -17,12 +17,10 @@ use warpui::ui_components::keyboard_shortcut::KeyboardShortcut;
 use warpui::{AppContext, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle};
 
 use crate::agent_notifications::item_rendering::{
-    NotificationRenderContext, OnExpandClick, create_notification_artifact_buttons_view,
-    handle_notification_artifact_buttons_event, render_notification_item_content,
+    NotificationRenderContext, OnExpandClick,     render_notification_item_content,
 };
 use crate::agent_notifications::{NotificationId, NotificationItem};
 use crate::agent_notifications::{AgentManagementEvent, AgentNotificationsModel};
-use crate::ai::artifacts::{Artifact, ArtifactButtonsRow, ArtifactButtonsRowEvent};
 use crate::appearance::Appearance;
 use crate::terminal::session_settings::SessionSettings;
 use crate::util::bindings::keybinding_name_to_keystroke;
@@ -39,7 +37,6 @@ struct NotificationToastItem {
     mouse_state: MouseStateHandle,
     close_button_mouse_state: MouseStateHandle,
     close_button_hover_state: MouseStateHandle,
-    artifact_buttons_view: Option<ViewHandle<ArtifactButtonsRow>>,
     message_expanded: bool,
 }
 
@@ -124,16 +121,11 @@ impl AgentNotificationToastStack {
             return;
         }
 
-        // Clone artifacts before releasing the immutable borrow on ctx.
-        let artifacts = item.artifacts.clone();
         let _ = notifications;
 
         // The notification model de-dupes by origin, so a new notification for the same
         // conversation replaces the old one with a new ID.
         self.remove_dismissed_toasts(ctx);
-
-        let artifact_buttons_view =
-            Self::create_artifact_buttons_view_from_artifacts(&artifacts, ctx);
 
         self.toasts.push(NotificationToastItem {
             notification_id: id,
@@ -141,7 +133,6 @@ impl AgentNotificationToastStack {
             mouse_state: MouseStateHandle::default(),
             close_button_mouse_state: MouseStateHandle::default(),
             close_button_hover_state: MouseStateHandle::default(),
-            artifact_buttons_view,
             message_expanded: false,
         });
         self.start_dismissal_timeout(id, ctx);
@@ -198,23 +189,9 @@ impl AgentNotificationToastStack {
         }
     }
 
-    fn create_artifact_buttons_view_from_artifacts(
-        artifacts: &[Artifact],
-        ctx: &mut ViewContext<Self>,
-    ) -> Option<ViewHandle<ArtifactButtonsRow>> {
-        let view = create_notification_artifact_buttons_view(artifacts, ctx)?;
-        ctx.subscribe_to_view(&view, Self::handle_artifact_buttons_event);
-        Some(view)
+
     }
 
-    fn handle_artifact_buttons_event(
-        &mut self,
-        _view: ViewHandle<ArtifactButtonsRow>,
-        event: &ArtifactButtonsRowEvent,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        handle_notification_artifact_buttons_event(event, ctx);
-    }
 
     fn start_dismissal_timeout(&mut self, id: NotificationId, ctx: &mut ViewContext<Self>) {
         if let Some(entry) = self.toasts.iter_mut().find(|e| e.notification_id == id) {
@@ -297,7 +274,6 @@ impl View for AgentNotificationToastStack {
                 entry.mouse_state.clone(),
                 entry.close_button_mouse_state.clone(),
                 entry.close_button_hover_state.clone(),
-                entry.artifact_buttons_view.as_ref(),
                 entry.message_expanded,
                 is_newest.then(|| keystroke.clone()).flatten(),
                 appearance,
@@ -361,7 +337,6 @@ fn render_toast(
     mouse_state: MouseStateHandle,
     close_button_mouse_state: MouseStateHandle,
     close_button_hover_state: MouseStateHandle,
-    artifact_buttons: Option<&ViewHandle<ArtifactButtonsRow>>,
     message_expanded: bool,
     keystroke: Option<Keystroke>,
     appearance: &Appearance,
@@ -374,7 +349,6 @@ fn render_toast(
 
     let content = render_notification_item_content(
         item,
-        artifact_buttons,
         NotificationRenderContext::Toast,
         message_expanded,
         on_expand,

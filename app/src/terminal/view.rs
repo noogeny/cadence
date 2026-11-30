@@ -9,6 +9,8 @@ pub mod inline_banner;
 #[cfg(test)]
 #[path = "view/queued_prompts_tests.rs"]
 mod queued_prompts_tests;
+use crate::persisted_workspace::PersistedWorkspace;
+use crate::persisted_workspace::LspTask;
 use crate::agent_status::ConversationStatus;
 use ai::agent::action::InsertReviewComment;
 // TODO(advait): if we align on prompt suggestions banner in Input, move code out of inline_banner mod.

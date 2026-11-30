@@ -3,6 +3,8 @@
 mod agent_notifications;
 mod agent_status;
 mod alloc;
+pub(crate) mod persisted_workspace;
+pub(crate) mod skills;
 mod antivirus;
 #[cfg(target_os = "macos")]
 mod app_menus;
@@ -114,6 +116,8 @@ pub mod settings_view;
 pub mod tab_configs;
 pub mod terminal;
 pub mod themes;
+use crate::persisted_workspace::PersistedWorkspace;
+use crate::skills::SkillManager;
 use crate::agent_notifications::AgentNotificationsModel;
 use ::ai::hooks::{HookRegistry, LogOnlyMessenger, UnavailableRunner};
 use ::ai::index::DEFAULT_SYNC_REQUESTS_PER_MIN;

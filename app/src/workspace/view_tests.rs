@@ -1,3 +1,5 @@
+use crate::persisted_workspace::PersistedWorkspace;
+use crate::skills::SkillManager;
 use std::collections::HashMap;
 use std::sync::Arc;
 

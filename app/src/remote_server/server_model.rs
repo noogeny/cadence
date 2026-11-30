@@ -1,3 +1,7 @@
+use crate::skills::BundledSkill;
+use crate::skills::SkillManager;
+use crate::skills::SkillManagerEvent;
+use crate::skills::bundled_skill_snapshot_protos;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};

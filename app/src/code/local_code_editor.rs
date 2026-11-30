@@ -2,6 +2,9 @@
 /// and displaying them in a code editor.
 /// It also handles applying an optional diff to the file content that will be applied
 /// when the file is loaded.
+use crate::persisted_workspace::PersistedWorkspace;
+use crate::persisted_workspace::PersistedWorkspaceEvent;
+use crate::persisted_workspace::LspTask;
 use std::{
     ops::Range,
     path::{Path, PathBuf},

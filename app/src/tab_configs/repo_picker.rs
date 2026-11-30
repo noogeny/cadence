@@ -1,3 +1,5 @@
+use crate::persisted_workspace::PersistedWorkspace;
+use crate::persisted_workspace::PersistedWorkspaceEvent;
 use std::path::PathBuf;
 
 use warp_util::path::user_friendly_path;

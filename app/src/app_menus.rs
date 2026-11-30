@@ -1,3 +1,4 @@
+use crate::persisted_workspace::PersistedWorkspace;
 use std::fs::File;
 use std::path::PathBuf;
 

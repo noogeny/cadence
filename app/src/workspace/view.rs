@@ -14,11 +14,13 @@ mod vertical_tabs;
 #[cfg(target_family = "wasm")]
 mod wasm_view;
 
-use crate::agent_notifications::AgentManagementEvent;
 use crate::agent_notifications::NotificationFilter;
 use crate::agent_notifications::toast_stack::AgentNotificationToastStack;
 use crate::agent_notifications::view::NotificationMailboxView;
 use crate::agent_notifications::view::NotificationMailboxViewEvent;
+use crate::persisted_workspace::PersistedWorkspace;
+use crate::skills::SkillManager;
+use crate::agent_notifications::AgentManagementEvent;
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};

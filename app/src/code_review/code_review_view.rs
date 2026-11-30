@@ -1,3 +1,6 @@
+use crate::persisted_workspace::PersistedWorkspace;
+use crate::persisted_workspace::PersistedWorkspaceEvent;
+use crate::persisted_workspace::LspTask;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::ops::Range;

@@ -1,3 +1,4 @@
+use crate::persisted_workspace::EnablementState;
 use std::collections::{HashMap, VecDeque};
 use std::convert::TryInto;
 use std::ffi::OsString;

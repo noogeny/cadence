@@ -1,3 +1,4 @@
+use crate::skills::SkillManager;
 use itertools::Itertools;
 use warp_core::features::FeatureFlag;
 use warpui::{Entity, ModelHandle, SingletonEntity};
