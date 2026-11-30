@@ -19516,14 +19516,7 @@ impl TypedActionView for TerminalView {
             ToggleHideCliResponses => {
                 ctx.notify();
             }
-            ExitAgentView => {
-                // Match the back button's "for Orchestrator" affordance for
-                // child agents: navigate to the parent before falling back
-                // to the in-place exit flow.
-                if self.try_navigate_to_parent_conversation(ctx) {
-                    ctx.notify();
-                } else 
-            }
+            ExitAgentView => {}
             EnterCloudAgentView => {
                 let mut draft_text = self.input.as_ref(ctx).buffer_text(ctx);
                 draft_text.truncate(draft_text.trim_end().len());
