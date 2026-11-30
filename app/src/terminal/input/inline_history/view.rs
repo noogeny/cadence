@@ -32,9 +32,6 @@ use crate::workspace::WorkspaceAction;
 
 #[derive(Debug, Clone)]
 pub enum InlineHistoryMenuEvent {
-    NavigateToConversation {
-        
-    },
     AcceptCommand {
         command: String,
     },
@@ -357,13 +354,6 @@ impl InlineHistoryMenuView {
 
         ctx.subscribe_to_view(&menu_view, |me, _, event, ctx| match event {
             InlineMenuEvent::AcceptedItem { item, .. } => match item {
-                AcceptHistoryItem::Conversation {
-                    conversation_id, ..
-                } => {
-                    ctx.emit(InlineHistoryMenuEvent::NavigateToConversation {
-                        conversation_id: *conversation_id,
-                    });
-                }
                 AcceptHistoryItem::Command { command } => {
                     ctx.emit(InlineHistoryMenuEvent::AcceptCommand {
                         command: command.clone(),
