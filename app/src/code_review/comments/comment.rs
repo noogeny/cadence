@@ -4,10 +4,22 @@ use chrono::{DateTime, Local};
 use warp_editor::render::model::LineCount;
 use warp_multi_agent_api::{self as api};
 
-
 use crate::code::buffer_location::LocalOrRemotePath;
 use crate::code::editor::EditorReviewComment;
 use crate::code::editor::line::EditorLineLocation;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CurrentHead {
+    BranchName(String),
+    HeadlessCommitSha(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DiffBase {
+    BranchName(String),
+    HeadlessCommitSha(String),
+    UncommittedChanges,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum CommentOrigin {

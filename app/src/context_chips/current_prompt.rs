@@ -185,19 +185,6 @@ struct PromptContext {
     active_block_metadata: BlockMetadata,
     environment: Environment,
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct ActiveChipSurfaces {
-    prompt: bool,
-    agent_footer: bool,
-    cli_agent_footer: bool,
-}
-
-impl ActiveChipSurfaces {
-    fn any(self) -> bool {
-        self.prompt || self.agent_footer || self.cli_agent_footer
-    }
-}
-
 #[derive(Clone)]
 struct ShellCommandExecutionContext {
     session: Arc<Session>,
@@ -285,12 +272,7 @@ impl CurrentPrompt {
         terminal_view_id: EntityId,
         ctx: &mut ModelContext<Self>,
     ) {
-        self.agent_view_controller = Some(agent_view_controller.downgrade());
         self.terminal_view_id = Some(terminal_view_id);
-
-        ctx.subscribe_to_model(&agent_view_controller, |me, _, _, ctx| {
-            me.update_states_with_new_context(ctx);
-        });
 
         ctx.subscribe_to_model(
             &CLIAgentSessionsModel::handle(ctx),
@@ -1118,69 +1100,19 @@ impl CurrentPrompt {
             .collect()
     }
 
-    fn active_surfaces(&self, ctx: &AppContext) -> ActiveChipSurfaces {
-        let prompt = !*SessionSettings::as_ref(ctx).honor_ps1
-            || InputSettings::as_ref(ctx).is_universal_developer_input_enabled(ctx);
-        let agent_footer = FeatureFlag::AgentView.is_enabled()
-            && self
-                .agent_view_controller
-                .as_ref()
-                .and_then(|controller| controller.upgrade(ctx))
-                .is_some_and(|controller| controller.as_ref(ctx).is_active());
-        let cli_agent_footer = self.terminal_view_id.is_some_and(|terminal_view_id| {
-            *AISettings::as_ref(ctx).should_render_cli_agent_footer
-                && CLIAgentSessionsModel::as_ref(ctx)
-                    .session(terminal_view_id)
-                    .is_some_and(|session| session.agent.supports_cli_agent_footer())
-        });
-
-        ActiveChipSurfaces {
-            prompt,
-            agent_footer,
-            cli_agent_footer,
-        }
+    /// Whether the Cadence prompt (and therefore its chips) is displayed.
+    fn active(&self, ctx: &AppContext) -> bool {
+        !*SessionSettings::as_ref(ctx).honor_ps1
+            || InputSettings::as_ref(ctx).is_universal_developer_input_enabled(ctx)
     }
 
-    fn chips_to_run_for_surfaces(
-        &self,
-        surfaces: ActiveChipSurfaces,
-        ctx: &AppContext,
-    ) -> Vec<ContextChipKind> {
-        let mut chips = if surfaces.prompt {
+    /// Chips whose values we should actively maintain in state.
+    fn chips_to_run(&self, ctx: &AppContext) -> Vec<ContextChipKind> {
+        if self.active(ctx) {
             self.configured_chips(ctx)
         } else {
             Vec::new()
-        };
-
-        let mut extend_unique = |new_chips: Vec<ContextChipKind>| {
-            for chip_kind in new_chips {
-                if !chips.contains(&chip_kind) {
-                    chips.push(chip_kind);
-                }
-            }
-        };
-
-        if surfaces.agent_footer {
-            extend_unique(
-                SessionSettings::as_ref(ctx)
-                    .agent_footer_chip_selection
-                    .all_chips(),
-            );
         }
-
-        if surfaces.cli_agent_footer {
-            extend_unique(
-                SessionSettings::as_ref(ctx)
-                    .cli_agent_footer_chip_selection
-                    .all_chips(),
-            );
-        }
-
-        chips
-    }
-    /// Chips whose values we should actively maintain in state.
-    fn chips_to_run(&self, ctx: &AppContext) -> Vec<ContextChipKind> {
-        self.chips_to_run_for_surfaces(self.active_surfaces(ctx), ctx)
     }
 
     /// Resets states (including terminating any in progress spawned operations), and updates the
@@ -1669,10 +1601,6 @@ impl CurrentPrompt {
         }
     }
 
-    /// Whether or not context chips are active. If this is false, we can skip running them.
-    fn active(&self, ctx: &AppContext) -> bool {
-        self.active_surfaces(ctx).any()
-    }
 }
 
 impl Entity for CurrentPrompt {

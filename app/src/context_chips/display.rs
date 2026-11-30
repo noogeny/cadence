@@ -106,34 +106,15 @@ impl PromptDisplay {
     ) -> Self {
         ctx.observe(&prompt, |me, _, ctx| me.handle_prompt_change(ctx));
 
-        // Subscribe to AI input model changes to trigger re-render when input mode changes
-        ctx.subscribe_to_model(&ai_input_model, |_me, _model, event, ctx| {
-            match event {
-                => {
-                    // Trigger re-render to update chip visibility based on new input mode
-                    ctx.notify();
-                }
-            }
-        });
-
-
-        ctx.subscribe_to_model(&agent_view_controller, |_, _, _, ctx| {
-            ctx.notify();
-        });
-
         Self {
             prompt,
             display_chips: vec![],
-            ai_input_model,
-            ai_context_model,
             terminal_view_id,
             menu_positioning_provider,
             session_context,
             current_repo_path,
             model_events,
-            agent_view_controller,
             pane_is_focused: true,
-            is_shared_session_viewer,
         }
     }
     pub fn has_open_chip_menu(&self, app: &AppContext) -> bool {

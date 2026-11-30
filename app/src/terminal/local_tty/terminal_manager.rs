@@ -1215,16 +1215,7 @@ impl<S> TerminalManager<S> {
                 && Prompt::as_ref(ctx)
                     .chip_kinds()
                     .contains(&ContextChipKind::NodeVersion);
-            let settings = SessionSettings::as_ref(ctx);
             in_prompt
-                || settings
-                    .agent_footer_chip_selection
-                    .all_chips()
-                    .contains(&ContextChipKind::NodeVersion)
-                || settings
-                    .cli_agent_footer_chip_selection
-                    .all_chips()
-                    .contains(&ContextChipKind::NodeVersion)
         };
 
         // `enable_ssh_warpification` is the single source of truth for whether the SSH
