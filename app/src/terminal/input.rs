@@ -2,6 +2,7 @@ pub mod buffer_model;
 mod classic;
 mod cli_agent;
 mod common;
+mod history_autosuggestion;
 pub mod decorations;
 pub mod inline_history;
 pub mod inline_menu;
@@ -1815,57 +1816,6 @@ pub fn init(app: &mut AppContext) {
         .with_key_binding("alt-c"),
     ]);
 
-    app.register_editable_bindings([
-        EditableBinding::new(
-            "input:toggle_natural_language_command_search",
-            "Open AI Command Suggestions",
-            InputAction::ShowAiCommandSearch,
-        )
-        .with_context_predicate(
-            id!("Input")
-                & !id!(SharedSessionStatus::reader().as_keymap_context())
-                & id!(flags::IS_ANY_AI_ENABLED)
-                & !id!("AIInput"),
-        )
-        .with_group(bindings::BindingGroup::WarpAi.as_str())
-        .with_custom_action(CustomAction::AISearch),
-        EditableBinding::new(
-            START_NEW_CONVERSATION_KEYBINDING_NAME,
-            "New agent conversation",
-            InputAction::StartNewAgentConversation {
-                
-            },
-        )
-        .with_enabled(|| !FeatureFlag::AgentView.is_enabled())
-        .with_group(bindings::BindingGroup::WarpAi.as_str())
-        .with_context_predicate(
-            id!("Input") & id!(flags::IS_ANY_AI_ENABLED) & id!("TerminalView_NonEmptyBlockList"),
-        )
-        .with_mac_key_binding("cmd-shift-N")
-        .with_linux_or_windows_key_binding("ctrl-alt-shift-N"),
-        EditableBinding::new(
-            "input:enable_auto_detection",
-            "Trigger Auto Detection",
-            InputAction::EnableAutoDetection,
-        )
-        .with_enabled(|| FeatureFlag::AgentMode.is_enabled())
-        .with_group(bindings::BindingGroup::WarpAi.as_str())
-        .with_context_predicate(
-            id!("Input")
-                & id!("UniversalDeveloperInput")
-                & id!(flags::IS_ANY_AI_ENABLED)
-                & !id!("IMEOpen"),
-        )
-        .with_key_binding("alt-shift-I"),
-        EditableBinding::new(
-            "input:clear_and_reset_ai_context_menu_query",
-            "Clear and reset AI context menu query",
-            InputAction::ClearAndResetAIContextMenuQuery,
-        )
-        .with_context_predicate(id!("Input") & id!("AIContextMenuOpen") & !id!("IMEOpen"))
-        .with_mac_key_binding("cmd-shift-backspace")
-        .with_linux_or_windows_key_binding("ctrl-shift-backspace"),
-    ]);
 
     let slash_command_bindings = COMMAND_REGISTRY
         .all_commands()
@@ -5272,15 +5222,13 @@ impl Input {
         };
         self.abort_latest_autosuggestion_future();
 
-        
-
         let completion_context = completer_data.completion_session_context(ctx);
         let completion_session = completion_context
             .as_ref()
             .map(|completion_context| completion_context.session.clone());
 
         let reverse_chronological_potential_autosuggestions =
-            NextCommandModel::get_reverse_chronological_potential_autosuggestions(
+            history_autosuggestion::reverse_chronological_potential_autosuggestions(
                 &buffer_text,
                 &completer_data,
                 ctx,
@@ -5329,41 +5277,67 @@ impl Input {
                         && let Some((last_command, last_serialized_block)) =
                             &last_user_block_completed_data
                     {
-                        let similar_history_contexts = {
+                        let similar_next_commands = {
                             let mut conn = conn.lock();
-                            NextCommandModel::get_similar_history_context(
+                            history_autosuggestion::similar_history_next_commands(
                                 &mut conn,
                                 last_command,
                                 &last_serialized_block.pwd,
                                 last_serialized_block.exit_code,
                                 last_serialized_block.shell_host.as_ref(),
-                                0,
                             )
                         };
-                        if !similar_history_contexts.is_empty() {
+                        if !similar_next_commands.is_empty() {
                             let mut history_next_command_counts = counter::Counter::<String>::new();
                             // Find the most likely next command after a similar context, out of those that have a matching prefix and aren't ignored.
-                            for history_context in &similar_history_contexts {
-                                if history_context
-                                    .next_command
-                                    .command
-                                    .starts_with(&buffer_text)
-                                    && !ignored_suggestions
-                                        .contains(&history_context.next_command.command)
+                            for next_command in &similar_next_commands {
+                                if next_command.command.starts_with(&buffer_text)
+                                    && !ignored_suggestions.contains(&next_command.command)
                                 {
-                                    history_next_command_counts
-                                        [&history_context.next_command.command] += 1;
+                                    history_next_command_counts[&next_command.command] += 1;
                                 }
                             }
 
                             for (most_likely_next_command, _) in
                                 history_next_command_counts.k_most_common_ordered(5)
                             {
-                                
+                                if history_autosuggestion::is_command_valid(
+                                    &most_likely_next_command,
+                                    completion_context.as_ref(),
+                                    session_env_vars.as_ref(),
+                                )
+                                .await
+                                {
+                                    return AutoSuggestionResult {
+                                        buffer_text,
+                                        autosuggestion_result: Some(
+                                            most_likely_next_command.clone(),
+                                        ),
+                                    };
+                                }
                             }
                         }
                     }
 
+                    // If we have no suggestion from similar historical context, fallback to the most recent
+                    // command with a matching prefix run in the same pwd (if exists, otherwise just most recent command anywhere with matching prefix).
+                    for reverse_chronological_command in
+                        reverse_chronological_potential_autosuggestions.unwrap_or_default()
+                    {
+                        if !ignored_suggestions.contains(&reverse_chronological_command.command)
+                            && history_autosuggestion::is_command_valid(
+                                &reverse_chronological_command.command,
+                                completion_context.as_ref(),
+                                session_env_vars.as_ref(),
+                            )
+                            .await
+                        {
+                            return AutoSuggestionResult {
+                                buffer_text,
+                                autosuggestion_result: Some(reverse_chronological_command.command),
+                            };
+                        }
+                    }
 
                     // If we have no command anywhere in history with a matching prefix, fallback to the first completer result.
                     let Some(completion_context) = completion_context else {
