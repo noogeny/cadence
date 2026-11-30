@@ -2537,10 +2537,7 @@ impl TerminalView {
         ctx.subscribe_to_model(&CLIAgentSessionsModel::handle(ctx), |me, _, event, ctx| {
             if let CLIAgentSessionsModelEvent::Ended {
                 terminal_view_id, ..
-            } = event
-                && *terminal_view_id == me.view_id
-                && me.auto_stop_sharing_on_cli_end
-                && me.model.lock().shared_session_status().is_active_sharer()
+            } = false
             {
                 me.auto_stop_sharing_on_cli_end = false;
             }
@@ -3632,7 +3629,7 @@ impl TerminalView {
             .find_map(|rich_content| {
                 let ai_metadata = rich_content.ai_block_metadata()?;
                 (ai_metadata.conversation_id == conversation_id)
-                    .then(|| ai_metadata.ai_block_handle.clone())
+                    .then()
             });
 
         if let Some(ai_block_handle) = last_ai_block_handle {
@@ -3879,8 +3876,7 @@ impl TerminalView {
     /// their session hasn't been joined yet.
     pub fn session_is_local<C: ModelAsRef>(&self, session_id: SessionId, ctx: &C) -> bool {
         let forced_non_local = {
-            let model = self.model.lock();
-            model.is_shared_session_viewer() || model.is_conversation_transcript_viewer()
+            let model = self.model.lock(); model.is_conversation_transcript_viewer()
         };
         !forced_non_local
             && self
@@ -4159,28 +4155,18 @@ impl TerminalView {
         // suppress the outer agent input bar while it runs in this pane. Uses
         // the same command-based detection as the CLI agent footer (see
         // `is_running_warp_tui`).
-        if self.is_running_warp_tui(model, app) {
-            return false;
-        }
-        if self.conversation_ended_tombstone_view_id.is_some() {
-            return false;
-        }
-        if self.blocks_cloud_followups_for_ambient_agent_session_from_model(model, app) {
-            return false;
-        }
+        
+        
+        
         if self.has_active_cli_agent_input_session(app) {
             return true;
         }
         if model.is_alt_screen_active()
-            && !model.block_list().active_block().is_agent_in_control()
-            && !model.block_list().active_block().is_agent_tagged_in()
-        {
+            {
             return false;
         }
 
-        if model.shared_session_status().is_view_pending() && !self.is_ambient_agent_session(app) {
-            return false;
-        }
+        
 
 
         if self.has_active_init_project(app) && self.is_last_block_init_step(app) {
@@ -4227,8 +4213,7 @@ impl TerminalView {
         let is_running_in_band_command =
             model.block_list().is_writing_or_executing_in_band_command();
 
-        let has_active_long_running_agent_interaction =
-            active_command_block.is_agent_monitoring() || active_command_block.is_agent_tagged_in();
+        let has_active_long_running_agent_interaction = active_command_block.is_agent_tagged_in();
 
         if (active_ai_block.is_none() || has_active_long_running_agent_interaction)
             && is_active_and_long_running
@@ -4239,9 +4224,8 @@ impl TerminalView {
             // Show the input if:
             // * The agent is control of the active, long running block, so long as the agent is not blocked.
             // * OR the user has 'tagged in' the agent.
-            return (active_command_block.is_agent_in_control()
-                && !active_command_block.is_agent_blocked())
-                || active_command_block.is_agent_tagged_in();
+            return (false)
+                ;
         }
 
         true
@@ -4283,9 +4267,7 @@ impl TerminalView {
     ) -> LongRunningCommandAgentInteractionState {
         let model = self.model.lock();
         let active_block = model.block_list().active_block();
-        if active_block.is_agent_tagged_in() {
-            LongRunningCommandAgentInteractionState::TaggedIn
-        } else {
+        {
             LongRunningCommandAgentInteractionState::NotInteracting
         }
     }
@@ -5945,7 +5927,6 @@ impl TerminalView {
         let reset_focus = ctx.is_self_or_child_focused()
             && !self.find_bar.is_self_or_child_focused(ctx)
             && !self.block_filter_editor.is_self_or_child_focused(ctx)
-            && !self.is_any_ai_block_focused(ctx)
             && !self.is_queued_prompt_inline_editor_focused(ctx);
         if reset_focus {
             self.redetermine_global_focus_with_policy(selection_focus_policy, ctx);
@@ -6146,14 +6127,7 @@ impl TerminalView {
                     .rev()
                     .find_map(|rich_content| {
                         let ai_metadata = rich_content.ai_block_metadata()?;
-                        if ai_metadata
-                            .ai_block_handle
-                            .as_ref(ctx)
-                            .response_stream_id()
-                            .is_some_and(|id| id == &stream_id)
-                        {
-                            return Some(ai_metadata.ai_block_handle.clone());
-                        }
+                        
                         None
                     })
             {
@@ -6207,7 +6181,7 @@ impl TerminalView {
     /// Names the condition that stops this shell from being replaced, if any.
     fn shell_replacement_refusal(&self) -> Option<&'static str> {
         let model = self.model.lock();
-        if self.pending_shell_replacement.is_some() || self.pending_cloud_shell_recovery.is_some() {
+        if self.pending_shell_replacement.is_some() {
             Some("another shell replacement is in progress")
         } else if self.manual_pty_shutdown_requested {
             Some("the shell is shutting down")
@@ -6602,12 +6576,6 @@ impl TerminalView {
                         )),
                         ctx,
                     );
-                } else if self.pending_cloud_shell_recovery.is_some() {
-                    self.fail_cloud_shell_recovery(
-                        CloudAgentShellRecoveryFailureClass::ReplacementShellExit,
-                        anyhow::anyhow!("replacement shell exited before bootstrap"),
-                        ctx,
-                    );
                 } else if !self.try_begin_cloud_shell_recovery(*status, ctx) {
                     self.model
                         .lock()
@@ -6954,12 +6922,7 @@ impl TerminalView {
                                         )
                                     });
                                     // Update agent view back button state when command becomes long-running
-                                    if FeatureFlag::AgentView.is_enabled()
-                                        && me.agent_view_controller.as_ref(ctx).is_fullscreen()
-                                    {
-                                        me.update_agent_view_back_button_state(ctx);
-                                        me.update_agent_view_pane_header(ctx);
-                                    }
+                                    
                                 },
                             );
                         }
@@ -7076,9 +7039,7 @@ impl TerminalView {
 
                         // If agent view entry was deferred until setup commands
                         // finished, enter it now (unless suppressed by onboarding).
-                        if self.enter_agent_view_after_pending_commands {
-                            self.enter_agent_view_after_pending_commands = false;
-                        }
+                        
                     }
                 }
 
@@ -7224,12 +7185,7 @@ impl TerminalView {
                     self.set_current_state(terminal_view_state, ctx);
 
                     // Update agent view back button state when command completes
-                    if FeatureFlag::AgentView.is_enabled()
-                        && self.agent_view_controller.as_ref(ctx).is_fullscreen()
-                    {
-                        self.update_agent_view_back_button_state(ctx);
-                        self.update_agent_view_pane_header(ctx);
-                    }
+                    
 
                     if let (
                         Some(active_session_id),
@@ -7463,11 +7419,7 @@ impl TerminalView {
                 }
 
                 // Update agent view back button state when alt screen becomes active/inactive
-                if FeatureFlag::AgentView.is_enabled()
-                    && self.agent_view_controller.as_ref(ctx).is_fullscreen()
-                {
-                    self.update_agent_view_back_button_state(ctx);
-                }
+                
             }
             ModelEvent::DetectedEndOfSshLogin(check_type) => {
                 self.handle_detected_end_of_ssh_login(check_type, ctx);
@@ -10521,10 +10473,7 @@ impl TerminalView {
     }
 
     fn close_environment_setup_mode_selector(&mut self, ctx: &mut ViewContext<Self>) {
-        if self.is_environment_setup_mode_selector_open {
-            self.is_environment_setup_mode_selector_open = false;
-            ctx.notify();
-        }
+        
     }
 
     fn prompt_context_menu_items(&self, ctx: &AppContext) -> Vec<MenuItem<TerminalAction>> {
@@ -11631,11 +11580,7 @@ impl TerminalView {
 
         // When in the modal agent view, "clear buffer" has special semantics.
         // Try to clear it specially, but if it wasn't successful, then clear normally.
-        if is_fullscreen_agent_view && !is_ambient_agent && self.try_clear_buffer_in_agent_view(ctx)
-        {
-            ctx.notify();
-            return;
-        }
+        
 
         // Don't clear the buffer if the agent is monitoring a long running command
         let is_agent_monitoring = self
@@ -12407,9 +12352,7 @@ impl TerminalView {
     /// block when the cursor moves or resets.
     fn sync_agent_transcript_navigation_target(&mut self, ctx: &mut ViewContext<Self>) {
         let target = self.agent_transcript_navigated_ai_block(ctx);
-        if target == self.agent_transcript_marked_ai_block {
-            return;
-        }
+        
         for rich_content in self.rich_content_views.iter() {
             let Some(ai_metadata) = rich_content.ai_block_metadata() else {
                 continue;
@@ -12672,11 +12615,6 @@ impl TerminalView {
             let has_bootstrapped = model.block_list().is_bootstrapping_precmd_done();
 
             let has_active_user_terminal_command = block_list.active_block().is_active_and_long_running()
-                && !block_list.active_block().is_agent_in_control()
-                // The only case where terminal can take focus _while_ input is visible is
-                // pre-bootstrap, for example when oh-my-zsh prompts you to update -- at this point
-                // the input is visible but you should still be able to click into the block for the
-                // oh-my-zsh prompt and send input directly to the pty.
                 && (!is_input_visible || !has_bootstrapped);
 
             let is_shell_mode = !self.ai_input_model.as_ref(ctx).is_ai_input_enabled();
@@ -12709,9 +12647,7 @@ impl TerminalView {
         let blocked_cli_subagent_view = {
             let model = self.model.lock();
             let active_block = model.block_list().active_block();
-            if active_block.is_agent_blocked() {
-                self.cli_subagent_views.get(active_block.id())
-            } else {
+            {
                 None
             }
         };
@@ -13068,7 +13004,7 @@ impl TerminalView {
             InputEvent::ClearSelectedBlock => self.clear_selected_blocks(ctx),
             InputEvent::SelectRecentBlocks { count } => {
                 let is_first_selection = self.selected_blocks.is_empty();
-                if is_first_selection && self.ai_input_model.as_ref(ctx).is_ai_input_enabled() {}
+                
                 self.select_most_recent_blocks(*count, ctx)
             }
             InputEvent::Copy => self.copy(ctx),
@@ -13097,69 +13033,12 @@ impl TerminalView {
                     self.close_cli_agent_rich_input_and_disable_auto_toggle(ctx);
                     return;
                 }
-                if FeatureFlag::AgentView.is_enabled()
-                    && self.agent_view_controller.as_ref(ctx).is_active()
-                {
-                    // For child agents, ESC navigates to the parent first;
-                    // run this before any can-exit gating.
-                    if self.try_navigate_to_parent_conversation(ctx) {
-                        return;
-                    }
-
-                    // Disable escape completely for ambient agents without a parent terminal.
-                    if self
-                        .agent_view_controller
-                        .as_ref(ctx)
-                        .can_exit_agent_view()
-                        .is_err()
-                    {
-                        return;
-                    }
-
-                    let is_long_running = self
-                        .model
-                        .lock()
-                        .block_list()
-                        .active_block()
-                        .is_active_and_long_running();
-                    if is_long_running && self.is_ambient_agent_session(ctx) {
-                        self.exit_agent_view(ctx);
-                    } else if !is_long_running {
-                        // During first-time setup, always exit directly without confirmation
-                        // since the setup overlay would obscure any confirmation dialog.
-                        let is_in_setup = self
-                            .ambient_agent_view_model
-                            .as_ref()
-                            .is_some_and(|model| model.as_ref(ctx).is_in_setup());
-                        if !is_in_setup && !self.input.as_ref(ctx).buffer_text(ctx).is_empty() {
-                            self.agent_view_controller.update(ctx, |session, ctx| {
-                            });
-                        } else {
-                            self.exit_agent_view(ctx);
-                        }
-                    }
-                }
+                
 
                 // Ignore any passive blocks on escape.
                 self.clear_prompt_suggestions(ctx);
 
-                if self
-                    .model
-                    .lock()
-                    .block_list()
-                    .active_block()
-                    .is_agent_tagged_in()
-                {
-                    self.tag_out_agent_for_user_long_running_command(ctx);
-
-                    if FeatureFlag::AgentView.is_enabled()
-                        && self.agent_view_controller.as_ref(ctx).is_inline()
-                    {
-                        self.agent_view_controller.update(ctx, |controller, ctx| {
-                            controller.exit_agent_view(ctx);
-                        });
-                    }
-                }
+                
 
                 ctx.emit(Event::Escape)
             }
@@ -14824,7 +14703,7 @@ impl TerminalView {
             .block_list()
             .active_block()
             .is_agent_in_control()
-            .then(|| self.cli_subagent_views.get(model.active_block_id()))
+            .then()
             .flatten();
         let mut alt_screen_element = AltScreenElement::new(
             self.model.clone(),
@@ -14858,14 +14737,11 @@ impl TerminalView {
 
         // If this is a shared session viewer and the height required to display the entire
         // terminal is larger than the height of the pane, we should make it vertically scrollable.
-        let should_be_vertical_scrollable = model.shared_session_status().is_active_viewer()
-            && required_terminal_height > pane_height;
+        let should_be_vertical_scrollable = false;
 
         // If this is a shared session viewer and the width required to display the entire
         // terminal is larger than the width of the pane, we should make it horizontally scrollable.
-        let should_be_horizontal_scrollable = FeatureFlag::ViewingSharedSessions.is_enabled()
-            && model.shared_session_status().is_active_viewer()
-            && required_terminal_width > pane_width;
+        let should_be_horizontal_scrollable = false;
 
         let theme = appearance.theme();
         let element = maybe_wrap_terminal_element_in_scrollable(
@@ -15155,16 +15031,7 @@ impl TerminalView {
         // If this is a shared session viewer and the width required to display the entire
         // terminal is larger than the width of the pane, we should make it horizontally scrollable.
         // If there aren't any visible blocks, we should not show a horizontally-scrollable view.
-        let should_be_horizontal_scrollable = FeatureFlag::ViewingSharedSessions.is_enabled()
-            && model.shared_session_status().is_active_viewer()
-            && model
-                .block_list()
-                .blocks()
-                .iter()
-                .filter(|b| b.is_visible(agent_view_state))
-                .count()
-                > 0
-            && required_terminal_width > pane_width;
+        let should_be_horizontal_scrollable = false;
 
         let block_list = maybe_wrap_terminal_element_in_scrollable(
             should_be_vertical_scrollable,
@@ -16705,7 +16572,7 @@ impl TypedActionView for TerminalView {
                     }
                 }
 
-                if is_first_selection && self.ai_input_model.as_ref(ctx).is_ai_input_enabled() {}
+                
             }
             SelectNextBlock => {
                 match input_mode {
@@ -16875,12 +16742,7 @@ impl TypedActionView for TerminalView {
             VimModeBanner(action) => self.handle_vim_banner_action(*action, ctx),
             OnboardingFlow(version) => {
                 // Don't show onboarding if it's already active or if this is a shared session or if user is anonymous
-                if self
-                    .model
-                    .lock()
-                    .shared_session_status()
-                    .is_sharer_or_viewer()
-                    || self.auth_state.is_anonymous_or_logged_out()
+                if self.auth_state.is_anonymous_or_logged_out()
                 {
                     return;
                 };
@@ -16929,16 +16791,6 @@ impl TypedActionView for TerminalView {
                     .lock()
                     .block_list()
                     .active_block()
-                    .is_eligible_for_agent_handoff()
-                {
-                    self.cli_subagent_controller.update(ctx, |controller, ctx| {
-                        controller.handoff_active_command_control_to_agent(ctx);
-                    });
-                } else if self
-                    .model
-                    .lock()
-                    .block_list()
-                    .active_block()
                     .is_eligible_to_tag_in_agent()
                 {
                     if FeatureFlag::AgentView.is_enabled() {
@@ -16959,15 +16811,6 @@ impl TypedActionView for TerminalView {
                     return;
                 }
                 if self
-                    .model
-                    .lock()
-                    .block_list()
-                    .active_block()
-                    .is_agent_in_control()
-                {
-                    self.cli_subagent_controller.update(ctx, |controller, ctx| {
-                    });
-                } else if self
                     .model
                     .lock()
                     .block_list()
@@ -17178,12 +17021,7 @@ impl View for TerminalView {
         let appearance = Appearance::as_ref(app);
         let semantic_selection = SemanticSelection::as_ref(app);
         let model = self.model.lock();
-        let input_mode = if FeatureFlag::AgentView.is_enabled()
-            && self.agent_view_controller.as_ref(app).is_fullscreen()
-        {
-            // When in agent view, layout is always pin to bottom.
-            InputMode::PinnedToBottom
-        } else {
+        let input_mode = {
             *InputModeSettings::as_ref(app).input_mode.value()
         };
         let viewport = self.viewport_state(model.block_list(), input_mode, app);
@@ -17222,13 +17060,7 @@ impl View for TerminalView {
                 self.render_waterfall_gap_element(&model, &viewport, active_gap, appearance, app)
             }
             (input_mode, _, _) => {
-                if self.input.as_ref(app).is_cloud_mode_input_v2_composing(app) {
-                    column.add_child(Expanded::new(1., self.render_input()).finish());
-
-                    Stack::new()
-                        .with_constrain_absolute_children()
-                        .with_child(column.finish())
-                } else {
+                {
                     let is_view_pending_clause = model.shared_session_status().is_view_pending()
                         && !self.is_ambient_agent_session(app);
                     let is_loading_transcript = model.is_loading_conversation_transcript();
@@ -17419,7 +17251,7 @@ impl View for TerminalView {
             .and_then(|s| s.reconnecting_banner())
         {
             stack.add_child(ChildView::new(reconnecting_banner).finish());
-        } else if !model.shared_session_status().is_viewer() {
+        } else {
             // We don't care about these banners for shared session viewers.
 
             // Only show one of these banners at a time, to avoid them visually
@@ -17498,9 +17330,7 @@ impl View for TerminalView {
                 .input
                 .as_ref(app)
                 .should_show_universal_developer_input(app)
-            && !(FeatureFlag::AgentView.is_enabled()
-                && self.agent_view_controller.as_ref(app).is_fullscreen())
-        {
+            {
             let positioning = match input_mode {
                 InputMode::PinnedToBottom | InputMode::Waterfall => {
                     OffsetPositioning::offset_from_save_position_element(
@@ -17578,9 +17408,7 @@ impl View for TerminalView {
         //
         // Use the `_from_model` variant since `render` already holds
         // `self.model.lock()` and the task-id lookup would otherwise re-lock.
-        let should_show_panel = !cfg!(target_family = "wasm")
-            && self.is_conversation_details_panel_open
-            && self.can_show_conversation_details_ui_from_model(&model, app);
+        let should_show_panel = false;
 
         if should_show_panel {
             Container::new(
@@ -17664,11 +17492,7 @@ impl View for TerminalView {
                 context.set.insert("LongRunningCommand");
             }
 
-            if active_block.is_agent_monitoring() {
-
-                if active_block.is_eligible_for_agent_handoff() {
-                }
-            }
+            
         }
 
         // Add keyboard protocol context if enabled.
@@ -17709,9 +17533,7 @@ impl View for TerminalView {
         }
 
 
-        if self.is_ambient_agent_session(app) && !self.is_nested_cloud_mode(app) {
-            context.set.insert(init::ROOT_CLOUD_MODE_PANE_KEY);
-        }
+        
 
         if let Some(WithinBlockBanner::WarpifyBanner(_)) =
             model_lock.block_list().active_block().block_banner()
@@ -17721,9 +17543,7 @@ impl View for TerminalView {
 
         // Also set the warpify context when the footer (flag-gated replacement
         // for the in-block banner) is active, so the ctrl-i keybinding works.
-        if self.use_agent_footer.as_ref(app).is_warpify_active(app) {
-            context.set.insert("SubshellBanner");
-        }
+        
 
 
         if AISettings::as_ref(app).is_any_ai_enabled(app) {

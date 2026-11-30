@@ -3720,8 +3720,7 @@ impl Element for BlockListElement {
                             is_bottom_of_continuous_selection,
                         );
 
-                        let can_be_ai_context = self.ai_render_context.borrow().is_ai_input_enabled
-                            && block.can_be_ai_context(transcript_scope);
+                        let can_be_ai_context = false;
 
                         ctx.scene
                             .draw_rect_with_hit_recording(RectF::new(
@@ -4201,15 +4200,7 @@ impl Element for BlockListElement {
                 .iter()
                 .flat_map(|selection| self.segment_blocklist_selection(selection, block_list));
 
-            let text_selection_color = if self
-                .ai_render_context
-                .borrow()
-                .has_pending_context_selected_text
-            {
-                self.warp_theme
-                    .text_selection_as_context_color()
-                    .into_solid()
-            } else {
+            let text_selection_color = {
                 self.warp_theme.text_selection_color().into_solid()
             };
 

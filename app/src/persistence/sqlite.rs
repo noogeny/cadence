@@ -997,9 +997,7 @@ fn save_pane_state(
 
     match &snapshot.contents {
         LeafContents::Terminal(terminal_snapshot) => {
-            let conversation_ids = if terminal_snapshot.conversation_ids_to_restore.is_empty() {
-                None
-            } else {
+            let conversation_ids = {
                 let ids: Vec<String> = terminal_snapshot
                     .conversation_ids_to_restore
                     .iter()

@@ -2701,10 +2701,7 @@ impl PaneGroup {
     pub fn close_pane_with_confirmation(&mut self, pane_id: PaneId, ctx: &mut ViewContext<Self>) {
         // Child agent panes are just hidden when closed, so skip the
         // "process running" warning—it doesn't apply.
-        if self.is_child_agent_pane(pane_id) {
-            self.close_pane(pane_id, ctx);
-            return;
-        }
+        
 
 
         let summary = UnsavedStateSummary::for_pane(self, pane_id, ctx);
@@ -2749,7 +2746,7 @@ impl PaneGroup {
     fn discard_pane(&mut self, pane_id: PaneId, ctx: &mut ViewContext<Self>) {
         // Skip ownership transfer for child agent panes (their view
         // canonically owns the conversation).
-        if !self.is_child_agent_pane(pane_id) {
+        {
             self.transfer_child_agent_conversations_to_parents_on_close(pane_id, ctx);
         }
 
@@ -2816,37 +2813,7 @@ impl PaneGroup {
         // destroyed; future pill clicks re-host the same view. The view
         // keeps ownership of its conversation, so we skip the
         // transfer-on-close step below.
-        if self.is_child_agent_pane(pane_id) {
-            // Revert the swap if the child is currently swapped in.
-            if self.panes.original_pane_for_replacement(pane_id).is_some() {
-                self.panes.revert_temporary_replacement(pane_id);
-            }
-            // Or remove the child from the tree if it was split off.
-            else if self.panes.is_pane_in_tree(pane_id) && !self.panes.remove(pane_id) {
-                report_error!("close_pane: failed to remove split-off child pane from tree");
-            }
-            // Drop any leftover swap entry recording this child as the
-            // original side. Otherwise a later revert of the surviving
-            // sibling could resurrect the just-closed pane.
-            self.panes.remove_hidden_pane(pane_id);
-
-            // Clear the split-off marker so the next reveal renders pills
-            // rather than breadcrumbs.
-            if let Some(terminal_view) = self.terminal_view_from_pane_id(pane_id, ctx) {
-                terminal_view.update(ctx, |view, ctx| {
-                    view.clear_orchestration_split_off(ctx);
-                });
-            }
-            self.focus_next_terminal_pane_and_activate_session(
-                pane_id,
-                PaneRemovalReason::Close,
-                ctx,
-            );
-            self.handle_pane_count_change(ctx);
-            ctx.emit(Event::TerminalViewStateChanged);
-            ctx.emit(Event::AppStateChanged);
-            return;
-        }
+        
 
         // Best-effort: re-bind any child conversations on this view back
         // to the pane that owns their parent so the pill bar keeps
@@ -2943,11 +2910,7 @@ impl PaneGroup {
         // Child agent panes go through the normal close path so the
         // underlying view is preserved (the temp-replacement close path
         // would destroy it).
-        if self.is_child_agent_pane(pane_id) {
-            self.close_pane(pane_id, ctx);
-            ctx.emit(Event::FocusPane { pane_to_focus });
-            return;
-        }
+        
 
         // Check if this is a temporary replacement that should be reverted
         if self.panes.is_temporary_replacement(pane_id) {

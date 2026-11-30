@@ -788,9 +788,7 @@ impl DisplayChipMenu {
 
                         let is_selected = index == selected_index && !is_footer_hovered;
 
-                        let font_size = if matches!(chip_menu_type, ChipMenuType::Environments) {
-                            ENV_MENU_ITEM_FONT_SIZE
-                        } else {
+                        let font_size = {
                             appearance.ui_font_size()
                         };
                         let icon_size = font_size * 0.8; // Icon slightly smaller than text
@@ -822,36 +820,7 @@ impl DisplayChipMenu {
                             Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center);
 
                         let icon_gap = 8.;
-                        if matches!(chip_menu_type, ChipMenuType::Environments) {
-                            if let Some(icon) = item.icon(app) {
-                                let icon_slot_size = ENV_MENU_ICON_SLOT_SIZE;
-                                let glyph_size = ENV_MENU_ICON_SIZE;
-
-                                let icon_glyph = ConstrainedBox::new(
-                                    icon.to_warpui_icon(Fill::Solid(main_text)).finish(),
-                                )
-                                .with_width(glyph_size)
-                                .with_height(glyph_size)
-                                .finish();
-
-                                let icon_slot = ConstrainedBox::new(
-                                    Flex::row()
-                                        .with_main_axis_alignment(MainAxisAlignment::Center)
-                                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                                        .with_child(icon_glyph)
-                                        .finish(),
-                                )
-                                .with_width(icon_slot_size)
-                                .with_height(icon_slot_size)
-                                .finish();
-
-                                left_side.add_child(
-                                    Container::new(icon_slot)
-                                        .with_margin_right(icon_gap)
-                                        .finish(),
-                                );
-                            }
-                        } else if let Some(icon) = item.icon(app) {
+                        if let Some(icon) = item.icon(app) {
                             left_side.add_child(
                                 Container::new(
                                     ConstrainedBox::new(
@@ -914,8 +883,7 @@ impl DisplayChipMenu {
                             .with_horizontal_padding(item_horizontal_padding)
                             .with_vertical_padding(item_vertical_padding);
 
-                        if !matches!(chip_menu_type, ChipMenuType::Environments)
-                            && (is_selected || index < filtered_items_length - 1)
+                        if (is_selected || index < filtered_items_length - 1)
                         {
                             container = container.with_border(Border::bottom(1.0));
                         }

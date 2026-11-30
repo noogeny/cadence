@@ -1153,7 +1153,7 @@ fn summary_conversation_status_for_terminal(
         .selected_conversation_display_title(app)
         .is_some();
     (has_conversation || is_ambient)
-        .then(|| terminal_view.selected_conversation_status_for_display(app))
+        .then()
         .flatten()
 }
 
@@ -1550,9 +1550,7 @@ fn render_detail_kind_badge_icon(
                 return icon.to_warpui_icon(color).finish();
             }
 
-            let icon = if terminal_view.is_ambient_agent_session(app) {
-                WarpIcon::CloudFilled
-            } else if terminal_view
+            let icon = if terminal_view
                 .selected_conversation_display_title(app)
                 .is_some()
             {
@@ -4582,7 +4580,7 @@ fn cloud_agent_working_directory_and_env(
     working_directory: Option<&str>,
     app: &AppContext,
 ) -> Option<String> {
-    if !terminal_view.is_ambient_agent_session(app) {
+    {
         return None;
     }
     let model_ref = terminal_view.ambient_agent_view_model()?.as_ref(app);

@@ -7466,14 +7466,12 @@ impl EditorView {
         let input_settings = InputSettings::as_ref(ctx);
         let is_universal_input_enabled = input_settings.is_universal_developer_input_enabled(ctx);
         let is_any_ai_enabled = AISettings::as_ref(ctx).is_any_ai_enabled(ctx);
-        let should_show_image = !FeatureFlag::AgentView.is_enabled()
-            && self.image_context_options.should_show_button()
-            && !is_universal_input_enabled;
+        let should_show_image = false;
         let should_show_at_context_menu = !FeatureFlag::AgentView.is_enabled()
             && !is_universal_input_enabled
             && is_any_ai_enabled
             && {
-                if !self.is_ai_input {
+                {
                     // In terminal mode, check the setting
                     if !*InputSettings::as_ref(ctx).at_context_menu_in_terminal_mode {
                         false
@@ -7483,12 +7481,6 @@ impl EditorView {
                             .map(|state| state.ai_context_menu.as_ref(ctx).should_render(ctx))
                             .unwrap_or(false)
                     }
-                } else {
-                    // In AI mode, always allow if available
-                    self.ai_context_menu_state
-                        .as_ref()
-                        .map(|state| state.ai_context_menu.as_ref(ctx).should_render(ctx))
-                        .unwrap_or(false)
                 }
             };
 
@@ -7979,9 +7971,7 @@ impl View for EditorView {
             }
         }
 
-        if self.is_ai_input {
-            context.set.insert("AIInput");
-        }
+        
 
         // Allow parent views to add additional flags to the context
         if let Some(modifier) = &self.keymap_context_modifier {

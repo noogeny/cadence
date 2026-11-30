@@ -2126,7 +2126,7 @@ impl BlockList {
                         ..
                     } => {
                         let is_hidden = transcript_scope.is_conversation()
-                            && !banner.banner_type.is_visible_in_agent_view();
+                            ;
                         new_sum_tree.push(BlockHeightItem::InlineBanner {
                             banner: *banner,
                             height_when_visible: *height,

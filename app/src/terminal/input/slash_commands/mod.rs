@@ -415,12 +415,7 @@ impl Input {
                 // Without this, a fast `/agent` right after an ambient tombstone renders (before
                 // its async task fetch resolves) would fall through to `EnterAgentView` below and
                 // start a local conversation instead of the retained cloud one.
-                if self.block_submission_while_ambient_task_unresolved(
-                    self.ambient_agent_task_id(ctx),
-                    ctx,
-                ) {
-                    return true;
-                }
+                
 
                 let needs_session_attachment = {
                     let model = self.model.lock();
@@ -445,10 +440,6 @@ impl Input {
                     return true;
                 }
 
-                if !self
-                    .ai_context_model
-                    .as_ref(ctx)
-                    .can_start_new_conversation()
                 {
                     self.ephemeral_message_model.update(ctx, |model, ctx| {
                         let appearance = Appearance::handle(ctx).as_ref(ctx);
@@ -462,18 +453,7 @@ impl Input {
                 // Keybindings can be triggered reflexively while users are already in an active
                 // conversation, so we gate only this path behind a second-press confirmation.
                 // Typed `/agent`/`/new` and slash-menu execution stay single-step by design.
-                if trigger.is_keybinding() && self.agent_view_controller.as_ref(ctx).is_active() {
-                    let should_start_new_conversation =
-                        self.agent_view_controller.update(ctx, |controller, ctx| {
-                            controller
-                                .should_start_new_conversation_for_keybinding(command.name, ctx)
-                        });
-                    if !should_start_new_conversation {
-                        // Keep the current input/conversation untouched on first press; only the
-                        // ephemeral confirmation prompt should change.
-                        return true;
-                    }
-                }
+                
 
                 let prompt = argument.and_then(|argument| {
                     let trimmed = argument.trim();
@@ -508,19 +488,7 @@ impl Input {
                 ctx.emit(Event::CreateDockerSandbox);
             }
             SlashCommandKind::Conversations => {
-                if self.is_cloud_mode_input_v2_composing(ctx) {
-                    self.suggestions_mode_model.update(ctx, |model, ctx| {
-                        model.set_mode(InputSuggestionsMode::Closed, ctx);
-                    });
-                    self.clear_buffer_and_reset_undo_stack(ctx);
-                    if let Some(view) = self.cloud_mode_v2_history_menu_view.clone() {
-                        view.update(ctx, |v, ctx| {
-                            v.arm_initial_buffer_sync(ctx);
-                        });
-                    }
-                    ctx.dispatch_typed_action_deferred(InputAction::OpenInlineHistoryMenu);
-                    return true;
-                } else if FeatureFlag::AgentView.is_enabled() {
+                if FeatureFlag::AgentView.is_enabled() {
                     self.open_conversation_menu(ctx);
                 } else {
                     ctx.dispatch_typed_action(&TerminalAction::OpenConversationsPalette);
@@ -831,23 +799,16 @@ impl Input {
                 if !FeatureFlag::ListSkills.is_enabled() {
                     return false;
                 }
-                if self.is_cloud_mode_input_v2_composing(ctx) {
-                    return true;
-                }
+                
                 // Open the skill selector menu for invocation - skill command will be inserted into buffer
                 self.open_invoke_skill_selector(ctx);
             }
             SlashCommandKind::Host => {
-                if !self.is_cloud_mode_input_v2_composing(ctx) {
-                    return false;
-                }
-                // Only open the host selector when a default host is configured.
-                if self
-                    .host_selector()
-                    .is_none_or(|h| !h.as_ref(ctx).has_default_host())
                 {
                     return false;
                 }
+                // Only open the host selector when a default host is configured.
+                
                 self.suggestions_mode_model.update(ctx, |model, ctx| {
                     model.set_mode(InputSuggestionsMode::Closed, ctx);
                 });
@@ -856,7 +817,7 @@ impl Input {
                 return true;
             }
             SlashCommandKind::Harness => {
-                if !self.is_cloud_mode_input_v2_composing(ctx) {
+                {
                     // Defensive: the command is registered only when the V2 flag is on and its
                     // availability requires CLOUD_MODE_V2_COMPOSER, so this branch should be unreachable.
                     return false;
@@ -869,7 +830,7 @@ impl Input {
                 return true;
             }
             SlashCommandKind::Environment => {
-                if !self.is_cloud_mode_input_v2_composing(ctx) {
+                {
                     return false;
                 }
                 self.suggestions_mode_model.update(ctx, |model, ctx| {
@@ -880,16 +841,7 @@ impl Input {
                 return true;
             }
             SlashCommandKind::Model => {
-                if self.is_cloud_mode_input_v2_composing(ctx) {
-                    self.suggestions_mode_model.update(ctx, |model, ctx| {
-                        model.set_mode(InputSuggestionsMode::Closed, ctx);
-                    });
-                    self.clear_buffer_and_reset_undo_stack(ctx);
-                    self.agent_input_footer.update(ctx, |footer, ctx| {
-                        footer.open_v2_model_selector(ctx);
-                    });
-                    return true;
-                } else if trigger.is_keybinding() {
+                if trigger.is_keybinding() {
                 } else {
                     // Typed `/model`: the buffer holds the consumable command text.
                     // Just switch into the model selector; `set_mode` snapshots the
@@ -919,15 +871,7 @@ impl Input {
                 {
                     return false;
                 }
-                if self
-                    .model
-                    .lock()
-                    .shared_session_status()
-                    .is_sharer_or_viewer()
-                {
-                    show_error_toast("Session is already being shared".to_owned(), ctx);
-                    return true;
-                }
+                
                 ctx.emit(Event::StartRemoteControl);
             }
             SlashCommandKind::Cost => {
@@ -976,18 +920,6 @@ impl Input {
                     ctx.dispatch_typed_action_deferred(
                         WorkspaceAction::OpenLocalToCloudHandoffPane {
                             launch: Some(launch),
-                            environment_id: None,
-                            
-                        },
-                    );
-                } else if self.source_conversation_has_content(ctx) {
-                    // Empty `/handoff` with a non-empty source conversation:
-                    // dispatch the immediate empty-prompt handoff (continue /
-                    // snapshot rehydration); the workspace synthesizes the
-                    // launch and collects attachments.
-                    ctx.dispatch_typed_action_deferred(
-                        WorkspaceAction::OpenLocalToCloudHandoffPane {
-                            launch: None,
                             environment_id: None,
                             
                         },
@@ -1229,8 +1161,7 @@ impl Input {
         // enter the agent view.
         if FeatureFlag::AgentView.is_enabled()
             && command.auto_enter_ai_mode
-            && !self.agent_view_controller.as_ref(ctx).is_active()
-        {
+            {
             self.agent_view_controller.update(ctx, |controller, ctx| {
                 let _ = controller.try_enter_agent_view(
                     None,
@@ -1242,8 +1173,7 @@ impl Input {
             });
         }
 
-        let is_in_agent_view = FeatureFlag::AgentView.is_enabled()
-            && self.agent_view_controller.as_ref(ctx).is_active();
+        let is_in_agent_view = false;
         record_static_slash_command_accepted(command.name, is_in_agent_view, ctx);
         true
     }
