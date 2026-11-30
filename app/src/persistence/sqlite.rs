@@ -1103,7 +1103,7 @@ fn save_pane_state(
                     .as_ref()
                     .and_then(|shell| serde_json::to_string(shell).ok()),
                 
-                llm_model_override: terminal_snapshot.llm_model_override.clone(),
+                
                 
                 conversation_ids,
                 

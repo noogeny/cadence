@@ -417,7 +417,6 @@ fn emit_shared_session_viewer_input(view: &TerminalView, ctx: &mut ViewContext<T
     if !view.model.lock().is_shared_ambient_agent_session() {
         return;
     }
-    ctx.emit(TerminalViewEvent::SharedSessionViewerInput);
 }
 
 /// Send a Shutdown event to each PTY's event loop and waits for the

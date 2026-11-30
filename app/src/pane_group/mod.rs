@@ -4104,12 +4104,6 @@ impl PaneGroup {
                     // and view alive via this dormant subscription.
                     let weak_terminal_manager = terminal_manager.downgrade();
                     ctx.subscribe_to_view(&terminal_view, move |_, terminal_view, event, ctx| {
-                        if !matches!(
-                            event,
-                            crate::terminal::view::Event::AmbientAgentViewModelCreated
-                        ) {
-                            return;
-                        }
                         let Some(terminal_manager) = weak_terminal_manager.upgrade(ctx) else {
                             return;
                         };
