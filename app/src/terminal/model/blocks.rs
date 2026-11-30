@@ -708,26 +708,12 @@ impl BlockList {
             let mut processor = Processor::new();
 
             self.restored_session_ts = restored_blocks.last().and_then(|item| match item {
-                SerializedBlockListItem::Command { block } => block.completed_ts,
+                
             });
 
             for block in restored_blocks {
                 match block {
-                    SerializedBlockListItem::Command { block } => {
-                        // For session-restoration, we only want to restore blocks
-                        // that were completed.
-                        if block.start_ts.is_some() && block.completed_ts.is_some() {
-                            self.restore_block(
-                                block,
-                                BootstrapStage::RestoreBlocks,
-                                &mut processor,
-                            );
-                        } else {
-                            log::warn!(
-                                "Tried to restore a block that was either not started or not completed"
-                            );
-                        }
-                    }
+                    
                 }
             }
         }

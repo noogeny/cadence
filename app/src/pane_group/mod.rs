@@ -1537,30 +1537,6 @@ impl PaneGroup {
                     .map(PathBuf::from)
                     .filter(|path| path.is_dir());
 
-                // Filter conversation IDs to only include those that have task messages
-                // and are not entirely passive (ignored suggestions).
-                // This prevents showing the "Previous session" banner when there's nothing to restore
-                // and avoids restoring passive code diffs that the user never acted on.
-                let filtered_conversation_ids: Vec<AIConversationId> = terminal_snapshot
-                    .conversation_ids_to_restore
-                    .iter()
-                    .filter(|&conversation_id| {
-                        RestoredAgentConversations::handle(ctx).update(ctx, |store, _| {
-                            store
-                                .get_conversation(conversation_id)
-                                .is_some_and(|persisted_conv| {
-                                    // Filter conversations that contain no tasks.
-                                    if persisted_conv.all_tasks().next().is_none() {
-                                        return false;
-                                    }
-
-                                    // Filter conversations that are entirely passive.
-                                    !persisted_conv.is_entirely_passive()
-                                })
-                        })
-                    })
-                    .copied()
-                    .collect();
 
                 let conversation_restoration = {
                     let conversations = RestoredAgentConversations::handle(ctx)
@@ -1606,34 +1582,11 @@ impl PaneGroup {
                 let pane_id = terminal_pane_id.into();
                 pane_contents.insert(pane_id, Box::new(pane_data));
 
-                if let Some(llm_override) = &terminal_snapshot.llm_model_override
-                    && let Ok(llm_id) = serde_json::from_str::<LLMId>(llm_override)
-                {
-                    log::info!("Selecting base agent model {llm_id} (from terminal snapshot)");
-                    let scope = ResolvedTeamScope::from_scope(
-                        &UserWorkspaces::as_ref(ctx).team_context_for_view(ctx),
-                    );
-                    LLMPreferences::handle(ctx).update(ctx, |llm_prefs, ctx| {
-                        llm_prefs.update_preferred_agent_mode_llm(
-                            &scope,
-                            &llm_id,
-                            terminal_view_id,
-                            ctx,
-                        );
-                    });
-                }
 
                 if let Some(profile_id) = &terminal_snapshot.active_profile_id {
                     let profiles_model = AIExecutionProfilesModel::as_ref(ctx);
 
                     if profiles_model.get_profile_by_id(profile_id, ctx).is_some() {
-                        AIExecutionProfilesModel::handle(ctx).update(ctx, |profiles_model, ctx| {
-                            profiles_model.set_active_profile(
-                                terminal_view_id,
-                                profile_id.clone(),
-                                ctx,
-                            );
-                        });
                         log::info!(
                             "Restored active profile {profile_id:?} for terminal {terminal_view_id:?}"
                         );
@@ -1778,27 +1731,9 @@ impl PaneGroup {
 
                 let mut pending_task: Option<AmbientAgentTaskId> = None;
                 let (terminal_view, terminal_manager) = match restore_kind {
-                    AmbientRestoreKind::SharedSession { session_id } => {
-                        Self::create_shared_session_viewer(
-                            session_id, resources, view_size,
-                            true, // enable_orchestration_polling
-                            true, // is_ambient_agent
-                            ctx,
-                        )
-                    }
-                    AmbientRestoreKind::PendingRestoration { task_id } => {
-                        let (view, manager) = Self::create_loading_terminal_manager_and_view(
-                            resources,
-                            view_size,
-                            ctx.window_id(),
-                            ctx,
-                        );
-                        pending_task = Some(task_id);
-                        (view, manager)
-                    }
-                    AmbientRestoreKind::NewCloudConversation => {
-                        Self::create_ambient_agent_terminal(resources, view_size, ctx)
-                    }
+                    
+                    
+                    
                 };
 
                 let pane_data = TerminalPane::new(
@@ -1901,28 +1836,12 @@ impl PaneGroup {
                             content,
                             title,
                         } => {
-                            // Parse the document_id from string to AIDocumentId
-                            let doc_id = match AIDocumentId::try_from(document_id.as_str()) {
-                                Ok(id) => id,
-                                Err(err) => {
-                                    log::warn!("Failed to parse AI document ID: {err:#}");
-                                    continue;
-                                }
-                            };
 
                             // Apply persisted SQLite content on top of conversation-restored
                             // content. This handles user edits that weren't part of the
                             // conversation, and the cross-tab edge case where conversation
                             // restoration hasn't run yet.
                             if let Some(persisted_content) = &content {
-                                AIDocumentModel::handle(ctx).update(ctx, |model, ctx| {
-                                    model.apply_persisted_content(
-                                        doc_id,
-                                        persisted_content,
-                                        title.as_deref(),
-                                        ctx,
-                                    );
-                                });
                             }
 
                             let doc_version = AIDocumentVersion(version as usize);
@@ -1931,9 +1850,6 @@ impl PaneGroup {
                                 AIDocumentView::new(doc_id, doc_version, view_ctx)
                             });
 
-                            // Create the AIDocumentPane
-                            let pane: Box<dyn AnyPaneContent + 'static> =
-                                Box::new(AIDocumentPane::new(document_view.clone(), ctx));
 
                             let real_id = pane.as_pane().id();
                             result.0.replace_pane(placeholder_id, real_id, false);
@@ -1941,14 +1857,7 @@ impl PaneGroup {
                                 result.1.focused_pane = Some(real_id);
                             }
                             if let Some(title) = custom_vertical_tabs_title.as_deref() {
-                                pane.as_pane().pane_configuration().update(
-                                    ctx,
-                                    |configuration, ctx| {
-                                        configuration.set_custom_vertical_tabs_title(title, ctx);
-                                    },
-                                );
                             }
-                            pane_contents.insert(real_id, pane);
                         }
                     }
                 }
@@ -2563,35 +2472,7 @@ impl PaneGroup {
             me.discard_pane(*pane_id, ctx);
         });
 
-        ctx.subscribe_to_model(
-            &OrchestrationEventStreamer::handle(ctx),
-            |me, streamer, event, ctx| {
-                if let OrchestrationEventStreamerEvent::LocalChildHistoryPrepared {
-                    installation,
-                    conversation,
-                } = event
-                {
-                    me.install_local_child_history(&streamer, *installation, conversation, ctx);
-                }
-            },
-        );
 
-        // Catch-up share for children that existed before the parent
-        // started sharing — `inherit_share_for_local_child` only fires at
-        // child-pane creation time.
-        #[cfg(not(target_family = "wasm"))]
-        ctx.subscribe_to_model(
-            &BlocklistAIHistoryModel::handle(ctx),
-            |me, _, event, ctx| {
-                if let BlocklistAIHistoryEvent::LocalSharedSessionEstablished {
-                    conversation_id,
-                    ..
-                } = event
-                {
-                    me.transitively_share_existing_local_children(*conversation_id, ctx);
-                }
-            },
-        );
 
         let active_file_model = ctx.add_model(|_| ActiveFileModel::new());
 
@@ -3168,7 +3049,6 @@ impl PaneGroup {
                 continue;
             }
             terminal_view.update(ctx, |view, ctx| {
-                view.stop_sharing_session(SharedSessionActionSource::NonUser, ctx);
             });
         }
     }
@@ -3647,18 +3527,6 @@ impl PaneGroup {
             self.panes.remove_hidden_pane(child_pane_id);
             self.discard_pane(child_pane_id, ctx);
         }
-        // Drop any pending parent seed for the view being removed, aborting
-        // its retry timer so it can't fire after the pane is gone.
-        let parent_task_ids_to_remove: Vec<AmbientAgentTaskId> = self
-            .pending_parent_child_seeds
-            .iter()
-            .filter(|(_, seed)| {
-                BlocklistAIHistoryModel::as_ref(ctx)
-                    .terminal_surface_id_for_conversation(&seed.parent_conversation_id)
-                    .is_some_and(|tv_id| tv_id == parent_terminal_view_id)
-            })
-            .map(|(parent_task_id, _)| *parent_task_id)
-            .collect();
         for parent_task_id in parent_task_ids_to_remove {
             self.remove_pending_parent_child_seed(parent_task_id);
         }
@@ -4959,13 +4827,6 @@ impl PaneGroup {
             .cloned()
         {
             Some(view_model) => {
-                // Upfront ambient viewer (attach-to-running / restore): the model already
-                // exists at construction, so wire it immediately.
-                crate::terminal::view::ambient_agent::wire_ambient_agent_session_events(
-                    &terminal_manager,
-                    &view_model,
-                    ctx,
-                );
             }
             _ => {
                 if enable_orchestration_polling {
@@ -4993,11 +4854,6 @@ impl PaneGroup {
                         else {
                             return;
                         };
-                        crate::terminal::view::ambient_agent::wire_ambient_agent_session_events(
-                            &terminal_manager,
-                            &view_model,
-                            ctx,
-                        );
                     });
                 }
             }
@@ -5132,23 +4988,8 @@ impl PaneGroup {
             );
         }
         let restoration = match cloud_conversation {
-            CloudConversationData::Oz(conversation) => {
-                ConversationRestorationInNewPaneType::Historical {
-                    conversation: *conversation,
-                    should_use_live_appearance: true,
-                    ambient_agent_task_id: None,
-                }
-            }
-            CloudConversationData::CLIAgent(cli_conversation) => {
-                if !FeatureFlag::AgentHarness.is_enabled() {
-                    log::warn!("AgentHarness flag is disabled; ignoring CLI agent conversation");
-                    return false;
-                }
-                ConversationRestorationInNewPaneType::HistoricalCLIAgent {
-                    conversation: *cli_conversation,
-                    should_use_live_appearance: true,
-                }
-            }
+            
+            
         };
 
         // Get the initial working directory from the restored conversation.
@@ -5344,11 +5185,6 @@ impl PaneGroup {
         // Enter agent view if default session mode is Agent and AI is enabled
         if should_immediately_enter_agent_view {
             view.update(ctx, |terminal_view, ctx| {
-                terminal_view.enter_agent_view_for_new_conversation(
-                    None,
-                    AgentViewEntryOrigin::DefaultSessionMode,
-                    ctx,
-                );
             });
         }
 

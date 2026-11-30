@@ -71,16 +71,8 @@ impl GuiSlashCommandDataSource {
             team_context_resolver,
         } = args;
 
-        subscribe_to_shared_dependencies(
-            &active_session,
-            &cli_subagent_controller,
-            terminal_view_id,
-            Self::recompute_active_commands,
-            ctx,
-        );
         ctx.subscribe_to_model(&agent_view_controller, |me, _, event, ctx| match event {
-            AgentViewControllerEvent::EnteredAgentView { .. }
-            | AgentViewControllerEvent::ExitedAgentView { .. } => {
+            => {
                 me.recompute_active_commands(ctx);
             }
             _ => (),
@@ -192,13 +184,6 @@ impl GuiSlashCommandDataSource {
             availability |= Availability::CLOUD_MODE_V2_COMPOSER;
         }
 
-        // Setup debugging can start before a conversation exists, so its first prompt must not
-        // require an active conversation.
-        let is_retained_setup_failure_debug_pane = self
-            .ambient_agent_view_model
-            .as_ref()
-            .and_then(|model| model.as_ref(ctx).task_id())
-            .is_some_and(|task_id| is_retained_setup_failure_debug_editable_for_task(task_id, ctx));
 
         if is_retained_setup_failure_debug_pane {
             availability |= Availability::NOT_CLOUD_AGENT;

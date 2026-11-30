@@ -1152,8 +1152,6 @@ impl SettingsView {
             None
         };
 
-        // MCP Servers page
-        let mcp_servers_page_handle = ctx.add_typed_action_view(MCPServersSettingsPageView::new);
         ctx.subscribe_to_view(&mcp_servers_page_handle, |me, _, event, ctx| {
             me.handle_mcp_servers_page_event(event, ctx);
         });

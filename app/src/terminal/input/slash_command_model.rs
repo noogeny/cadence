@@ -161,8 +161,7 @@ impl SlashCommandModel {
             // In the new modality, slash commands _are_ accessible in the terminal view, which is
             // in locked shell mode if NLD is disabled.
             ctx.subscribe_to_model(ai_input_model, |me, _, event, ctx| match event {
-                BlocklistAIInputEvent::InputTypeChanged { config }
-                | BlocklistAIInputEvent::LockChanged { config } => {
+                => {
                     if config.is_locked {
                         if config.is_shell() && !me.is_disabled() {
                             let input_is_empty =
@@ -307,11 +306,6 @@ impl SlashCommandModel {
                     // mode, either locked or unlocked; if the input were locked to shell mode then the
                     // shared lifecycle would have short-circuited above.
                     self.ai_input_model.update(ctx, |input_model, ctx| {
-                        input_model.set_input_type(
-                            InputType::AI,
-                            Some(InputTypeAutoDetectionSource::SlashCommand),
-                            ctx,
-                        );
                     });
                 }
                 self.state = SlashCommandEntryState::SlashCommand(detected_command);
@@ -325,11 +319,6 @@ impl SlashCommandModel {
 
                 // Skill commands always require AI mode
                 self.ai_input_model.update(ctx, |input_model, ctx| {
-                    input_model.set_input_type(
-                        InputType::AI,
-                        Some(InputTypeAutoDetectionSource::SlashCommand),
-                        ctx,
-                    );
                 });
                 self.state = SlashCommandEntryState::SkillCommand(detected_skill);
             }
@@ -357,11 +346,6 @@ impl SlashCommandModel {
                     // handled appropriately. I am just making this change to preserve the existing
                     // product behavior (agent icon in NLD toggle becomes yellow).
                     self.ai_input_model.update(ctx, |input_model, ctx| {
-                        input_model.set_input_type(
-                            InputType::AI,
-                            Some(InputTypeAutoDetectionSource::SlashCommand),
-                            ctx,
-                        );
                     });
                 }
                 self.state = SlashCommandEntryState::Composing {

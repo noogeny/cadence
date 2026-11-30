@@ -113,30 +113,13 @@ impl PromptDisplay {
         // Subscribe to AI input model changes to trigger re-render when input mode changes
         ctx.subscribe_to_model(&ai_input_model, |_me, _model, event, ctx| {
             match event {
-                BlocklistAIInputEvent::InputTypeChanged { .. }
-                | BlocklistAIInputEvent::LockChanged { .. } => {
+                => {
                     // Trigger re-render to update chip visibility based on new input mode
                     ctx.notify();
                 }
             }
         });
 
-        // Subscribe todo list updates to refresh the todo list chip visibility
-        ctx.subscribe_to_model(
-            &BlocklistAIHistoryModel::handle(ctx),
-            |me, _, event, ctx| {
-                if let BlocklistAIHistoryEvent::UpdatedTodoList {
-                    terminal_surface_id,
-                    ..
-                } = event
-                {
-                    if *terminal_surface_id != me.terminal_view_id {
-                        return;
-                    }
-                    ctx.notify();
-                }
-            },
-        );
 
         ctx.subscribe_to_model(&agent_view_controller, |_, _, _, ctx| {
             ctx.notify();

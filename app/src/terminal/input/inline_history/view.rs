@@ -330,8 +330,7 @@ impl InlineHistoryMenuView {
         ctx.subscribe_to_model(
             &agent_view_controller,
             move |me, controller, event, ctx| match event {
-                AgentViewControllerEvent::EnteredAgentView { .. }
-                | AgentViewControllerEvent::ExitedAgentView { .. } => {
+                => {
                     // Only auto-rebuild tabs from `is_agent_view` when the
                     // caller did not supply tabs explicitly. Callers that
                     // pinned tabs (e.g. the cloud-mode V2 wrapper) want their
@@ -353,7 +352,7 @@ impl InlineHistoryMenuView {
                     }
                     me.menu_view.update(ctx, |_, ctx| ctx.notify());
                 }
-                AgentViewControllerEvent::ExitConfirmed { .. } => {}
+                
             },
         );
 

@@ -3817,26 +3817,12 @@ impl Element for BlockListElement {
                             is_current_block_selected_by_anyone = true;
                         }
                     }
-                    // Render their avatar in the top right of the block.
-                    let mut avatar_origin = vec2f(
-                        header_origin.x()
-                            + self.size_info.pane_width_px().as_f32()
-                            + self.horizontal_clipped_scroll_state.scroll_start().as_f32()
-                            - SELECTED_BLOCK_AVATAR_EDGE_OFFSET
-                            - SHARED_SESSION_AVATAR_DIAMETER,
-                        header_origin.y() - SHARED_SESSION_AVATAR_DIAMETER / 2.,
-                    );
                     // participant_ids_for_avatar_render is already sorted in reverse order,
                     // so the ordering will be consistent with the pane header as we go right to left.
                     for participant_id in participant_ids_for_avatar_render {
                         if let Some(avatar_element) = self.presence_avatars.get_mut(&participant_id)
                         {
                             avatar_element.paint(avatar_origin, ctx, app);
-                            avatar_origin.set_x(
-                                avatar_origin.x()
-                                    - SHARED_SESSION_AVATAR_DIAMETER
-                                    - SPACE_BETWEEN_SELECTED_BLOCK_AVATARS,
-                            );
                         } else {
                             log::warn!(
                                 "Should show avatar for shared session participant at selected block but avatar element was not found"
@@ -4148,15 +4134,9 @@ impl Element for BlockListElement {
                     // Specifically, if there is a banner, we want to draw the border
                     // iff it's not a shared session banner.
                     draw_border_above_block = match self.shared_session_banner_state {
-                        SharedSessionBanners::None => true,
-                        SharedSessionBanners::ActiveShare {
-                            started_banner_id, ..
-                        } => *banner_id != started_banner_id,
-                        SharedSessionBanners::LastShared {
-                            started_banner_id,
-                            ended_banner_id,
-                            ..
-                        } => *banner_id != started_banner_id && *banner_id != ended_banner_id,
+                        
+                        
+                        
                     };
 
                     grid_origin += vec2f(0., *height);

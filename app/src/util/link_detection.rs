@@ -595,24 +595,6 @@ pub(crate) fn collect_output_data_for_link_detection(
     let mut texts = Vec::new();
     let mut hyperlinks = Vec::new();
 
-    // Collect action texts (ReadFiles requests)
-    for (action_index, action) in output.actions().enumerate() {
-        if let AIAgentActionType::ReadFiles(ReadFilesRequest { locations }) = &action.action {
-            for (line_index, file_location) in locations.iter().enumerate() {
-                texts.push((
-                    file_location.to_user_message(
-                        shell_launch_data,
-                        current_working_directory,
-                        None,
-                    ),
-                    TextLocation::Action {
-                        action_index,
-                        line_index,
-                    },
-                ));
-            }
-        }
-    }
 
     // Collect output text sections and extract hyperlinks from formatted lines
     for (section_index, section) in output
@@ -621,57 +603,10 @@ pub(crate) fn collect_output_data_for_link_detection(
         .enumerate()
     {
         match section {
-            AIAgentTextSection::PlainText { text } => match &text.formatted_lines {
-                Some(formatted_lines) => {
-                    for (line_index, line) in formatted_lines.lines().iter().enumerate() {
-                        let location = TextLocation::Output {
-                            section_index,
-                            line_index,
-                        };
-                        texts.push((line.raw_text().to_owned(), location));
-
-                        let url_hyperlinks = line.hyperlinks();
-                        if !url_hyperlinks.is_empty() {
-                            hyperlinks.push((location, url_hyperlinks));
-                        }
-                    }
-                }
-                _ => {
-                    texts.push((
-                        text.text().to_owned(),
-                        TextLocation::Output {
-                            section_index,
-                            line_index: 0,
-                        },
-                    ));
-                }
-            },
-            AIAgentTextSection::Image { image } => {
-                texts.push((
-                    image.markdown_source.clone(),
-                    TextLocation::Output {
-                        section_index,
-                        line_index: 0,
-                    },
-                ));
-                texts.push((
-                    image.source.clone(),
-                    TextLocation::Output {
-                        section_index,
-                        line_index: 1,
-                    },
-                ));
-            }
-            AIAgentTextSection::MermaidDiagram { diagram } => {
-                texts.push((
-                    diagram.markdown_source.clone(),
-                    TextLocation::Output {
-                        section_index,
-                        line_index: 0,
-                    },
-                ));
-            }
-            AIAgentTextSection::Code { .. } | AIAgentTextSection::Table { .. } => {}
+            
+            
+            
+            => {}
         }
     }
 

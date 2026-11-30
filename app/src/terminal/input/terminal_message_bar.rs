@@ -64,11 +64,6 @@ impl TerminalInputMessageBar {
         ctx.subscribe_to_model(&input_buffer_model, |_, _, _, ctx| {
             ctx.notify();
         });
-        ctx.subscribe_to_model(&context_model, |_, _, event, ctx| {
-            if let BlocklistAIContextEvent::UpdatedPendingContext { .. } = event {
-                ctx.notify();
-            }
-        });
         ctx.subscribe_to_model(&suggestions_mode_model, |_, _, event, ctx| {
             let InputSuggestionsModeEvent::ModeChanged { .. } = event;
             ctx.notify();

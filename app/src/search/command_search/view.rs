@@ -230,10 +230,6 @@ impl CommandSearchView {
 
             if FeatureFlag::AgentMode.is_enabled() && AISettings::as_ref(ctx).is_any_ai_enabled(ctx)
             {
-                mixer.add_sync_source(
-                    AIQueriesDataSource::new(),
-                    HashSet::from([QueryFilter::PromptHistory]),
-                );
             }
 
             if History::as_ref(ctx).is_queryable(&session_id) {

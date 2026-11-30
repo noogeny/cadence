@@ -456,13 +456,6 @@ impl Input {
                             "cannot start new conversation while terminal command is running",
                         )
                         .with_text_color(appearance.theme().ansi_fg_red());
-                        model.show_ephemeral_message(
-                            EphemeralMessage::new(
-                                message,
-                                DismissalStrategy::Timer(ENTER_OR_EXIT_CONFIRMATION_WINDOW),
-                            ),
-                            ctx,
-                        );
                     });
                     return true;
                 }
@@ -494,7 +487,7 @@ impl Input {
                 ctx.emit(Event::EnterAgentView {
                     initial_prompt: prompt,
                     conversation_id: None,
-                    origin: AgentViewEntryOrigin::SlashCommand { trigger },
+                    
                 });
             }
             SlashCommandKind::CloudAgent => {
@@ -559,7 +552,6 @@ impl Input {
                     );
                     return true;
                 };
-                rename_conversation(conversation_id, argument.cloned().unwrap_or_default(), ctx);
             }
             SlashCommandKind::SetTabColor => {
                 let supported_options = || {
@@ -840,7 +832,6 @@ impl Input {
                     return false;
                 }
                 if self.is_cloud_mode_input_v2_composing(ctx) {
-                    self.apply_v2_slash_section_filter(CloudModeV2Section::Skills, ctx);
                     return true;
                 }
                 // Open the skill selector menu for invocation - skill command will be inserted into buffer
@@ -899,13 +890,6 @@ impl Input {
                     });
                     return true;
                 } else if trigger.is_keybinding() {
-                    // A keybinding may carry a pre-existing prompt in the buffer; open
-                    // like the model chip so the prompt is parked for search and
-                    // restored when a model is selected (or the selector is dismissed).
-                    self.open_model_selector_and_snapshot_prompt(
-                        InlineModelSelectorTab::BaseAgent,
-                        ctx,
-                    );
                 } else {
                     // Typed `/model`: the buffer holds the consumable command text.
                     // Just switch into the model selector; `set_mode` snapshots the
@@ -993,7 +977,7 @@ impl Input {
                         WorkspaceAction::OpenLocalToCloudHandoffPane {
                             launch: Some(launch),
                             environment_id: None,
-                            entry_point: HandoffEntryPoint::SlashCommand,
+                            
                         },
                     );
                 } else if self.source_conversation_has_content(ctx) {
@@ -1005,7 +989,7 @@ impl Input {
                         WorkspaceAction::OpenLocalToCloudHandoffPane {
                             launch: None,
                             environment_id: None,
-                            entry_point: HandoffEntryPoint::SlashCommand,
+                            
                         },
                     );
                 } else {
@@ -1067,13 +1051,6 @@ impl Input {
                     return true;
                 };
 
-                if !conversation_is_cloud_oz_for_slash_command(conversation_id, ctx) {
-                    show_error_toast(
-                        "/continue-locally is only available for cloud Oz conversations".to_owned(),
-                        ctx,
-                    );
-                    return true;
-                }
 
                 let destination =
                     ForkedConversationDestination::for_fork_trigger(trigger.is_cmd_or_ctrl_enter());
@@ -1191,17 +1168,6 @@ impl Input {
                 if should_queue {
                     let attachments = self.ai_context_model.update(ctx, |context_model, ctx| {
                         context_model.take_pending_attachments(ctx)
-                    });
-                    QueuedQueryModel::handle(ctx).update(ctx, |model, ctx| {
-                        model.append(
-                            conversation_id,
-                            QueuedQuery::new_with_attachments(
-                                prompt,
-                                QueuedQueryOrigin::QueueSlashCommand,
-                                attachments,
-                            ),
-                            ctx,
-                        );
                     });
                 } else {
                     // Not in progress: submit immediately as a regular (non-queued) user query so

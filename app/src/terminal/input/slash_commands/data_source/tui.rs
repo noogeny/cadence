@@ -50,13 +50,6 @@ impl TuiSlashCommandDataSource {
             team_context_resolver,
         } = args;
 
-        subscribe_to_shared_dependencies(
-            &active_session,
-            &cli_subagent_controller,
-            terminal_view_id,
-            Self::recompute_active_commands,
-            ctx,
-        );
 
         #[cfg(feature = "voice_input")]
         {

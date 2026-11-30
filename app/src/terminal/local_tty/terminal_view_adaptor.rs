@@ -159,15 +159,6 @@ fn accept_agent_prompt(
                 request.attachments.len()
             );
         }
-        PendingCliHarnessPromptQueue::handle(ctx).update(ctx, |queue, _ctx| {
-            queue.queue(
-                task_id,
-                QueuedCliHarnessPrompt {
-                    prompt: base.format_third_party_prompt(&request.prompt),
-                    participant_id: participant_id.clone(),
-                },
-            );
-        });
         return;
     }
 
@@ -221,19 +212,10 @@ pub(crate) fn terminal_view_restored_blocks(
         .filter(|blocks| !blocks.is_empty())
         .cloned()
         .or_else(|| match conversation_restoration {
-            Some(ConversationRestorationInNewPaneType::Historical { conversation, .. })
-            | Some(ConversationRestorationInNewPaneType::Forked { conversation, .. }) => {
+            => {
                 Some(conversation.to_serialized_blocklist_items())
             }
-            Some(ConversationRestorationInNewPaneType::Startup { conversations, .. }) => {
-                let mut items: Vec<_> = conversations
-                    .iter()
-                    .flat_map(|c| c.to_serialized_blocklist_items())
-                    .collect();
-                // Because there are multiple conversations that may have interleaved timestamps, we need to sort by start_ts
-                items.sort_by_key(|item| item.start_ts());
-                if items.is_empty() { None } else { Some(items) }
-            }
+            
             _ => None,
         })
 }
@@ -337,16 +319,6 @@ pub(crate) fn create_terminal_view_surface(
                 ctx,
             );
 
-            // Wire up TerminalView-specific session sharing (sharer setup, prompt/presence/LLM/
-            // input-mode/conversation broadcasts, agent-view registration, network status).
-            terminal_manager.session_sharer = wire_up_terminal_view_session_sharing(
-                view,
-                current_prompt,
-                prompt_type,
-                terminal_manager.model(),
-                window_id,
-                ctx,
-            );
         },
     }
 }
@@ -361,13 +333,6 @@ impl TerminalManager<TerminalView> {
         model: &Arc<FairMutex<TerminalModel>>,
         ctx: &mut AppContext,
     ) {
-        // Get all conversations for this terminal view
-        // Any conversation could be continued during session sharing
-        let conversations: Vec<AIConversation> = BlocklistAIHistoryModel::as_ref(ctx)
-            .all_live_conversations_for_terminal_surface(terminal_view.id())
-            .filter(|conv| conv.exchange_count() > 0)
-            .cloned()
-            .collect();
 
         if conversations.is_empty() {
             return;
@@ -383,10 +348,6 @@ impl TerminalManager<TerminalView> {
             .lock()
             .send_agent_conversation_replay_started_for_shared_session();
 
-        // Reconstruct and send all conversations' messages as ResponseEvent objects
-        // Exchanges are sorted chronologically to handle interleaved conversations
-        // Historical events use the original conversation token, so no need to pass forked_from.
-        let events = reconstruct_response_events_from_conversations(&conversations);
         for event in events {
             model
                 .lock()
@@ -510,16 +471,6 @@ impl TerminalManagerTrait for TerminalManager<TerminalView> {
             );
             let is_confirm_close_session =
                 *SessionSettings::as_ref(app).should_confirm_close_session;
-            self.view.update(app, |terminal_view, ctx| {
-                // This emits an event that is handled in [`Self::end_shared_session`].
-                // We still need to call this in order to emit a telemetry event.
-                terminal_view.stop_sharing_session(
-                    SharedSessionActionSource::Closed {
-                        is_confirm_close_session,
-                    },
-                    ctx,
-                )
-            });
             // The window could close before the event from above is processed, so directly stop sharing here.
             Self::end_shared_session(
                 &self.view,
