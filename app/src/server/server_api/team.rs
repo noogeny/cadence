@@ -5,10 +5,9 @@ use mockall::{automock, predicate::*};
 
 use super::ServerApi;
 use crate::auth::UserUid;
-use crate::cloud_object::CloudObjectEventEntrypoint;
 use crate::server::ids::ServerId;
 use crate::workspaces::team::{DiscoveryOptions, MembershipRole};
-use crate::workspaces::user_workspaces::{CreateTeamResponse, WorkspacesMetadataWithPricing};
+use crate::workspaces::user_workspaces::WorkspacesMetadataWithPricing;
 use crate::workspaces::workspace::WorkspaceUid;
 
 #[cfg_attr(test, automock)]
@@ -27,27 +26,6 @@ pub trait TeamClient: 'static + Send + Sync {
         &self,
         team_uid: ServerId,
         domain_uid: ServerId,
-    ) -> Result<WorkspacesMetadataWithPricing>;
-
-    async fn create_team(
-        &self,
-        name: String,
-        entrypoint: CloudObjectEventEntrypoint,
-        discoverable: Option<bool>,
-    ) -> Result<CreateTeamResponse>;
-
-    async fn remove_user_from_team(
-        &self,
-        user_uid: UserUid,
-        team_uid: ServerId,
-        entrypoint: CloudObjectEventEntrypoint,
-    ) -> Result<WorkspacesMetadataWithPricing>;
-
-    async fn leave_team(
-        &self,
-        user_uid: UserUid,
-        team_uid: ServerId,
-        entrypoint: CloudObjectEventEntrypoint,
     ) -> Result<WorkspacesMetadataWithPricing>;
 
     async fn join_team_with_team_discovery(
@@ -133,33 +111,6 @@ impl TeamClient for ServerApi {
         &self,
         _team_uid: ServerId,
         _domain_uid: ServerId,
-    ) -> Result<WorkspacesMetadataWithPricing> {
-        Err(anyhow!(LOCAL_ONLY_ERR))
-    }
-
-    async fn create_team(
-        &self,
-        _name: String,
-        _entrypoint: CloudObjectEventEntrypoint,
-        _discoverable: Option<bool>,
-    ) -> Result<CreateTeamResponse> {
-        Err(anyhow!(LOCAL_ONLY_ERR))
-    }
-
-    async fn remove_user_from_team(
-        &self,
-        _user_uid: UserUid,
-        _team_uid: ServerId,
-        _entrypoint: CloudObjectEventEntrypoint,
-    ) -> Result<WorkspacesMetadataWithPricing> {
-        Err(anyhow!(LOCAL_ONLY_ERR))
-    }
-
-    async fn leave_team(
-        &self,
-        _user_uid: UserUid,
-        _team_uid: ServerId,
-        _entrypoint: CloudObjectEventEntrypoint,
     ) -> Result<WorkspacesMetadataWithPricing> {
         Err(anyhow!(LOCAL_ONLY_ERR))
     }

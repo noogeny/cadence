@@ -12,8 +12,6 @@ use crate::ai::ambient_agents::{
 };
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::auth::AuthStateProvider;
-use crate::cloud_object::{Owner, ServerGuestSubject};
-use crate::drive::sharing::SharingAccessLevel;
 use crate::server::ids::ServerId;
 use crate::terminal::TerminalModel;
 use crate::terminal::view::ambient_agent::AmbientAgentViewModel;
@@ -345,57 +343,11 @@ pub(crate) fn conversation_access(
         return ConversationAccess::Unknown;
     };
 
-    let mut access_level = SharingAccessLevel::View;
-    match metadata.permissions.space {
-        Owner::User { user_uid } => {
-            let is_current_user_owner = user_uid == current_user_uid;
-            if is_current_user_owner {
-                access_level = access_level.max(SharingAccessLevel::Full);
-            }
-        }
-        Owner::Team { team_uid } => {
-            let is_current_team_owner = UserWorkspaces::as_ref(app)
-                .team_from_uid_across_all_workspaces(team_uid)
-                .is_some();
-            if is_current_team_owner {
-                access_level = access_level.max(SharingAccessLevel::Full);
-            }
-        }
-    }
-
-    if let Some(link_sharing) = &metadata.permissions.anyone_link_sharing {
-        access_level = access_level.max(link_sharing.access_level.into());
-    }
-
-    // Direct user and team ACLs can both apply, so use the highest matching grant.
-    for guest in &metadata.permissions.guests {
-        match &guest.subject {
-            ServerGuestSubject::User { firebase_uid } => {
-                let matches_current_user = firebase_uid == current_user_uid.as_str();
-                if matches_current_user {
-                    access_level = access_level.max(guest.access_level.into());
-                }
-            }
-            ServerGuestSubject::Team { team_uid } => {
-                let matches_current_team = UserWorkspaces::as_ref(app)
-                    .team_from_uid_across_all_workspaces(*team_uid)
-                    .is_some();
-                if matches_current_team {
-                    access_level = access_level.max(guest.access_level.into());
-                }
-            }
-            ServerGuestSubject::PendingUser { .. } => {}
-        }
-    }
     let is_creator = metadata
-        .metadata
         .creator_uid
         .as_ref()
         .is_some_and(|creator_uid| creator_uid == current_user_uid.as_str());
     if is_creator {
-        access_level = access_level.max(SharingAccessLevel::Edit);
-    }
-    if access_level >= SharingAccessLevel::Edit {
         ConversationAccess::Edit
     } else {
         ConversationAccess::ViewOnly

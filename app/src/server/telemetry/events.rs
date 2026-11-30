@@ -1,28 +1,21 @@
-
 use serde::{Deserialize, Serialize, Serializer};
 use session_sharing_protocol::common::SessionId as SharedSessionId;
 use warp_core::interval_timer::TimingDataPoint;
-use warp_core::telemetry::{
-    TelemetryEvent as TelemetryEventTrait, TelemetryEventDesc,
-};
+use warp_core::telemetry::{TelemetryEvent as TelemetryEventTrait, TelemetryEventDesc};
 pub use warp_terminal::ImageProtocol;
 
 use crate::ai::agent::{
     AIAgentActionId, AIAgentInput as FullAIAgentInput, PassiveSuggestionTrigger,
 };
 use crate::ai::agent_management::notifications::NotificationSourceAgent;
-use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::QueuedQueryOrigin;
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
-use crate::cloud_object::{GenericStringObjectFormat, ObjectType, Space};
-use crate::drive::CloudObjectTypeAndId;
+use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
+use crate::notebooks::NotebookLocation;
 use crate::notebooks::telemetry::NotebookTelemetryAction;
-use crate::notebooks::{NotebookId, NotebookLocation};
 use crate::search::command_search::searcher::CommandSearchItemAction;
 use crate::server::ids::{ObjectUid, ServerId};
-use crate::terminal::model::session::SessionId;
 use crate::terminal::CLIAgent;
-use crate::workflows::{WorkflowId, WorkflowSelectionSource, WorkflowSource};
+use crate::terminal::model::session::SessionId;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct BootstrappingInfo {
@@ -84,20 +77,6 @@ pub enum TelemetryCloudObjectType {
     Workflow,
     Notebook,
     Folder,
-    GenericStringObject(GenericStringObjectFormat),
-}
-
-impl From<&CloudObjectTypeAndId> for TelemetryCloudObjectType {
-    fn from(cloud_object_type_and_id: &CloudObjectTypeAndId) -> Self {
-        match cloud_object_type_and_id {
-            CloudObjectTypeAndId::Notebook(_) => Self::Notebook,
-            CloudObjectTypeAndId::Workflow(_) => Self::Workflow,
-            CloudObjectTypeAndId::Folder(_) => Self::Folder,
-            CloudObjectTypeAndId::GenericStringObject { object_type, .. } => {
-                Self::GenericStringObject(*object_type)
-            }
-        }
-    }
 }
 
 /// For use when recording how a user has access to a cloud object.
@@ -109,16 +88,6 @@ pub enum TelemetrySpace {
     Team,
     /// The object was shared with the user.
     Shared,
-}
-
-impl From<Space> for TelemetrySpace {
-    fn from(space: Space) -> Self {
-        match space {
-            Space::Personal => Self::Personal,
-            Space::Team { .. } => Self::Team,
-            Space::Shared => Self::Shared,
-        }
-    }
 }
 
 /// Common metadata to include in all Warp Drive telemetry events that act on a specific object.
@@ -140,13 +109,8 @@ pub struct CloudObjectTelemetryMetadata {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct WorkflowTelemetryMetadata {
     pub workflow_categories: Option<Vec<String>>,
-    pub workflow_source: WorkflowSource,
+
     pub workflow_space: Option<TelemetrySpace>,
-    pub workflow_selection_source: WorkflowSelectionSource,
-    // This field is only populated for cloud workflows that have been synced to the server
-    pub workflow_id: Option<WorkflowId>,
-    // Any referenced workflow enums that have been synced to the cloud
-    pub enum_ids: Vec<GenericStringObjectId>,
 }
 
 /// Metadata to include in all notebook telemetry events.
@@ -161,8 +125,6 @@ pub struct WorkflowTelemetryMetadata {
 /// example, to find all notebook events for a given team).
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct NotebookTelemetryMetadata {
-    /// The notebook ID, only available for cloud notebooks that have been synced to the server.
-    pub notebook_id: Option<NotebookId>,
     /// The team UID, only available for cloud notebooks in a shared team.
     pub team_uid: Option<ServerId>,
     pub space: Option<TelemetrySpace>,
@@ -173,21 +135,6 @@ pub struct NotebookTelemetryMetadata {
 }
 
 impl NotebookTelemetryMetadata {
-    pub fn new(
-        notebook_id: impl Into<Option<NotebookId>>,
-        team_uid: impl Into<Option<ServerId>>,
-        location: impl Into<NotebookLocation>,
-        space: Option<TelemetrySpace>,
-    ) -> Self {
-        Self {
-            notebook_id: notebook_id.into(),
-            team_uid: team_uid.into(),
-            location: location.into(),
-            space,
-            markdown_table_count: None,
-        }
-    }
-
     pub fn with_markdown_table_count(mut self, markdown_table_count: usize) -> Self {
         self.markdown_table_count = Some(markdown_table_count);
         self
@@ -204,8 +151,6 @@ pub struct NotebookActionEvent {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct EnvVarTelemetryMetadata {
-    /// The object ID, only available for cloud env vars that have been synced to the server.
-    pub object_id: Option<GenericStringObjectId>,
     /// The team UID, only available for cloud env vars in a shared team.
     pub team_uid: Option<ServerId>,
     pub space: TelemetrySpace,
@@ -213,7 +158,6 @@ pub struct EnvVarTelemetryMetadata {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct MCPServerTelemetryMetadata {
-    pub object_id: GenericStringObjectId,
     pub name: String,
     pub transport_type: MCPServerTelemetryTransportType,
     /// The MCP server string extracted from '@modelcontextprotocol/<...>'.
@@ -463,8 +407,6 @@ impl From<&CommandSearchItemAction> for CommandSearchResultType {
         use crate::search::command_search::searcher::CommandSearchItemAction::*;
         match action {
             AcceptHistory(_) | ExecuteHistory(_) => Self::History,
-            AcceptWorkflow(_) => Self::Workflow,
-            AcceptEnvVarCollection(_) => Self::EnvVarCollection,
             OpenWarpAI => Self::OpenWarpAI,
             TranslateUsingWarpAI => Self::TranslateUsingWarpAI,
             AcceptAIQuery(_) | RunAIQuery(_) => Self::AIQuery,
@@ -876,7 +818,6 @@ pub enum CodeContextDestination {
 #[derive(Clone, Debug, Serialize)]
 pub enum AgentModeCitation {
     WarpDriveObject {
-        object_type: ObjectType,
         uid: ObjectUid,
     },
     WarpDocs {

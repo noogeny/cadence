@@ -151,11 +151,7 @@ impl AIConversationMetadata {
         server_conversation_metadata: ServerAIConversationMetadata,
     ) -> Self {
         let title = server_conversation_metadata.title.clone();
-        let last_modified_at = server_conversation_metadata
-            .metadata
-            .metadata_last_updated_ts
-            .utc()
-            .naive_utc();
+        let last_modified_at = server_conversation_metadata.last_updated_at.naive_utc();
         let credits_spent = Some(
             server_conversation_metadata.usage.credits_spent
                 + server_conversation_metadata.usage.platform_credits_spent,
@@ -3792,4 +3788,3 @@ pub const FORK_PREFIX: &str = "(Fork) ";
 
 /// The prefix used when saving a conversation before a rewind operation.
 pub const PRE_REWIND_PREFIX: &str = "(Pre-Rewind) ";
-

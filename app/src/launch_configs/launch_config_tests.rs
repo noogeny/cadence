@@ -6,7 +6,6 @@ use crate::app_state::{
     PaneNodeSnapshot, SplitDirection, TabGroupSnapshot, TabSnapshot, TerminalPaneSnapshot,
     WindowSnapshot,
 };
-use crate::drive::OpenWarpDriveObjectSettings;
 use crate::tab::SelectedTabColor;
 use crate::themes::theme::AnsiColorIdentifier;
 use crate::workspace::tab_group::TabGroupId;

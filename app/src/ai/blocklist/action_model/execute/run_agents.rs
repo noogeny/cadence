@@ -21,7 +21,6 @@ use uuid::Uuid;
 use warp_cli::agent::Harness;
 use warp_core::execution_mode::AppExecutionMode;
 use warp_core::telemetry::TelemetryEvent as _;
-
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use super::start_agent::{StartAgentExecutor, StartAgentOutcome};
@@ -33,9 +32,6 @@ use crate::ai::agent::{
 };
 use crate::ai::blocklist::hooks::subagent::{self, ChildDecision};
 use crate::ai::blocklist::{BlocklistAIHistoryModel, BlocklistAIPermissions};
-use crate::ai::document::plan_publication::{
-    prepare_plan_publications, wait_for_plan_publications,
-};
 use crate::ai::local_harness_setup::local_harness_product_disabled_message;
 use crate::ai::orchestration::{
     OrchestrationConfigState, can_execute_with_auth_secret,
@@ -210,7 +206,6 @@ impl RunAgentsExecutor {
             let _ = sender.try_send(RunAgentsResult::Failure { error });
             return receiver;
         }
-        let pending_plan_publications = prepare_plan_publications(parent_conversation_id, ctx);
 
         let snapshot = RunAgentsSpawningSnapshot {
             agent_count: request.agent_run_configs.len(),
@@ -223,28 +218,19 @@ impl RunAgentsExecutor {
         });
 
         let action_id_for_wait = action_id.clone();
-        ctx.spawn(
-            async move {
-                // Wait briefly for each plan to become server-backed without blocking
-                // launch on a failed or slow publication. Resolves immediately when
-                // there is nothing to wait on.
-                wait_for_plan_publications(pending_plan_publications).await;
-                request
-            },
-            move |me, request, ctx| {
-                if !me.is_pending(&action_id_for_wait) {
-                    return;
-                }
-                me.dispatch_children_for_prepared_request(
-                    action_id_for_wait.clone(),
-                    request,
-                    parent_conversation_id,
-                    team_scope,
-                    sender,
-                    ctx,
-                )
-            },
-        );
+        ctx.spawn(async move { request }, move |me, request, ctx| {
+            if !me.is_pending(&action_id_for_wait) {
+                return;
+            }
+            me.dispatch_children_for_prepared_request(
+                action_id_for_wait.clone(),
+                request,
+                parent_conversation_id,
+                team_scope,
+                sender,
+                ctx,
+            )
+        });
 
         receiver
     }

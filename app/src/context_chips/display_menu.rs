@@ -32,9 +32,7 @@ use warpui::{
     ViewContext, ViewHandle, WindowId,
 };
 
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
-use crate::cloud_object::CloudObjectLookup as _;
-use crate::cloud_object::model::generic_string_model::StringModel;
+use crate::ai::cloud_environments::environment_by_id;
 use crate::editor::{
     EditorOptions, EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, TextOptions,
 };
@@ -644,8 +642,7 @@ impl DisplayChipMenu {
 
         let item = self.filtered_items.get(self.selected_index)?.item.clone();
         let sync_id = Self::parse_sync_id_lossy(&item.action_data());
-        let env = CloudAmbientAgentEnvironment::get_by_id(&sync_id, app)?;
-
+        let env = environment_by_id(&sync_id)?;
         let repo_names = env
             .model()
             .string_model
@@ -660,7 +657,7 @@ impl DisplayChipMenu {
         };
 
         Some(EnvironmentSidecarData {
-            name: env.model().string_model.display_name(),
+            name: env.model().string_model.name.clone(),
             id: env.id.to_string(),
             image: env.model().string_model.base_image_display(),
             repos_text,

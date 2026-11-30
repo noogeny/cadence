@@ -19,10 +19,8 @@ use super::user_workspaces::{
 use super::workspace::WorkspaceUid;
 use crate::ai::request_usage_model::AIRequestUsageModel;
 use crate::auth::AuthStateProvider;
-use crate::cloud_object::CloudObjectEventEntrypoint;
 use crate::network::{NetworkStatus, NetworkStatusEvent, NetworkStatusKind};
 use crate::persistence::ModelEvent;
-use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::ids::ServerId;
 use crate::server::retry_strategies::{
     OUT_OF_BAND_REQUEST_RETRY_STRATEGY, PERIODIC_POLL, PERIODIC_POLL_RETRY_STRATEGY, with_retry,
@@ -334,25 +332,6 @@ impl TeamUpdateManager {
         }
     }
 
-    pub fn create_team(
-        &mut self,
-        team_name: String,
-        entrypoint: CloudObjectEventEntrypoint,
-        discoverable: Option<bool>,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let team_client = self.team_client.clone();
-        let _ = ctx.spawn(
-            async move {
-                team_client
-                    .create_team(team_name, entrypoint, discoverable)
-                    .await
-                    .context("Error creating team")
-            },
-            Self::on_team_created,
-        );
-    }
-
     fn on_team_created(
         &mut self,
         create_team_response: Result<CreateTeamResponse>,
@@ -373,33 +352,6 @@ impl TeamUpdateManager {
         UserWorkspaces::handle(ctx).update(ctx, |user_workspaces, ctx| {
             user_workspaces.team_created(&create_team_response, ctx);
         });
-    }
-
-    pub fn leave_team(
-        &mut self,
-        team_uid: ServerId,
-        entrypoint: CloudObjectEventEntrypoint,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        // Handle server update
-        let user_uid = AuthStateProvider::as_ref(ctx).get().user_id();
-        if let Some(user_uid) = user_uid {
-            let team_client = self.team_client.clone();
-            let _ = ctx.spawn(
-                async move {
-                    team_client
-                        .leave_team(user_uid, team_uid, entrypoint)
-                        .await
-                        .context("Error leaving team")
-                },
-                move |me, result, ctx| {
-                    me.on_team_left(team_uid, result, ctx);
-                },
-            );
-        } else {
-            log::warn!("User is not authenticated, cannot leave team");
-            ctx.emit(TeamUpdateManagerEvent::LeaveError);
-        }
     }
 
     fn on_team_left(
@@ -442,14 +394,6 @@ impl TeamUpdateManager {
 
                 // Update sqlite
                 self.save_to_db([ModelEvent::UpsertWorkspaces { workspaces }]);
-
-                // Remove objects owned by the team that was left.
-                UpdateManager::handle(ctx).update(ctx, |update_manager, ctx| {
-                    // We first remove team objects from local state so that they're not shown to the user.
-                    // Then, refresh all objects to fetch any that were independently shared.
-                    update_manager.remove_team_objects(left_team_uid, ctx);
-                    update_manager.refresh_updated_objects(ctx);
-                });
 
                 ctx.emit(TeamUpdateManagerEvent::LeaveSuccess);
             }

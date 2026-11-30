@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
-
 use warp_core::ui::color::blend::Blend;
 use warp_core::ui::theme::Fill;
 use warpui::elements::{
@@ -16,10 +15,9 @@ use warpui::{
 
 use super::{AgentInputButtonTheme, AmbientAgentViewModel};
 use crate::ai::cloud_environments::{
-    CloudAmbientAgentEnvironment, CloudEnvironmentCatalog, environment_matches_scope,
+    CloudEnvironmentCatalog, environment_by_id, environment_matches_scope,
 };
 use crate::appearance::Appearance;
-use crate::cloud_object::CloudObjectLookup as _;
 use crate::context_chips::display_menu::{
     ChipMenuType, DisplayChipMenu, FixedFooter, GenericMenuItem, PromptDisplayMenuEvent,
 };
@@ -402,8 +400,8 @@ impl EnvironmentSelector {
 
     fn is_environment_visible(&self, environment_id: SyncId, ctx: &ViewContext<Self>) -> bool {
         let scope = UserWorkspaces::as_ref(ctx).team_context_for_operation(ctx);
-        CloudAmbientAgentEnvironment::get_by_id(&environment_id, ctx)
-            .is_some_and(|environment| environment_matches_scope(environment, &scope, true))
+        environment_by_id(&environment_id)
+            .is_some_and(|environment| environment_matches_scope(&environment, &scope, true))
     }
 
     fn visible_environment_ids(&self, ctx: &ViewContext<Self>) -> Vec<SyncId> {
@@ -413,7 +411,7 @@ impl EnvironmentSelector {
             .environments()
             .iter()
             .filter_map(|environment| {
-                CloudAmbientAgentEnvironment::get_by_id(&environment.id, ctx)
+                environment_by_id(&environment.id)
                     .filter(|environment| environment_matches_scope(environment, &scope, true))
                     .map(|_| environment.id)
             })

@@ -11,7 +11,6 @@ use parking_lot::Mutex;
 use pathfinder_geometry::vector::vec2f;
 use settings::Setting as _;
 use uuid::Uuid;
-
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::content::buffer::InitialBufferState;
@@ -32,18 +31,15 @@ use warpui::{
 use crate::GlobalResourceHandlesProvider;
 use crate::ai::blocklist::secret_redaction::find_secrets_in_text;
 use crate::ai::mcp::parsing::{ParsedTemplatableMCPServerResult, prettify_json, resolve_json};
-use crate::ai::mcp::templatable::CloudTemplatableMCPServer;
 use crate::ai::mcp::{
     MCPServer, TemplatableMCPServer, TemplatableMCPServerInstallation, TemplatableMCPServerManager,
     TransportType,
 };
 use crate::banner::{Banner, BannerTextContent};
-use crate::cloud_object::{CloudObject, Space};
 use crate::code::editor::view::{CodeEditorRenderOptions, CodeEditorView};
 use crate::persistence::ModelEvent;
 #[cfg(feature = "local_fs")]
 use crate::persistence::{database_file_path_for_current_scope, establish_ro_connection};
-use crate::server::cloud_objects::update_manager::InitiatedBy;
 use crate::settings_view::mcp_servers::destructive_mcp_confirmation_dialog::{
     DestructiveMCPConfirmationDialog, DestructiveMCPConfirmationDialogEvent,
     DestructiveMCPConfirmationDialogVariant,
@@ -53,9 +49,7 @@ use crate::terminal::safe_mode_settings::SafeModeSettings;
 use crate::ui_components::buttons::icon_button;
 use crate::ui_components::icons::Icon;
 use crate::view_components::DismissibleToast;
-use crate::view_components::action_button::{
-    ActionButton, DangerNakedTheme, DangerSecondaryTheme, PrimaryTheme,
-};
+use crate::view_components::action_button::{ActionButton, DangerSecondaryTheme, PrimaryTheme};
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
@@ -80,13 +74,11 @@ pub enum MCPServersEditPageViewAction {
     Reinstall,
     Save,
     Delete,
-    Unshare,
     LogOut,
 }
 
 #[allow(clippy::large_enum_variant)]
 pub enum ServerModel {
-    CloudTemplatableMCPServer(CloudTemplatableMCPServer),
     LocalTemplatableMCPInstallation(TemplatableMCPServerInstallation),
     None,
 }
@@ -94,9 +86,6 @@ pub enum ServerModel {
 impl ServerModel {
     pub fn name(&self) -> Option<String> {
         match self {
-            ServerModel::CloudTemplatableMCPServer(cloud_templatable_server) => {
-                Some(cloud_templatable_server.display_name())
-            }
             ServerModel::LocalTemplatableMCPInstallation(templatable_mcp_server_installation) => {
                 Some(
                     templatable_mcp_server_installation
@@ -117,7 +106,6 @@ pub struct MCPServersEditPageView {
     save_button: ViewHandle<ActionButton>,
     reinstall_button: ViewHandle<ActionButton>,
     delete_button: ViewHandle<ActionButton>,
-    unshare_button: ViewHandle<ActionButton>,
     back_button: MouseStateHandle,
     json_editor: ViewHandle<CodeEditorView>,
     destructive_mcp_confirmation_dialog: ViewHandle<DestructiveMCPConfirmationDialog>,
@@ -153,14 +141,6 @@ impl MCPServersEditPageView {
                 })
         });
 
-        let unshare_button = ctx.add_typed_action_view(|_| {
-            ActionButton::new("Remove from team", DangerNakedTheme)
-                .with_icon(Icon::MinusCircle)
-                .on_click(|ctx| {
-                    ctx.dispatch_typed_action(MCPServersEditPageViewAction::Unshare);
-                })
-        });
-
         let json_editor = ctx.add_typed_action_view(|ctx| {
             #[cfg_attr(target_family = "wasm", allow(unused_mut))]
             let mut editor = CodeEditorView::new(
@@ -187,7 +167,7 @@ impl MCPServersEditPageView {
 
         let editing_disabled_banner = ctx.add_typed_action_view(|_| {
             Banner::new_without_close(BannerTextContent::plain_text(
-                "Only team admins and the creator of the MCP server can edit the MCP server.",
+                "This MCP server can't be edited here.",
             ))
             .with_icon(Icon::Warning)
         });
@@ -209,7 +189,6 @@ impl MCPServersEditPageView {
             save_button,
             reinstall_button,
             delete_button,
-            unshare_button,
             back_button: Default::default(),
             json_editor,
             destructive_mcp_confirmation_dialog,
@@ -229,15 +208,13 @@ impl MCPServersEditPageView {
         self.server_card_item_id = item_id;
         match item_id {
             Some(ServerCardItemId::TemplatableMCP(template_uuid)) => {
-                let cloud_templatable_mcp_server = TemplatableMCPServerManager::as_ref(ctx)
-                    .get_cloud_templatable_mcp_server(template_uuid);
+                let installation = TemplatableMCPServerManager::as_ref(ctx)
+                    .get_installation_by_template_uuid(template_uuid);
 
-                if let Some(cloud_templatable_mcp_server) = cloud_templatable_mcp_server {
-                    self.server_model = ServerModel::CloudTemplatableMCPServer(
-                        cloud_templatable_mcp_server.clone(),
-                    );
-                    let templatable_mcp_server = &cloud_templatable_mcp_server.model().string_model;
-                    let json = templatable_mcp_server.to_user_json();
+                if let Some(installation) = installation {
+                    self.server_model =
+                        ServerModel::LocalTemplatableMCPInstallation(installation.clone());
+                    let json = installation.templatable_mcp_server().to_user_json();
 
                     self.json_editor.update(ctx, |view, ctx| {
                         let state = InitialBufferState::plain_text(&json);
@@ -276,7 +253,7 @@ impl MCPServersEditPageView {
             }
         }
 
-        if self.is_editable(item_id, ctx) {
+        if Self::is_editable(item_id) {
             self.json_editor.update(ctx, |editor, ctx| {
                 editor.set_interaction_state(crate::editor::InteractionState::Editable, ctx);
             });
@@ -338,7 +315,7 @@ impl MCPServersEditPageView {
         if self.should_show_oauth_components(app) {
             rhs_row.add_child(log_out_icon_button);
         }
-        if self.is_editable(self.server_card_item_id, app) {
+        if Self::is_editable(self.server_card_item_id) {
             rhs_row.add_child(
                 Container::new(ChildView::new(&self.save_button).finish())
                     .with_margin_left(style::EDIT_PAGE_BUTTON_SPACING)
@@ -389,52 +366,14 @@ impl MCPServersEditPageView {
         .finish()
     }
 
-    fn is_shared(item_id: ServerCardItemId, app: &AppContext) -> bool {
+    fn is_editable(item_id: Option<ServerCardItemId>) -> bool {
         match item_id {
-            ServerCardItemId::TemplatableMCP(template_uuid) => {
-                TemplatableMCPServerManager::as_ref(app)
-                    .is_server_template_shared(template_uuid, app)
-            }
-            ServerCardItemId::TemplatableMCPInstallation(installation_uuid) => {
-                TemplatableMCPServerManager::as_ref(app)
-                    .is_server_installation_shared(installation_uuid, app)
-            }
-            ServerCardItemId::GalleryMCP(_) | ServerCardItemId::FileBasedMCP(_) => false,
-        }
-    }
-
-    fn is_editable(&self, item_id: Option<ServerCardItemId>, app: &AppContext) -> bool {
-        let team_uid = UserWorkspaces::as_ref(app)
-            .team_for_view_handle(&self.handle, app)
-            .map(|team| team.uid);
-        match item_id {
-            Some(ServerCardItemId::TemplatableMCPInstallation(installation_uuid)) => {
-                let template_uuid =
-                    TemplatableMCPServerManager::as_ref(app).get_template_uuid(installation_uuid);
-
-                if let Some(template_uuid) = template_uuid {
-                    let is_authorized_editor = TemplatableMCPServerManager::as_ref(app)
-                        .is_authorized_editor(template_uuid, team_uid, app);
-                    let is_shared = TemplatableMCPServerManager::as_ref(app)
-                        .is_server_template_shared(template_uuid, app);
-
-                    is_authorized_editor || !is_shared
-                } else {
-                    false
-                }
-            }
-            Some(ServerCardItemId::TemplatableMCP(template_uuid)) => {
-                let is_shared = TemplatableMCPServerManager::as_ref(app)
-                    .is_server_template_shared(template_uuid, app);
-                let is_authorized_editor = TemplatableMCPServerManager::as_ref(app)
-                    .is_authorized_editor(template_uuid, team_uid, app);
-
-                is_authorized_editor || !is_shared
-            }
+            Some(ServerCardItemId::TemplatableMCPInstallation(_))
+            | Some(ServerCardItemId::TemplatableMCP(_))
+            | None => true,
             Some(ServerCardItemId::GalleryMCP(_)) | Some(ServerCardItemId::FileBasedMCP(_)) => {
                 false
             }
-            None => true,
         }
     }
 
@@ -452,28 +391,6 @@ impl MCPServersEditPageView {
             }
         }
         false
-    }
-
-    fn is_deletable(&self, item_id: ServerCardItemId, app: &AppContext) -> bool {
-        self.is_editable(Some(item_id), app)
-    }
-
-    fn is_unshareable(item_id: ServerCardItemId, app: &AppContext) -> bool {
-        let is_shared = Self::is_shared(item_id, app);
-        let template_uuid = match item_id {
-            ServerCardItemId::TemplatableMCP(template_uuid) => Some(template_uuid),
-            ServerCardItemId::TemplatableMCPInstallation(installation_uuid) => {
-                TemplatableMCPServerManager::as_ref(app).get_template_uuid(installation_uuid)
-            }
-            _ => None,
-        };
-        let is_author = template_uuid
-            .map(|template_uuid| {
-                TemplatableMCPServerManager::as_ref(app).is_author(template_uuid, app)
-            })
-            .unwrap_or(false);
-
-        is_author && is_shared
     }
 
     fn render_editor(&self, app: &AppContext) -> Box<dyn Element> {
@@ -519,11 +436,8 @@ impl MCPServersEditPageView {
             .with_spacing(style::EDIT_PAGE_BUTTON_SPACING);
 
         if let Some(server_card_item_id) = self.server_card_item_id {
-            if self.is_deletable(server_card_item_id, app) {
+            if Self::is_editable(Some(server_card_item_id)) {
                 footer.add_child(ChildView::new(&self.delete_button).finish());
-            }
-            if Self::is_unshareable(server_card_item_id, app) {
-                footer.add_child(ChildView::new(&self.unshare_button).finish());
             }
         }
 
@@ -651,41 +565,8 @@ impl MCPServersEditPageView {
             DestructiveMCPConfirmationDialogEvent::Confirm(variant) => {
                 if let Some(server_card_item_id) = self.server_card_item_id {
                     match variant {
-                        DestructiveMCPConfirmationDialogVariant::DeleteLocal
-                        | DestructiveMCPConfirmationDialogVariant::DeleteShared => {
+                        DestructiveMCPConfirmationDialogVariant::Delete => {
                             ctx.emit(MCPServersEditPageViewEvent::Delete(server_card_item_id));
-                        }
-                        DestructiveMCPConfirmationDialogVariant::Unshare => {
-                            match server_card_item_id {
-                                ServerCardItemId::TemplatableMCP(template_uuid) => {
-                                    TemplatableMCPServerManager::handle(ctx).update(
-                                        ctx,
-                                        |templatable_manager, ctx| {
-                                            templatable_manager
-                                                .unshare_templatable_mcp_server(template_uuid, ctx);
-                                        },
-                                    );
-                                    ctx.emit(MCPServersEditPageViewEvent::Back);
-                                }
-                                ServerCardItemId::TemplatableMCPInstallation(installation_uuid) => {
-                                    TemplatableMCPServerManager::handle(ctx).update(
-                                        ctx,
-                                        |templatable_manager, ctx| {
-                                            templatable_manager
-                                                .unshare_templatable_mcp_server_installation(
-                                                    installation_uuid,
-                                                    ctx,
-                                                );
-                                        },
-                                    );
-                                    ctx.emit(MCPServersEditPageViewEvent::Back);
-                                }
-                                _ => {
-                                    log::warn!(
-                                        "This server is not an installation and cannot be unshared"
-                                    );
-                                }
-                            }
                         }
                     }
                     self.destructive_mcp_confirmation_dialog
@@ -790,7 +671,7 @@ impl View for MCPServersEditPageView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(style::PAGE_SPACING);
         main_content.add_child(header);
-        if !self.is_editable(self.server_card_item_id, app) {
+        if !Self::is_editable(self.server_card_item_id) {
             main_content.add_child(ChildView::new(&self.editing_disabled_banner).finish());
         }
         main_content.add_child(Shrinkable::new(1., editor).finish());
@@ -824,27 +705,13 @@ impl TypedActionView for MCPServersEditPageView {
                 ctx.emit(MCPServersEditPageViewEvent::Back);
             }
             MCPServersEditPageViewAction::Delete => {
-                let Some(server_card_item_id) = self.server_card_item_id else {
+                if self.server_card_item_id.is_none() {
                     return;
-                };
-                let is_shared = Self::is_shared(server_card_item_id, ctx);
-
-                let variant = if is_shared {
-                    DestructiveMCPConfirmationDialogVariant::DeleteShared
-                } else {
-                    DestructiveMCPConfirmationDialogVariant::DeleteLocal
-                };
+                }
 
                 self.destructive_mcp_confirmation_dialog
                     .update(ctx, |dialog, ctx| {
-                        dialog.show(variant, ctx);
-                    });
-                ctx.notify();
-            }
-            MCPServersEditPageViewAction::Unshare => {
-                self.destructive_mcp_confirmation_dialog
-                    .update(ctx, |dialog, ctx| {
-                        dialog.show(DestructiveMCPConfirmationDialogVariant::Unshare, ctx);
+                        dialog.show(DestructiveMCPConfirmationDialogVariant::Delete, ctx);
                     });
                 ctx.notify();
             }
@@ -926,25 +793,30 @@ impl TypedActionView for MCPServersEditPageView {
                     }
 
                     for parsed_server in parsed_servers {
+                        let Some(installation) = parsed_server.templatable_mcp_server_installation
+                        else {
+                            let window_id = ctx.window_id();
+                            ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
+                                toast_stack.add_ephemeral_toast(
+                                    DismissibleToast::error(format!(
+                                        "{} is missing values for its variables.",
+                                        parsed_server.templatable_mcp_server.name
+                                    )),
+                                    window_id,
+                                    ctx,
+                                );
+                            });
+                            continue;
+                        };
                         TemplatableMCPServerManager::handle(ctx).update(
                             ctx,
                             |templatable_manager, ctx| {
-                                templatable_manager.create_templatable_mcp_server(
-                                    parsed_server.templatable_mcp_server.clone(),
-                                    Space::Personal,
-                                    InitiatedBy::User,
+                                templatable_manager.install_from_template(
+                                    installation.templatable_mcp_server().clone(),
+                                    installation.variable_values().clone(),
+                                    true,
                                     ctx,
                                 );
-                                if let Some(installation) =
-                                    parsed_server.templatable_mcp_server_installation
-                                {
-                                    templatable_manager.install_from_template(
-                                        installation.templatable_mcp_server().clone(),
-                                        installation.variable_values().clone(),
-                                        true,
-                                        ctx,
-                                    );
-                                }
                             },
                         );
                     }

@@ -26,7 +26,6 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use futures::channel::oneshot;
 use futures::future::{Either, select};
-
 use warp_errors::report_error;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::{AppContext, EntityId, ModelHandle, SingletonEntity};
@@ -44,7 +43,7 @@ use crate::ai::blocklist::orchestration_topology::descendant_conversation_ids_in
 use crate::ai::blocklist::{
     BlocklistAIContextModel, BlocklistAIController, BlocklistAIHistoryModel, PendingAttachment,
 };
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
+use crate::ai::cloud_environments::all_environments;
 use crate::ai::execution_profiles::resolve_cloud_agent_computer_use_state;
 use crate::ai::llms::{LLMId, LLMPreferences};
 use crate::ai::orchestration::{
@@ -52,7 +51,6 @@ use crate::ai::orchestration::{
     classify_cloud_agent_startup_error, oz_run_url, resolve_default_environment_id,
     resolve_default_host_slug, should_disable_snapshot,
 };
-use crate::cloud_object::CloudObjectLookup as _;
 use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::ai::{
     AIClient, AgentConfigSnapshot, AttachmentInput, InitialSnapshotToken, SpawnAgentRequest,
@@ -539,7 +537,7 @@ pub fn prepare_handoff(
             .and_then(|id| ServerId::try_from(id.as_str()).ok())
             .map(SyncId::ServerId)
     });
-    let valid_environment_ids = CloudAmbientAgentEnvironment::get_all(ctx)
+    let valid_environment_ids = all_environments()
         .into_iter()
         .map(|environment| environment.id)
         .collect();
@@ -685,7 +683,7 @@ pub fn execute_handoff(
     ctx: &AppContext,
 ) -> Pin<Box<dyn Future<Output = HandoffCommitOutcome> + Send>> {
     pending.set_valid_environment_ids(
-        CloudAmbientAgentEnvironment::get_all(ctx)
+        all_environments()
             .into_iter()
             .map(|environment| environment.id)
             .collect(),
@@ -1003,4 +1001,3 @@ fn build_spawn_request(
         orchestration_handoff,
     }
 }
-

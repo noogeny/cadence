@@ -421,6 +421,17 @@ impl Default for AIExecutionProfile {
 }
 
 impl AIExecutionProfile {
+    pub fn display_name(&self) -> String {
+        // Handles case where default profile was previously created and named "Untitled"
+        if self.is_default_profile {
+            "Default".to_string()
+        } else if self.name.trim().is_empty() {
+            "Untitled".to_string()
+        } else {
+            self.name.clone()
+        }
+    }
+
     /// Creates the TUI default while retaining every shared profile default
     /// except command execution approval.
     pub fn default_profile_for_tui() -> Self {

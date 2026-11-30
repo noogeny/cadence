@@ -4,13 +4,8 @@ use settings::Setting as _;
 use warp_errors::report_if_error;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity as _};
 
-use super::CloudAmbientAgentEnvironment;
+use super::{CloudAmbientAgentEnvironment, all_environments, environment_by_id};
 use crate::ai::cloud_agent_settings::CloudAgentSettings;
-use crate::cloud_object::CloudObjectLookup as _;
-use crate::cloud_object::model::generic_string_model::StringModel as _;
-use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-#[cfg(feature = "tui")]
-use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::ids::SyncId;
 
 /// Environment identity and display data consumed by frontend selectors.
@@ -32,27 +27,7 @@ pub struct CloudEnvironmentCatalog {
 
 impl CloudEnvironmentCatalog {
     pub fn new(ctx: &mut ModelContext<Self>) -> Self {
-        ctx.subscribe_to_model(&CloudModel::handle(ctx), |catalog, _, event, ctx| {
-            match event {
-                // `CloudModel::create_object` emits before inserting. Defer the
-                // projection lookup until the source update and event flush finish.
-                CloudModelEvent::ObjectCreated { .. } => {
-                    ctx.spawn(async {}, |catalog, (), ctx| catalog.refresh(ctx));
-                }
-                CloudModelEvent::InitialLoadCompleted
-                | CloudModelEvent::EnvironmentLastTaskRunTimestampsUpdated
-                | CloudModelEvent::ObjectMoved { .. }
-                | CloudModelEvent::ObjectUpdated { .. }
-                | CloudModelEvent::ObjectTrashed { .. }
-                | CloudModelEvent::ObjectUntrashed { .. }
-                | CloudModelEvent::NotebookEditorChangedFromServer { .. }
-                | CloudModelEvent::ObjectDeleted { .. }
-                | CloudModelEvent::ObjectPermissionsUpdated { .. }
-                | CloudModelEvent::ObjectForceExpanded { .. }
-                | CloudModelEvent::ObjectSynced { .. } => catalog.refresh(ctx),
-            }
-        });
-        let (environments, orchestration_default_environment_id) = Self::current_environments(ctx);
+        let (environments, orchestration_default_environment_id) = Self::current_environments();
         Self {
             environments,
             orchestration_default_environment_id,
@@ -92,9 +67,9 @@ impl CloudEnvironmentCatalog {
         mut matches: impl FnMut(&CloudAmbientAgentEnvironment) -> bool,
     ) -> Option<SyncId> {
         self.saved_environment_id(ctx)
-            .filter(|id| CloudAmbientAgentEnvironment::get_by_id(id, ctx).is_some_and(&mut matches))
+            .filter(|id| environment_by_id(id).is_some_and(|environment| matches(&environment)))
             .or_else(|| {
-                let mut environments = CloudAmbientAgentEnvironment::get_all(ctx);
+                let mut environments = all_environments();
                 sort_environments_for_orchestration_default(&mut environments);
                 environments
                     .into_iter()
@@ -126,7 +101,7 @@ impl CloudEnvironmentCatalog {
     }
 
     fn refresh(&mut self, ctx: &mut ModelContext<Self>) {
-        let (environments, orchestration_default_environment_id) = Self::current_environments(ctx);
+        let (environments, orchestration_default_environment_id) = Self::current_environments();
         if environments != self.environments
             || orchestration_default_environment_id != self.orchestration_default_environment_id
         {
@@ -144,8 +119,8 @@ impl CloudEnvironmentCatalog {
         .filter(|id| self.environment(*id).is_some())
     }
 
-    fn current_environments(ctx: &AppContext) -> (Vec<CloudEnvironment>, Option<SyncId>) {
-        let mut environments = CloudAmbientAgentEnvironment::get_all(ctx);
+    fn current_environments() -> (Vec<CloudEnvironment>, Option<SyncId>) {
+        let mut environments = all_environments();
         let orchestration_default_environment_id = {
             let mut orchestration_environments = environments.clone();
             sort_environments_for_orchestration_default(&mut orchestration_environments);
@@ -158,7 +133,7 @@ impl CloudEnvironmentCatalog {
             .into_iter()
             .map(|environment| CloudEnvironment {
                 id: environment.id,
-                name: environment.model().string_model.display_name(),
+                name: environment.model().string_model.name.clone(),
             })
             .collect();
         (environments, orchestration_default_environment_id)
@@ -199,4 +174,3 @@ fn sort_environments_for_orchestration_default(environments: &mut [CloudAmbientA
             })
     });
 }
-

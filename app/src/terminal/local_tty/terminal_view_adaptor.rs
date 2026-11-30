@@ -21,7 +21,6 @@ use session_sharing_protocol::sharer::{
     TeamAccessLevelUpdateResponse, UpdatePendingUserRoleResponse,
 };
 use warp_core::execution_mode::AppExecutionMode;
-
 use warp_errors::report_error;
 use warpui::{
     AppContext, ModelContext, ModelHandle, SingletonEntity, ViewContext, ViewHandle, WindowId,
@@ -1665,11 +1664,7 @@ impl TerminalManager<TerminalView> {
                         SessionPermissionsManager::handle(ctx).update(
                             ctx,
                             |permissions_manager, ctx| {
-                                permissions_manager.updated_link_permissions(
-                                    *session_id,
-                                    *role,
-                                    ctx,
-                                );
+                                permissions_manager.updated_link_permissions(*session_id, ctx);
                             },
                         );
                     }

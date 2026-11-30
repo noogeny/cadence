@@ -1,7 +1,6 @@
-use session_sharing_protocol::common::{Guest, PendingGuest, Role, SessionId, TeamAclData};
+use session_sharing_protocol::common::{Guest, PendingGuest, SessionId, TeamAclData};
 use warpui::{Entity, ModelContext, SingletonEntity};
 
-use crate::drive::sharing::SharingAccessLevel;
 pub struct SessionPermissionsManager {}
 
 impl SessionPermissionsManager {
@@ -26,14 +25,9 @@ impl SessionPermissionsManager {
     pub(crate) fn updated_link_permissions(
         &mut self,
         session_id: SessionId,
-        role: Option<Role>,
         ctx: &mut ModelContext<Self>,
     ) {
-        let access_level = role.map(|role| role.into());
-        ctx.emit(SessionPermissionsEvent::LinkPermissionsUpdated {
-            session_id,
-            access_level,
-        });
+        ctx.emit(SessionPermissionsEvent::LinkPermissionsUpdated { session_id });
     }
 
     /// Sets the team ACL for the given session. For now, this assumes that
@@ -59,7 +53,6 @@ pub enum SessionPermissionsEvent {
     },
     LinkPermissionsUpdated {
         session_id: SessionId,
-        access_level: Option<SharingAccessLevel>,
     },
     TeamPermissionsUpdated {
         session_id: SessionId,

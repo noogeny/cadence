@@ -74,9 +74,10 @@ use crate::ai::mcp::{MCPProvider, mcp_provider_from_file_path};
 use crate::ai::paths::host_native_absolute_path;
 use crate::ai::predict::prompt_suggestions::ACCEPT_PROMPT_SUGGESTION_KEYBINDING;
 use crate::ai::skills::{
-    SkillManager, SkillReference,
-    icon_override_for_skill_name, render_skill_button, skill_path_from_location,
+    SkillManager, SkillReference, icon_override_for_skill_name, render_skill_button,
+    skill_path_from_location,
 };
+use crate::cmd_or_ctrl_shift;
 use crate::code::diff_viewer::{DiffViewer, DisplayMode};
 use crate::code::editor::view::{CodeEditorEvent, CodeEditorRenderOptions, CodeEditorView};
 use crate::code::editor::{add_color, remove_color};
@@ -102,7 +103,6 @@ use crate::view_components::compactible_action_button::{
 };
 use crate::view_components::compactible_split_action_button::CompactibleSplitActionButton;
 use crate::workspace::ToastStack;
-use crate::{cmd_or_ctrl_shift};
 
 const REQUESTED_EDIT_CANCEL_LABEL: &str = "Cancel";
 const REQUESTED_EDIT_REFINE_LABEL: &str = "Refine";
@@ -950,10 +950,8 @@ impl CodeDiffView {
         }
 
         match selection {
-            AcceptSelection::Only => {
-            }
-            AcceptSelection::AndContinueWithAgent => {
-            }
+            AcceptSelection::Only => {}
+            AcceptSelection::AndContinueWithAgent => {}
             AcceptSelection::AndAutoExecute => {}
         }
 
@@ -2033,8 +2031,7 @@ impl CodeDiffView {
                 .update(ctx, |v, ctx| v.navigate_previous_diff_hunk(ctx)),
         };
 
-        if let Some(output_id) = self.server_output_id() {
-        }
+        if let Some(output_id) = self.server_output_id() {}
     }
 
     fn select_file(&mut self, direction: Direction, ctx: &mut ViewContext<Self>) {
@@ -2062,8 +2059,7 @@ impl CodeDiffView {
         });
         ctx.notify();
 
-        if let Some(output_id) = self.server_output_id() {
-        }
+        if let Some(output_id) = self.server_output_id() {}
     }
 
     fn set_display_mode(&mut self, display_mode: DisplayMode, ctx: &mut ViewContext<Self>) {
@@ -2228,8 +2224,7 @@ impl CodeDiffView {
             }
         }
 
-        if correction_count > 0 {
-        }
+        if correction_count > 0 {}
     }
 
     pub fn set_original_pane_id(&mut self, original_pane_id: Option<PaneId>) {
@@ -2577,8 +2572,7 @@ impl TypedActionView for CodeDiffView {
                     self.selected_tab = *idx;
                     ctx.notify();
 
-                    if let Some(output_id) = self.server_output_id() {
-                    }
+                    if let Some(output_id) = self.server_output_id() {}
                 }
             }
             CodeDiffViewAction::Edit => {
@@ -2606,8 +2600,7 @@ impl TypedActionView for CodeDiffView {
                 });
                 ctx.notify();
 
-                if let Ok(checked) = checked {
-                }
+                if let Ok(checked) = checked {}
             }
             CodeDiffViewAction::OpenSettings => {
                 ctx.emit(CodeDiffViewEvent::OpenSettings);
@@ -2959,7 +2952,7 @@ impl BackingView for CodeDiffView {
 
     fn render_header_content(
         &self,
-        _ctx: &view::HeaderRenderContext<'_>,
+        _ctx: &view::HeaderRenderContext,
         _app: &AppContext,
     ) -> view::HeaderContent {
         // Code diffs should show "Requested Edit" as the title and hide the close button
@@ -3029,4 +3022,3 @@ fn editor_range_to_file_context_range(range: Range<usize>) -> Range<usize> {
 fn file_context_range_to_editor_range(range: Range<usize>) -> Range<usize> {
     range.start.saturating_sub(1)..range.end.saturating_sub(1)
 }
-

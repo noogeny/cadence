@@ -16,14 +16,13 @@ use super::providers::{
 };
 use crate::LLMPreferences;
 use crate::ai::auth_secret_types::auth_secret_types_for_harness;
-use crate::ai::cloud_environments::{CloudAmbientAgentEnvironment, environment_matches_scope};
+use crate::ai::cloud_environments::{all_environments, environment_matches_scope};
 use crate::ai::connected_self_hosted_workers::ConnectedSelfHostedWorkersModel;
 use crate::ai::harness_availability::{AuthSecretFetchState, HarnessAvailabilityModel};
 use crate::ai::harness_display;
 use crate::ai::local_harness_setup::{
     LocalHarnessSetupState, local_harness_is_product_enabled, local_harness_setup_state,
 };
-use crate::cloud_object::CloudObjectLookup as _;
 use crate::workspaces::user_workspaces::TeamScope;
 
 const DEFAULT_MODEL_LABEL: &str = "Default model";
@@ -574,7 +573,7 @@ pub fn environment_snapshot<S: TeamScope + ?Sized>(
     scope: &S,
     ctx: &AppContext,
 ) -> OptionSnapshot {
-    let all_envs = CloudAmbientAgentEnvironment::get_all(ctx);
+    let all_envs = all_environments();
     let mut sorted_envs: Vec<(String, String)> = all_envs
         .iter()
         .filter(|environment| environment_matches_scope(environment, scope, true))
@@ -637,4 +636,3 @@ pub fn build_runner_snapshot(
         footer: None,
     }
 }
-

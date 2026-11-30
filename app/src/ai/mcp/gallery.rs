@@ -6,7 +6,6 @@ use warpui::{Entity, ModelContext, SingletonEntity};
 use crate::ai::mcp::templatable::{
     GalleryData, JsonTemplate, TemplatableMCPServer, TemplateVariable,
 };
-use crate::server::cloud_objects::update_manager::{UpdateManager, UpdateManagerEvent};
 
 #[derive(Clone, Debug)]
 pub struct GalleryMCPServer {
@@ -102,14 +101,6 @@ impl MCPGalleryManager {
             gallery_items: Default::default(),
             templatable_mcp_servers: Default::default(),
         };
-
-        // Subscribe to UpdateManager events to receive MCP gallery updates
-        let update_manager = UpdateManager::handle(ctx);
-        ctx.subscribe_to_model(&update_manager, |me, _, event, ctx| {
-            if let UpdateManagerEvent::MCPGalleryUpdated { templates } = event {
-                me.update_gallery_items(templates.clone(), ctx);
-            }
-        });
 
         gallery_manager
     }

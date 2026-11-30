@@ -6,7 +6,6 @@ use instant::Instant;
 use session_sharing_protocol::common::SessionId;
 use warp_cli::agent::Harness;
 use warp_core::features::FeatureFlag;
-
 use warp_errors::report_error;
 use warp_terminal::model::BlockId;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
@@ -25,7 +24,7 @@ use crate::ai::ambient_agents::{AgentSource, AmbientAgentTaskId};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use crate::ai::blocklist::handoff::{HandoffCommitFailure, HandoffCreated, handoff_dispatch_error};
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
+use crate::ai::cloud_environments::environment_by_id;
 use crate::ai::execution_profiles::{
     CloudAgentComputerUseState, resolve_cloud_agent_computer_use_state,
 };
@@ -35,9 +34,6 @@ use crate::ai::orchestration::{
     CloudAgentStartupBlocker, CloudAgentStartupFailure, CloudAgentStartupIssue,
     classify_cloud_agent_startup_error, should_disable_snapshot,
 };
-use crate::cloud_object::CloudObjectLookup as _;
-use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{
@@ -202,10 +198,6 @@ impl AmbientAgentViewModel {
         terminal_view: WeakViewHandle<TerminalView>,
         ctx: &mut ModelContext<Self>,
     ) -> Self {
-        ctx.subscribe_to_model(&CloudModel::handle(ctx), |me, _, event, ctx| {
-            me.handle_cloud_model_event(event, ctx);
-        });
-
         ctx.subscribe_to_model(
             &HarnessAvailabilityModel::handle(ctx),
             |me, _, _event, ctx| {
@@ -219,11 +211,7 @@ impl AmbientAgentViewModel {
             }
         });
 
-        // Validate the default environment once Warp Drive sync completes.
-        // The environment ID may be restored from settings before environments are synced,
-        // so we need to validate it once the initial load is complete.
-        let initial_load_complete = UpdateManager::as_ref(ctx).initial_load_complete();
-        ctx.spawn(initial_load_complete, |me, _, ctx| {
+        ctx.spawn(async {}, |me, _, ctx| {
             me.validate_environment_after_initial_load(ctx);
         });
 
@@ -351,37 +339,6 @@ impl AmbientAgentViewModel {
         self.set_setup_command_group_visibility(group_id, false, ctx);
     }
 
-    /// Handles CloudModel events to keep environment_id in sync.
-    fn handle_cloud_model_event(&mut self, event: &CloudModelEvent, ctx: &mut ModelContext<Self>) {
-        match event {
-            // If the selected environment is deleted, clear the selection.
-            CloudModelEvent::ObjectTrashed { type_and_id, .. }
-            | CloudModelEvent::ObjectDeleted { type_and_id, .. } => {
-                if type_and_id.as_generic_string_object_id() == self.environment_id
-                    && self.environment_id.is_some()
-                {
-                    self.environment_id = None;
-                    ctx.emit(AmbientAgentViewModelEvent::EnvironmentSelected);
-                }
-            }
-            // When an environment syncs and gets a ServerId, update our stored ID.
-            CloudModelEvent::ObjectSynced {
-                client_id,
-                server_id,
-                ..
-            } => {
-                if let Some(current_id) = &self.environment_id {
-                    // Check if this is our environment by comparing with the ClientId
-                    if current_id == &SyncId::ClientId(*client_id) {
-                        self.environment_id = Some(SyncId::ServerId(*server_id));
-                        ctx.emit(AmbientAgentViewModelEvent::EnvironmentSelected);
-                    }
-                }
-            }
-            _ => (),
-        }
-    }
-
     /// Validates the environment ID after Warp Drive initial load completes.
     /// If the environment no longer exists, clears the selection.
     fn validate_environment_after_initial_load(&mut self, ctx: &mut ModelContext<Self>) {
@@ -389,7 +346,7 @@ impl AmbientAgentViewModel {
             if self.environment_id_from_viewed_task {
                 return;
             }
-            if CloudAmbientAgentEnvironment::get_by_id(id, ctx).is_none() {
+            if environment_by_id(id).is_none() {
                 log::warn!(
                     "Environment {id:?} no longer exists after initial load, clearing selection"
                 );
@@ -601,8 +558,7 @@ impl AmbientAgentViewModel {
             }
         }
         let error = handoff_dispatch_error(&failure.issue);
-        if let Some(derived_workspace_had_content) = failure.derived_workspace_had_content {
-        }
+        if let Some(derived_workspace_had_content) = failure.derived_workspace_had_content {}
         if failure.snapshot_failed {
             ctx.emit(AmbientAgentViewModelEvent::HandoffSnapshotUploadFailed {
                 error_message: "Workspace changes could not be uploaded; continuing without them."
@@ -660,12 +616,6 @@ impl AmbientAgentViewModel {
         environment_id: Option<SyncId>,
         ctx: &mut ModelContext<Self>,
     ) {
-        if let Some(id) = &environment_id
-            && CloudAmbientAgentEnvironment::get_by_id(id, ctx).is_none()
-        {
-            log::warn!("Tried to select unknown environment {id:?}");
-            return;
-        }
         self.environment_id = environment_id;
         self.environment_id_from_viewed_task = false;
         ctx.emit(AmbientAgentViewModelEvent::EnvironmentSelected);

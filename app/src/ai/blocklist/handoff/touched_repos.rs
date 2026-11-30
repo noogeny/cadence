@@ -32,9 +32,8 @@ use warpui::r#async::FutureExt as _;
 use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent::{AIAgentAction, AIAgentActionType, AIAgentOutputMessageType};
 use crate::ai::cloud_environments::{
-    CloudAmbientAgentEnvironment, GithubRepo, sort_environments_by_recency,
+    CloudAmbientAgentEnvironment, GithubRepo, all_environments, sort_environments_by_recency,
 };
-use crate::cloud_object::CloudObjectLookup as _;
 use crate::server::ids::SyncId;
 
 /// Cap on how many of the conversation's action results we scan for paths,
@@ -210,7 +209,7 @@ pub fn suggest_handoff_environment(
     path: PathBuf,
     ctx: &AppContext,
 ) -> impl std::future::Future<Output = Option<SyncId>> + Send + 'static {
-    let environments = CloudAmbientAgentEnvironment::get_all(ctx);
+    let environments = all_environments();
     async move {
         let touched_repo = resolve_repo_for_path(&path).await?;
         pick_handoff_overlap_env(
@@ -441,4 +440,3 @@ fn push_resolved(
         paths.push(sp);
     }
 }
-

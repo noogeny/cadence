@@ -1,7 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
 use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
-use ai::document::AIDocumentId;
 use ai::skills::SkillPathOrigin;
 use anyhow::Context as _;
 use chrono::{DateTime, Local, TimeZone};
@@ -12,7 +11,6 @@ use warp_cli::agent::Harness;
 use warp_core::command::ExitCode;
 use warp_core::execution_mode::AppExecutionMode;
 use warp_core::features::FeatureFlag;
-
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::WarpTheme;
 use warp_core::ui::theme::color::internal_colors;
@@ -65,7 +63,6 @@ use crate::ai::blocklist::{
 };
 use crate::ai::llms::LLMPreferences;
 use crate::ai::skills::SkillDescriptor;
-use crate::notebooks::NotebookId;
 use crate::persistence::ModelEvent;
 use crate::persistence::model::{
     AgentConversationData, ChargedUsageTotals, ContextWindowSegment, ConversationUsageMetadata,
@@ -1309,7 +1306,7 @@ impl AIConversation {
     pub fn server_id(&self) -> Option<ServerId> {
         self.server_metadata
             .as_ref()
-            .map(|metadata| metadata.metadata.uid)
+            .map(|metadata| metadata.server_id)
     }
 
     pub fn server_metadata(&self) -> Option<&ServerAIConversationMetadata> {
@@ -1918,38 +1915,6 @@ impl AIConversation {
             conversation_id: self.id,
             artifact,
         });
-    }
-
-    /// Updates the notebook_uid for a plan artifact when it's synced to Warp Drive.
-    pub fn update_plan_notebook_uid(
-        &mut self,
-        document_uid: AIDocumentId,
-        notebook_uid: NotebookId,
-        terminal_surface_id: Option<EntityId>,
-        ctx: &mut ModelContext<BlocklistAIHistoryModel>,
-    ) {
-        let document_uid = document_uid.to_string();
-        for artifact in &mut self.artifacts {
-            if let Artifact::Plan {
-                document_uid: doc_uid,
-                notebook_uid: nb_uid,
-                ..
-            } = artifact
-                && doc_uid == &document_uid
-            {
-                *nb_uid = Some(notebook_uid);
-                let updated_artifact = artifact.clone();
-                self.write_updated_conversation_state(ctx);
-                if let Some(terminal_surface_id) = terminal_surface_id {
-                    ctx.emit(BlocklistAIHistoryEvent::UpdatedConversationArtifacts {
-                        terminal_surface_id,
-                        conversation_id: self.id,
-                        artifact: updated_artifact,
-                    });
-                }
-                return;
-            }
-        }
     }
 
     pub fn initial_query(&self) -> Option<String> {
@@ -2768,7 +2733,6 @@ impl AIConversation {
             client_exchange_id: Some(*initial_exchange_id),
             model_id: None,
         };
-
 
         for AddedExchange {
             exchange_id,
@@ -4987,13 +4951,17 @@ pub struct ServerAIConversationMetadata {
     /// Usage metadata including token counts, credits spent, etc.
     pub usage: ConversationUsageMetadata,
 
-    /// Server metadata (revision, timestamps, creator info, etc.).
-    pub metadata: crate::cloud_object::ServerMetadata,
+    /// The conversation's server object ID.
+    pub server_id: ServerId,
+
+    /// The UID of the user who created the conversation.
+    pub creator_uid: Option<String>,
+
+    /// When the conversation's server metadata last changed.
+    pub last_updated_at: chrono::DateTime<chrono::Utc>,
+
     /// Public profile for the conversation's creator, when available.
     pub creator: Option<UserProfileWithUID>,
-
-    /// Permissions for this conversation (space, guests, link sharing).
-    pub permissions: crate::cloud_object::ServerPermissions,
 
     /// The ID of the associated ambient agent task, if any.
     pub ambient_agent_task_id: Option<crate::ai::ambient_agents::AmbientAgentTaskId>,
@@ -5240,4 +5208,3 @@ impl ConversationStatus {
         matches!(self, ConversationStatus::Error)
     }
 }
-

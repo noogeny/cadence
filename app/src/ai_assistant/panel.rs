@@ -14,7 +14,6 @@ pub enum AIAssistantPanelEvent {
     ClosePanel,
     PasteInTerminalInput(Arc<String>),
     FocusTerminalInput,
-    OpenWorkflowModalWithCommand(String),
 }
 
 pub struct AIAssistantPanelView {
@@ -35,7 +34,8 @@ impl AIAssistantPanelView {
         _ai_client: Arc<dyn AIClient>,
         ctx: &mut ViewContext<Self>,
     ) -> Self {
-        let editor = ctx.add_typed_action_view(|ctx| EditorView::new(EditorOptions::default(), ctx));
+        let editor =
+            ctx.add_typed_action_view(|ctx| EditorView::new(EditorOptions::default(), ctx));
         Self { editor }
     }
 

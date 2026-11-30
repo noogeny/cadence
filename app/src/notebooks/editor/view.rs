@@ -1140,8 +1140,7 @@ impl RichTextEditorView {
         let find_bar = FindBarState::new(parent_position_id, model.clone(), ctx);
         ctx.subscribe_to_view(find_bar.view(), Self::handle_find_bar_event);
 
-        let insertion_menu_state =
-            BlockInsertionMenuState::new(ctx, config.embedded_objects_enabled.unwrap_or(true));
+        let insertion_menu_state = BlockInsertionMenuState::new(ctx);
 
         Self {
             omnibar,
@@ -1500,8 +1499,7 @@ impl RichTextEditorView {
     fn should_handle_user_input(&self, app: &AppContext) -> bool {
         !(self.link_editor.as_ref(app).editors_focused(app)
             || self.find_bar.is_focused(app)
-            || self.model.as_ref(app).has_command_selection(app)
-            || self.insertion_menu_state.embedded_object_search_open)
+            || self.model.as_ref(app).has_command_selection(app))
     }
 
     /// Whether or not the view is currently editable.
@@ -3088,7 +3086,6 @@ impl TypedActionView for RichTextEditorView {
                 });
             }
             OpenEmbeddedObjectSearch => {
-                self.open_embedded_object_search(ctx);
                 ctx.notify();
             }
             RemoveEmbeddingAt(offset) => self
@@ -3358,13 +3355,10 @@ impl warp_editor::editor::EditorView for RichTextEditorView {
 
     fn embedded_item_at<'a>(
         &self,
-        block_offset: CharOffset,
-        ctx: &'a AppContext,
+        _block_offset: CharOffset,
+        _ctx: &'a AppContext,
     ) -> Option<&'a dyn EmbeddedItemModel> {
-        self.model
-            .as_ref(ctx)
-            .notebook_embed_for_block(block_offset)
-            .map(|model| model.as_ref(ctx) as &'a dyn EmbeddedItemModel)
+        None
     }
 
     fn text_decorations<'a>(

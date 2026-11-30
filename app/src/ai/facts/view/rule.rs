@@ -20,39 +20,27 @@ use warpui::{
     ViewHandle,
 };
 
-use super::{AIFact, CloudAIFact, CloudAIFactModel, is_edit_allowed, is_syncing, style};
-use crate::ai::facts::AIMemory;
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
-use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-use crate::cloud_object::{
-    CloudObject, GenericStringObjectFormat, JsonObjectType, Owner, Revision,
-};
-use crate::drive::CloudObjectTypeAndId;
+use super::style;
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
     TextOptions,
 };
-use crate::network::NetworkStatus;
 use crate::search_bar::SearchBar;
-use crate::server::cloud_objects::update_manager::{UpdateManager, UpdateManagerEvent};
-use crate::server::ids::{ClientId, SyncId};
-use crate::server::sync_queue::SyncQueue;
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::ui_components::icons::Icon;
 use crate::util::path::display_path_with_host;
 use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{ActionButton, NakedTheme};
 use crate::workspace::ToastStack;
-use crate::workspaces::user_workspaces::UserWorkspaces;
 
 pub const HEADER_TEXT: &str = "Rules";
 const DESCRIPTION_TEXT: &str = "Rules enhance the agent by providing structured guidelines that help maintain consistency, enforce best practices, and adapt to specific workflows, including codebases or broader tasks.";
 
 const SEARCH_PLACEHOLDER_TEXT: &str = "Search rules";
 const ZERO_STATE_TEXT: &str =
-    "Add a rule above, or drop one at ~/.agents/AGENTS.md to apply it across every project.";
+    "Drop a rule at ~/.agents/AGENTS.md to apply it across every project.";
 const ZERO_STATE_TEXT_PROJECT: &str =
-    "Once you generate a WARP.md rules file for a project, it will appear here.";
+    "Once you generate an AGENTS.md rules file for a project, it will appear here.";
 
 const DISABLED_BANNER_TEXT: &str =
     "Your rules are disabled and won't be used as context in sessions. You can ";
@@ -67,8 +55,6 @@ pub enum RuleScope {
 
 #[derive(Debug, Clone)]
 pub enum RuleViewEvent {
-    AddRule,
-    Edit(SyncId),
     OpenSettings,
     OpenFile(LocalOrRemotePath),
     InitializeProject(PathBuf),
@@ -76,25 +62,10 @@ pub enum RuleViewEvent {
 
 #[derive(Debug, Clone)]
 pub enum RuleViewAction {
-    AddRule,
     InitializeProject,
-    Edit(SyncId),
     OpenSettings,
     SelectScope(RuleScope),
     OpenFile(LocalOrRemotePath),
-}
-
-#[derive(Default, Debug, Clone)]
-pub struct MouseStateHandles {
-    pub hover: MouseStateHandle,
-    pub sync_status_hover: MouseStateHandle,
-    pub sync_status_icon: MouseStateHandle,
-}
-
-#[derive(Debug, Clone)]
-struct CloudRuleRow {
-    fact: CloudAIFact,
-    mouse_states: MouseStateHandles,
 }
 
 /// A rule row backed by a file on disk — used for both project-scoped rules
@@ -107,57 +78,22 @@ struct FileBackedRow {
     mouse_state: MouseStateHandle,
 }
 
-#[derive(Debug, Clone)]
-enum RuleRow {
-    Global(Box<CloudRuleRow>),
-    FileBacked(FileBackedRow),
-}
-
-impl RuleRow {
+impl FileBackedRow {
     fn matches_search_term(&self, search_term: &str) -> bool {
-        let search_term = search_term.to_lowercase();
-        let search_term = search_term.as_str();
-        match self {
-            RuleRow::Global(row) => {
-                let AIFact::Memory(AIMemory { name, content, .. }) =
-                    row.fact.model().string_model.clone();
-                name.unwrap_or_default()
-                    .to_lowercase()
-                    .contains(search_term)
-                    || content.to_lowercase().contains(search_term)
-            }
-            RuleRow::FileBacked(row) => row
-                .file_path
-                .display_path()
-                .to_lowercase()
-                .contains(search_term),
-        }
-    }
-
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        match (self, other) {
-            (RuleRow::Global(a), RuleRow::Global(b)) => {
-                b.fact.metadata().revision.cmp(&a.fact.metadata().revision)
-            }
-            (RuleRow::FileBacked(a), RuleRow::FileBacked(b)) => {
-                a.file_path.display_path().cmp(&b.file_path.display_path())
-            }
-            _ => std::cmp::Ordering::Equal,
-        }
+        self.file_path
+            .display_path()
+            .to_lowercase()
+            .contains(&search_term.to_lowercase())
     }
 }
 
 pub struct RuleView {
-    owner: Option<Owner>,
-    cloud_global_rules: Vec<CloudRuleRow>,
-    /// File-based global rules (e.g. `~/.agents/AGENTS.md`). Surfaced in the
-    /// Global tab alongside cloud rules. Sourced from
+    /// File-based global rules (e.g. `~/.agents/AGENTS.md`), sourced from
     /// `ProjectContextModel::global_rule_paths()`.
     file_backed_global_rules: Vec<FileBackedRow>,
     project_rules: Vec<FileBackedRow>,
     search_editor: ViewHandle<EditorView>,
     search_bar: ViewHandle<SearchBar>,
-    add_button: ViewHandle<ActionButton>,
     initialize_button: ViewHandle<ActionButton>,
     disabled_banner_highlight_index: HighlightedHyperlink,
     current_scope: RuleScope,
@@ -167,23 +103,6 @@ pub struct RuleView {
 
 impl RuleView {
     pub fn new(ctx: &mut ViewContext<Self>) -> Self {
-        let update_manager = UpdateManager::handle(ctx);
-        ctx.subscribe_to_model(&update_manager, |me, _, event, ctx| {
-            me.handle_update_manager_event(event, ctx);
-        });
-
-        let cloud_model = CloudModel::handle(ctx);
-        ctx.subscribe_to_model(&cloud_model, |me, _, event, ctx| {
-            me.handle_cloud_model_event(event, ctx);
-        });
-
-        let network_status = NetworkStatus::handle(ctx);
-        ctx.subscribe_to_model(&network_status, |_me, _, _event, ctx| {
-            ctx.notify();
-        });
-
-        let owner = UserWorkspaces::as_ref(ctx).personal_drive(ctx);
-
         ctx.subscribe_to_model(&AISettings::handle(ctx), |_, _, event, ctx| {
             if matches!(
                 event,
@@ -193,22 +112,6 @@ impl RuleView {
                 ctx.notify();
             }
         });
-
-        let ai_rules: Vec<CloudAIFact> = {
-            let cloud_model = CloudModel::handle(ctx);
-            cloud_model
-                .as_ref(ctx)
-                .get_all_objects_of_type::<GenericStringObjectId, CloudAIFactModel>()
-                .cloned()
-                .collect()
-        };
-        let ai_rules: Vec<CloudRuleRow> = ai_rules
-            .into_iter()
-            .map(|fact| CloudRuleRow {
-                fact,
-                mouse_states: Default::default(),
-            })
-            .collect();
 
         let project_context = ProjectContextModel::handle(ctx);
         let project_rules = project_context
@@ -292,12 +195,6 @@ impl RuleView {
         });
         let search_bar = ctx.add_typed_action_view(|_| SearchBar::new(search_editor.clone()));
 
-        let add_button = ctx.add_typed_action_view(|_| {
-            ActionButton::new("Add", NakedTheme)
-                .with_icon(Icon::Plus)
-                .on_click(|ctx| ctx.dispatch_typed_action(RuleViewAction::AddRule))
-        });
-
         let initialize_button = ctx.add_typed_action_view(|_| {
             ActionButton::new("Initialize Project", NakedTheme)
                 .with_icon(Icon::Plus)
@@ -305,13 +202,10 @@ impl RuleView {
         });
 
         Self {
-            owner,
-            cloud_global_rules: ai_rules,
             file_backed_global_rules,
             project_rules,
             search_editor,
             search_bar,
-            add_button,
             initialize_button,
             disabled_banner_highlight_index: Default::default(),
             current_scope: RuleScope::Global,
@@ -320,49 +214,7 @@ impl RuleView {
         }
     }
 
-    fn handle_update_manager_event(
-        &mut self,
-        event: &UpdateManagerEvent,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        if let UpdateManagerEvent::ObjectOperationComplete { .. } = event {
-            self.fetch_ai_rules(ctx);
-        }
-    }
-
-    fn handle_cloud_model_event(&mut self, event: &CloudModelEvent, ctx: &mut ViewContext<Self>) {
-        match event {
-            CloudModelEvent::ObjectUpdated { .. }
-            | CloudModelEvent::ObjectTrashed { .. }
-            | CloudModelEvent::ObjectUntrashed { .. }
-            | CloudModelEvent::ObjectCreated { .. }
-            | CloudModelEvent::ObjectDeleted { .. } => {
-                self.fetch_ai_rules(ctx);
-            }
-            _ => {}
-        }
-    }
-
     fn handle_search_editor_event(&mut self, _event: &EditorEvent, ctx: &mut ViewContext<Self>) {
-        ctx.notify();
-    }
-
-    fn fetch_ai_rules(&mut self, ctx: &mut ViewContext<Self>) {
-        let ai_rules: Vec<CloudAIFact> = {
-            let cloud_model = CloudModel::handle(ctx);
-            cloud_model
-                .as_ref(ctx)
-                .get_all_objects_of_type::<GenericStringObjectId, CloudAIFactModel>()
-                .cloned()
-                .collect()
-        };
-        self.cloud_global_rules = ai_rules
-            .into_iter()
-            .map(|ai_fact| CloudRuleRow {
-                fact: ai_fact,
-                mouse_states: Default::default(),
-            })
-            .collect();
         ctx.notify();
     }
 
@@ -371,91 +223,11 @@ impl RuleView {
         ctx.notify();
     }
 
-    fn get_filtered_rules(&self) -> Vec<RuleRow> {
+    fn get_filtered_rules(&self) -> Vec<FileBackedRow> {
         match self.current_scope {
-            RuleScope::Global => self
-                .cloud_global_rules
-                .iter()
-                .cloned()
-                .map(|rule| RuleRow::Global(Box::new(rule)))
-                .chain(
-                    self.file_backed_global_rules
-                        .iter()
-                        .cloned()
-                        .map(RuleRow::FileBacked),
-                )
-                .collect(),
-            RuleScope::ProjectBased => self
-                .project_rules
-                .iter()
-                .cloned()
-                .map(RuleRow::FileBacked)
-                .collect(),
+            RuleScope::Global => self.file_backed_global_rules.clone(),
+            RuleScope::ProjectBased => self.project_rules.clone(),
         }
-    }
-
-    pub fn add_ai_rule(
-        &mut self,
-        name: Option<String>,
-        content: String,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let update_manager = UpdateManager::handle(ctx);
-        if let Some(owner) = self.owner {
-            let ai_fact = AIFact::Memory(AIMemory {
-                is_autogenerated: false,
-                name,
-                content,
-                suggested_logging_id: None,
-            });
-            update_manager.update(ctx, |update_manager, ctx| {
-                update_manager.create_ai_fact(ai_fact, ClientId::default(), owner, ctx);
-            });
-        }
-    }
-
-    pub fn edit_ai_rule(
-        &mut self,
-        name: Option<String>,
-        content: String,
-        sync_id: SyncId,
-        revision_ts: Option<Revision>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let update_manager = UpdateManager::handle(ctx);
-        let (is_autogenerated, suggested_logging_id) = CloudModel::as_ref(ctx)
-            .get_object_of_type::<GenericStringObjectId, CloudAIFactModel>(&sync_id)
-            .map(|ai_fact| {
-                let AIFact::Memory(AIMemory {
-                    is_autogenerated,
-                    suggested_logging_id,
-                    ..
-                }) = ai_fact.model().string_model.clone();
-                (is_autogenerated, suggested_logging_id)
-            })
-            .unwrap_or((false, None));
-        update_manager.update(ctx, |update_manager, ctx| {
-            let ai_fact = AIFact::Memory(AIMemory {
-                is_autogenerated,
-                name,
-                content,
-                suggested_logging_id,
-            });
-            update_manager.update_ai_fact(ai_fact, sync_id, revision_ts, ctx);
-        });
-    }
-
-    pub fn delete_ai_rule(&mut self, id: SyncId, ctx: &mut ViewContext<Self>) {
-        let update_manager = UpdateManager::handle(ctx);
-        update_manager.update(ctx, |update_manager, ctx| {
-            update_manager.delete_object_by_user(
-                CloudObjectTypeAndId::GenericStringObject {
-                    object_type: GenericStringObjectFormat::Json(JsonObjectType::AIFact),
-                    id,
-                },
-                ctx,
-            );
-        });
     }
 
     fn render_header(&self, appearance: &Appearance) -> Box<dyn Element> {
@@ -587,17 +359,15 @@ impl RuleView {
         .finish()
     }
 
-    fn render_add_button(&self) -> Box<dyn Element> {
-        Container::new(
-            ChildView::new(if self.current_scope == RuleScope::ProjectBased {
-                &self.initialize_button
-            } else {
-                &self.add_button
-            })
-            .finish(),
-        )
-        .with_margin_left(style::SECTION_MARGIN)
-        .finish()
+    fn render_add_button(&self) -> Option<Box<dyn Element>> {
+        match self.current_scope {
+            RuleScope::Global => None,
+            RuleScope::ProjectBased => Some(
+                Container::new(ChildView::new(&self.initialize_button).finish())
+                    .with_margin_left(style::SECTION_MARGIN)
+                    .finish(),
+            ),
+        }
     }
 
     fn render_disabled_banner(&self, appearance: &Appearance) -> Box<dyn Element> {
@@ -655,53 +425,17 @@ impl RuleView {
         .finish()
     }
 
-    fn render_search_bar_row(&self, filtered_rules: &[RuleRow]) -> Box<dyn Element> {
+    fn render_search_bar_row(&self) -> Box<dyn Element> {
         let mut row = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(Expanded::new(1., ChildView::new(&self.search_bar).finish()).finish());
 
-        if !filtered_rules.is_empty() {
-            row.add_child(self.render_add_button());
+        if let Some(add_button) = self.render_add_button() {
+            row.add_child(add_button);
         }
         Container::new(row.finish())
             .with_margin_bottom(style::SECTION_MARGIN)
             .finish()
-    }
-
-    fn render_sync_status_icon(
-        &self,
-        ai_row: CloudRuleRow,
-        appearance: &Appearance,
-        app: &AppContext,
-    ) -> Option<Box<dyn Element>> {
-        // Don't show icon if the syncing is in progress.
-        if is_syncing(ai_row.fact.clone(), app) {
-            return None;
-        }
-
-        let item = ai_row.fact.to_warp_drive_item(appearance)?;
-        let icon = item.sync_status_icon(
-            SyncQueue::as_ref(app).is_dequeueing(),
-            ai_row.mouse_states.sync_status_icon.clone(),
-            appearance,
-        )?;
-
-        Some(
-            Hoverable::new(ai_row.mouse_states.sync_status_hover.clone(), |state| {
-                let mut container = Container::new(icon)
-                    .with_border(Border::all(1.))
-                    .with_uniform_padding(4.);
-                if state.is_hovered() {
-                    container = container
-                        .with_background(appearance.theme().surface_2())
-                        .with_border(
-                            Border::all(1.).with_border_fill(appearance.theme().surface_3()),
-                        );
-                }
-                container.with_margin_right(style::ROW_ICON_MARGIN).finish()
-            })
-            .finish(),
-        )
     }
 
     fn render_file_backed_row(
@@ -709,7 +443,7 @@ impl RuleView {
         project_row: FileBackedRow,
         appearance: &Appearance,
         app: &AppContext,
-    ) -> Option<Box<dyn Element>> {
+    ) -> Box<dyn Element> {
         let row_name = display_path_with_host(&project_row.file_path, false, app);
         let mut row = Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
@@ -742,116 +476,22 @@ impl RuleView {
                 .finish(),
         );
 
-        Some(
-            Container::new(row.finish())
-                .with_background(internal_colors::neutral_1(appearance.theme()))
-                .with_corner_radius(CornerRadius::with_all(warpui::elements::Radius::Pixels(4.)))
-                .with_border(
-                    Border::all(1.)
-                        .with_border_color(internal_colors::neutral_2(appearance.theme())),
-                )
-                .with_horizontal_padding(style::ROW_HORIZONTAL_PADDING)
-                .with_vertical_padding(style::RULE_VERTICAL_PADDING)
-                .with_margin_bottom(style::ITEM_BOTTOM_MARGIN)
-                .finish(),
-        )
-    }
-
-    fn render_global_rule_row(
-        &self,
-        ai_row: CloudRuleRow,
-        appearance: &Appearance,
-        app: &AppContext,
-    ) -> Box<dyn Element> {
-        let AIFact::Memory(AIMemory { name, content, .. }) =
-            ai_row.fact.model().string_model.clone();
-        let formatted_name = match name {
-            Some(name) => {
-                if name.is_empty() {
-                    "Untitled".to_string()
-                } else {
-                    name
-                }
-            }
-            None => "Untitled".to_string(),
-        };
-        // Truncate content to 3 lines
-        let formatted_content = if content.split("\n").count() > 3 {
-            content
-                .split("\n")
-                .take(3)
-                .collect::<Vec<&str>>()
-                .join("\n")
-                + "..."
-        } else {
-            content
-        };
-
-        let fact_text = Flex::column()
-            .with_child(
-                appearance
-                    .ui_builder()
-                    .wrappable_text(formatted_name, true)
-                    .with_style(style::fact_row_text(appearance))
-                    .build()
-                    .finish(),
+        Container::new(row.finish())
+            .with_background(internal_colors::neutral_1(appearance.theme()))
+            .with_corner_radius(CornerRadius::with_all(warpui::elements::Radius::Pixels(4.)))
+            .with_border(
+                Border::all(1.).with_border_color(internal_colors::neutral_2(appearance.theme())),
             )
-            .with_child(
-                appearance
-                    .ui_builder()
-                    .wrappable_text(formatted_content, true)
-                    .with_style(style::fact_row_subtext(appearance))
-                    .build()
-                    .finish(),
-            )
-            .finish();
-
-        let mut row = Flex::row()
-            .with_main_axis_size(MainAxisSize::Max)
-            .with_main_axis_alignment(MainAxisAlignment::SpaceBetween);
-
-        if let Some(sync_status_icon) =
-            self.render_sync_status_icon(ai_row.clone(), appearance, app)
-        {
-            row.add_child(sync_status_icon);
-        }
-
-        row.add_child(Expanded::new(1., fact_text).finish());
-
-        let mut hoverable = Hoverable::new(ai_row.mouse_states.hover.clone(), |state| {
-            let mut bg_color = internal_colors::neutral_1(appearance.theme());
-            if state.is_hovered() {
-                bg_color = internal_colors::neutral_4(appearance.theme());
-            }
-
-            Container::new(row.finish())
-                .with_background(bg_color)
-                .with_corner_radius(CornerRadius::with_all(warpui::elements::Radius::Pixels(4.)))
-                .with_border(
-                    Border::all(1.)
-                        .with_border_color(internal_colors::neutral_2(appearance.theme())),
-                )
-                .with_horizontal_padding(style::ROW_HORIZONTAL_PADDING)
-                .with_vertical_padding(style::RULE_VERTICAL_PADDING)
-                .with_margin_bottom(style::ITEM_BOTTOM_MARGIN)
-                .finish()
-        });
-
-        if is_edit_allowed(ai_row.fact.clone(), app) {
-            hoverable = hoverable
-                .with_cursor(Cursor::PointingHand)
-                .on_click(move |ctx, _, _| {
-                    ctx.dispatch_typed_action(RuleViewAction::Edit(ai_row.fact.sync_id()));
-                });
-        }
-
-        hoverable.finish()
+            .with_horizontal_padding(style::ROW_HORIZONTAL_PADDING)
+            .with_vertical_padding(style::RULE_VERTICAL_PADDING)
+            .with_margin_bottom(style::ITEM_BOTTOM_MARGIN)
+            .finish()
     }
 
     fn render_items(
         &self,
         appearance: &Appearance,
-        mut filtered_rules: Vec<RuleRow>,
+        mut filtered_rules: Vec<FileBackedRow>,
         app: &AppContext,
     ) -> Box<dyn Element> {
         let mut col = Flex::column();
@@ -865,22 +505,10 @@ impl RuleView {
                 .cloned()
                 .collect();
         }
-        // Sort the rows by the last modified timestamp
-        filtered_rules.sort_by(|a, b| a.cmp(b));
+        filtered_rules.sort_by_key(|row| row.file_path.display_path());
 
         for row in filtered_rules {
-            let row = match row {
-                RuleRow::Global(global_row) => {
-                    Some(self.render_global_rule_row(*global_row, appearance, app))
-                }
-                RuleRow::FileBacked(file_row) => {
-                    self.render_file_backed_row(file_row, appearance, app)
-                }
-            };
-
-            if let Some(row) = row {
-                col.add_child(row);
-            }
+            col.add_child(self.render_file_backed_row(row, appearance, app));
         }
         col.finish()
     }
@@ -898,25 +526,23 @@ impl RuleView {
             .build()
             .finish();
 
+        let mut zero_state = Flex::column()
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_main_axis_alignment(MainAxisAlignment::Center)
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_child(
+                Container::new(Align::new(centered_text).top_center().finish())
+                    .with_horizontal_padding(style::ROW_HORIZONTAL_PADDING)
+                    .finish(),
+            );
+        if let Some(add_button) = self.render_add_button() {
+            zero_state.add_child(add_button);
+        }
+
         Container::new(
-            ConstrainedBox::new(
-                Align::new(
-                    Flex::column()
-                        .with_main_axis_size(MainAxisSize::Max)
-                        .with_main_axis_alignment(MainAxisAlignment::Center)
-                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_child(
-                            Container::new(Align::new(centered_text).top_center().finish())
-                                .with_horizontal_padding(style::ROW_HORIZONTAL_PADDING)
-                                .finish(),
-                        )
-                        .with_child(self.render_add_button())
-                        .finish(),
-                )
+            ConstrainedBox::new(Align::new(zero_state.finish()).finish())
+                .with_height(style::ZERO_STATE_HEIGHT)
                 .finish(),
-            )
-            .with_height(style::ZERO_STATE_HEIGHT)
-            .finish(),
         )
         .with_horizontal_padding(style::ROW_HORIZONTAL_PADDING)
         .with_border(
@@ -929,11 +555,11 @@ impl RuleView {
     fn render_body(
         &self,
         appearance: &Appearance,
-        filtered_rules: Vec<RuleRow>,
+        filtered_rules: Vec<FileBackedRow>,
         app: &AppContext,
     ) -> Box<dyn Element> {
         Flex::column()
-            .with_child(self.render_search_bar_row(&filtered_rules))
+            .with_child(self.render_search_bar_row())
             .with_child(self.render_items(appearance, filtered_rules, app))
             .finish()
     }
@@ -982,12 +608,6 @@ impl TypedActionView for RuleView {
 
     fn handle_action(&mut self, action: &RuleViewAction, ctx: &mut ViewContext<Self>) {
         match action {
-            RuleViewAction::AddRule => {
-                ctx.emit(RuleViewEvent::AddRule);
-            }
-            RuleViewAction::Edit(sync_id) => {
-                ctx.emit(RuleViewEvent::Edit(*sync_id));
-            }
             RuleViewAction::OpenSettings => {
                 ctx.emit(RuleViewEvent::OpenSettings);
             }

@@ -20,10 +20,8 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::ui_components::switch::SwitchStateHandle;
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
-use crate::ai::mcp::templatable::CloudTemplatableMCPServer;
 use crate::ai::mcp::{MCPServerState, TemplatableMCPServerManager};
 use crate::appearance::Appearance;
-use crate::cloud_object::{CloudObject, CloudObjectUuidLookup as _};
 use crate::settings_view::mcp_servers::{ServerCardItemId, style};
 use crate::ui_components::avatar::{Avatar, AvatarContent, StatusElementTypes};
 use crate::ui_components::blended_colors;
@@ -58,7 +56,6 @@ pub enum ServerCardAction {
     ToggleToolsExpanded,
     ToggleRunningSwitch,
     Edit(ServerCardItemId),
-    Share(ServerCardItemId),
     Install(ServerCardItemId),
     InstallServerUpdate(ServerCardItemId),
     ViewLogs(ServerCardItemId),
@@ -69,7 +66,6 @@ pub enum ServerCardAction {
 #[derive(Debug, Clone)]
 pub enum ServerCardEvent {
     Edit(ServerCardItemId),
-    Share(ServerCardItemId),
     ToggleRunningSwitch(ServerCardItemId, bool),
     Install(ServerCardItemId),
     InstallServerUpdate(ServerCardItemId),
@@ -81,7 +77,6 @@ pub enum ServerCardEvent {
 pub struct ServerCardMouseHandles {
     show_logs_icon_button: MouseStateHandle,
     logout_icon_button: MouseStateHandle,
-    share_icon_button: MouseStateHandle,
     edit_icon_button: MouseStateHandle,
     update_icon_button: MouseStateHandle,
 
@@ -129,7 +124,6 @@ pub enum Background {
 pub struct ServerCardOptions {
     pub show_view_logs_icon_button: bool,
     pub show_log_out_icon_button: bool,
-    pub show_share_icon_button: bool,
     pub show_edit_config_icon_button: bool,
     pub show_update_available_icon_button: bool,
     pub show_view_logs_text_button: bool,
@@ -176,7 +170,6 @@ impl From<ServerCardStatus> for ServerCardOptions {
             ServerCardStatus::AvailableToSave => ServerCardOptions {
                 show_view_logs_icon_button: false,
                 show_log_out_icon_button: false,
-                show_share_icon_button: false,
                 show_edit_config_icon_button: false,
                 show_update_available_icon_button: false,
                 show_view_logs_text_button: false,
@@ -193,7 +186,6 @@ impl From<ServerCardStatus> for ServerCardOptions {
             ServerCardStatus::SavedToDrive => ServerCardOptions {
                 show_view_logs_icon_button: false,
                 show_log_out_icon_button: false,
-                show_share_icon_button: false,
                 show_edit_config_icon_button: true,
                 show_update_available_icon_button: false,
                 show_view_logs_text_button: false,
@@ -210,7 +202,6 @@ impl From<ServerCardStatus> for ServerCardOptions {
             ServerCardStatus::Installed => ServerCardOptions {
                 show_view_logs_icon_button: true,
                 show_log_out_icon_button: false,
-                show_share_icon_button: false,
                 show_edit_config_icon_button: true,
                 show_update_available_icon_button: false,
                 show_view_logs_text_button: false,
@@ -230,7 +221,6 @@ impl From<ServerCardStatus> for ServerCardOptions {
             ServerCardStatus::StartingServer => ServerCardOptions {
                 show_view_logs_icon_button: true,
                 show_log_out_icon_button: false,
-                show_share_icon_button: false,
                 show_edit_config_icon_button: true,
                 show_update_available_icon_button: false,
                 show_view_logs_text_button: false,
@@ -250,7 +240,6 @@ impl From<ServerCardStatus> for ServerCardOptions {
             ServerCardStatus::Authenticating => ServerCardOptions {
                 show_view_logs_icon_button: true,
                 show_log_out_icon_button: false,
-                show_share_icon_button: false,
                 show_edit_config_icon_button: true,
                 show_update_available_icon_button: false,
                 show_view_logs_text_button: false,
@@ -270,7 +259,6 @@ impl From<ServerCardStatus> for ServerCardOptions {
             ServerCardStatus::Running => ServerCardOptions {
                 show_view_logs_icon_button: true,
                 show_log_out_icon_button: false,
-                show_share_icon_button: false,
                 show_edit_config_icon_button: true,
                 show_update_available_icon_button: false,
                 show_view_logs_text_button: false,
@@ -290,7 +278,6 @@ impl From<ServerCardStatus> for ServerCardOptions {
             ServerCardStatus::ShuttingDown => ServerCardOptions {
                 show_view_logs_icon_button: true,
                 show_log_out_icon_button: false,
-                show_share_icon_button: false,
                 show_edit_config_icon_button: true,
                 show_update_available_icon_button: false,
                 show_view_logs_text_button: false,
@@ -310,7 +297,6 @@ impl From<ServerCardStatus> for ServerCardOptions {
             ServerCardStatus::Error => ServerCardOptions {
                 show_view_logs_icon_button: false,
                 show_log_out_icon_button: false,
-                show_share_icon_button: false,
                 show_edit_config_icon_button: false,
                 show_update_available_icon_button: false,
                 show_view_logs_text_button: true,
@@ -600,12 +586,7 @@ impl ServerCardView {
         let mut lines = vec![format!("{}", self.item_id)];
 
         match self.item_id {
-            ServerCardItemId::TemplatableMCP(template_uuid) => {
-                let cloud_server = CloudTemplatableMCPServer::get_by_uuid(&template_uuid, app);
-                if let Some(cloud_server) = cloud_server {
-                    lines.push(format!("Template sync id: {}", cloud_server.sync_id()));
-                }
-            }
+            ServerCardItemId::TemplatableMCP(_) => {}
             ServerCardItemId::TemplatableMCPInstallation(installation_uuid) => {
                 let installation = TemplatableMCPServerManager::as_ref(app)
                     .get_installed_server(&installation_uuid);
@@ -616,19 +597,11 @@ impl ServerCardView {
                         Some(uuid) => format!("Gallery Id: {uuid}"),
                         None => "Gallery Id: None".to_string(),
                     };
-                    let cloud_server = CloudTemplatableMCPServer::get_by_uuid(&template_uuid, app);
-                    let template_sync_id_text = match cloud_server {
-                        Some(cloud_server) => {
-                            format!("Template sync id: {}", cloud_server.sync_id())
-                        }
-                        None => "Could not find cloud template".to_string(),
-                    };
                     lines.push(format!(
                         "{}",
                         ServerCardItemId::TemplatableMCP(template_uuid)
                     ));
                     lines.push(gallery_uuid_text);
-                    lines.push(template_sync_id_text);
                 }
             }
             ServerCardItemId::GalleryMCP(_) => {}
@@ -765,21 +738,6 @@ impl ServerCardView {
                     )
                     .on_click(move |ctx, _, _| {
                         ctx.dispatch_typed_action(ServerCardAction::LogOut(item_id));
-                    })
-                    .finish(),
-                );
-            }
-
-            if self.render_options.show_share_icon_button {
-                actions_row = actions_row.with_child(
-                    self.build_icon_button(
-                        appearance,
-                        Icon::Share,
-                        "Share server".to_string(),
-                        self.mouse_handles.share_icon_button.clone(),
-                    )
-                    .on_click(move |ctx, _, _| {
-                        ctx.dispatch_typed_action(ServerCardAction::Share(item_id));
                     })
                     .finish(),
                 );
@@ -961,10 +919,6 @@ impl TypedActionView for ServerCardView {
                 } else {
                     report_error!("Server card: Tried to toggle a switch that does not exist.")
                 }
-                ctx.notify();
-            }
-            ServerCardAction::Share(item_id) => {
-                ctx.emit(ServerCardEvent::Share(*item_id));
                 ctx.notify();
             }
             ServerCardAction::Edit(item_id) => {

@@ -5,28 +5,20 @@ use std::str::FromStr;
 use chrono::{DateTime, Duration, Local};
 use warp_cli::agent::Harness;
 use warp_cli::skill::SkillSpec;
-use warpui::elements::{
-    Empty, MouseStateHandle,
-};
-use warpui::{
-    AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext,
-};
+use warpui::elements::{Empty, MouseStateHandle};
+use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use crate::ai::agent::api::ServerConversationToken;
-use crate::ai::agent::conversation::{
-    AIConversation, AIConversationId, ConversationStatus,
-};
+use crate::ai::agent::conversation::{AIConversation, AIConversationId, ConversationStatus};
 use crate::ai::agent_conversations_model::entry::PrincipalType;
 use crate::ai::agent_conversations_model::{
     AgentConversationEntry, AgentRunDisplayStatus, TaskFetchError,
 };
-use crate::ai::ambient_agents::task::TaskPrincipalInfo;
 use crate::ai::ambient_agents::AmbientAgentTaskId;
+use crate::ai::ambient_agents::task::TaskPrincipalInfo;
 use crate::ai::artifacts::Artifact;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::auth::UserUid;
-use crate::notebooks::NotebookId;
-
 use crate::server::server_api::ai::AmbientAgentTask;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_profiles::{UserProfileWithUID, UserProfiles};
@@ -248,7 +240,7 @@ impl ConversationDetailsData {
         if let Some(server_metadata) = conversation.server_metadata() {
             if let Some(creator_profile) = &server_metadata.creator {
                 creator = Some(PrincipalInfo::from_user_profile(creator_profile));
-            } else if let Some(creator_uid_str) = &server_metadata.metadata.creator_uid {
+            } else if let Some(creator_uid_str) = &server_metadata.creator_uid {
                 let creator_uid = UserUid::new(creator_uid_str);
                 let user_profiles = UserProfiles::handle(app).as_ref(app);
 
@@ -586,7 +578,6 @@ impl ConversationDetailsData {
 #[derive(Debug, Clone)]
 pub enum ConversationDetailsPanelEvent {
     Close,
-    OpenPlanNotebook { notebook_uid: NotebookId },
 }
 
 #[derive(Debug, Clone)]

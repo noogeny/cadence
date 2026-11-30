@@ -3,7 +3,6 @@ use std::sync::Arc;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{AppContext, ModelHandle, View, ViewContext, ViewHandle};
 
-use super::notebook_pane::subscribe_to_link_model;
 use super::view::PaneView;
 use super::{
     DetachType, PaneConfiguration, PaneContent, PaneGroup, PaneId, ShareableLink,
@@ -14,7 +13,6 @@ use crate::app_state::{LeafContents, NotebookPaneSnapshot};
 use crate::code::editor_management::CodeSource;
 use crate::notebooks::file::{FileNotebookEvent, FileNotebookView};
 use crate::terminal::model::session::Session;
-use crate::workflows::WorkflowSelectionSource;
 
 pub struct FilePane {
     view: ViewHandle<PaneView<FileNotebookView>>,
@@ -79,17 +77,13 @@ impl PaneContent for FilePane {
             .update(ctx, |view, ctx| view.set_focus_handle(focus_handle, ctx));
 
         let pane_id = self.id();
-        let file_view = self.file_view(ctx);
 
         ctx.subscribe_to_view(
             &self.file_view(ctx),
             move |pane_group, _, event, ctx| match event {
-                FileNotebookEvent::RunWorkflow { workflow, source } => {
-                    ctx.emit(crate::pane_group::Event::RunWorkflow {
-                        workflow: workflow.clone(),
-                        workflow_source: *source,
-                        workflow_selection_source: WorkflowSelectionSource::Notebook,
-                        argument_override: None,
+                FileNotebookEvent::RunCommand { command } => {
+                    ctx.emit(crate::pane_group::Event::RunCommand {
+                        command: command.clone(),
                     });
                 }
                 FileNotebookEvent::TitleUpdated => {
@@ -115,7 +109,6 @@ impl PaneContent for FilePane {
                 }
             },
         );
-        subscribe_to_link_model(pane_id, &file_view.as_ref(ctx).links(), ctx);
 
         ctx.subscribe_to_view(&self.view, move |group, _, event, ctx| {
             group.handle_pane_view_event(pane_id, event, ctx);

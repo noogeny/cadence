@@ -6,7 +6,6 @@ use warpui::elements::{ChildView, Element, Empty, ParentElement, Wrap};
 use warpui::{AppContext, Entity, TypedActionView, View, ViewContext, ViewHandle};
 
 use super::{Artifact, file_button_label};
-use crate::notebooks::NotebookId;
 use crate::terminal::input::MenuPositioning;
 use crate::view_components::action_button::{
     ActionButton, ActionButtonTheme, ButtonSize, SecondaryTheme, TooltipAlignment,
@@ -52,7 +51,6 @@ impl ArtifactButtonsRow {
 }
 
 pub enum ArtifactButtonsRowEvent {
-    OpenPlan { notebook_uid: NotebookId },
     CopyBranch { branch: String },
     OpenPullRequest { url: String },
     ViewScreenshots { artifact_uids: Vec<String> },
@@ -61,7 +59,6 @@ pub enum ArtifactButtonsRowEvent {
 
 #[derive(Debug, Clone)]
 pub enum ArtifactButtonAction {
-    OpenPlan { notebook_uid: NotebookId },
     CopyBranch { branch: String },
     OpenPullRequest { url: String },
     ViewScreenshots { artifact_uids: Vec<String> },
@@ -99,9 +96,6 @@ impl TypedActionView for ArtifactButtonsRow {
 
     fn handle_action(&mut self, action: &Self::Action, ctx: &mut ViewContext<Self>) {
         let event = match action {
-            ArtifactButtonAction::OpenPlan { notebook_uid } => ArtifactButtonsRowEvent::OpenPlan {
-                notebook_uid: *notebook_uid,
-            },
             ArtifactButtonAction::CopyBranch { branch } => ArtifactButtonsRowEvent::CopyBranch {
                 branch: branch.clone(),
             },
@@ -134,20 +128,8 @@ fn collect_buttons(
 
     for artifact in artifacts {
         match artifact {
-            Artifact::Plan {
-                title,
-                notebook_uid,
-                document_uid: _,
-            } => {
-                // Only show plan button if synced to Warp Drive (has notebook_uid)
-                if let Some(notebook_uid) = notebook_uid {
-                    let button_text = title.clone().unwrap_or("Untitled Plan".to_string());
-                    let theme = theme.clone();
-                    buttons.push(ctx.add_typed_action_view(move |_| {
-                        make_plan_button(button_text, *notebook_uid, theme)
-                    }));
-                }
-            }
+            // Plans have no button: they used to open the synced cloud notebook.
+            Artifact::Plan { .. } => {}
             Artifact::PullRequest {
                 url,
                 branch,
@@ -203,21 +185,6 @@ fn collect_buttons(
     }
 
     buttons
-}
-
-fn make_plan_button(
-    title: String,
-    notebook_uid: NotebookId,
-    theme: Arc<dyn ActionButtonTheme>,
-) -> ActionButton {
-    make_artifact_button(
-        title,
-        Icon::Compass,
-        "Open plan",
-        None,
-        ArtifactButtonAction::OpenPlan { notebook_uid },
-        theme,
-    )
 }
 
 fn make_branch_button(branch: String, theme: Arc<dyn ActionButtonTheme>) -> ActionButton {

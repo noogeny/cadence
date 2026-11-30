@@ -1,6 +1,5 @@
 pub mod manager;
 pub use manager::*;
-
 use warpui::elements::{Element, Empty};
 use warpui::{AppContext, Entity, ModelHandle, TypedActionView, View, ViewContext};
 
@@ -95,7 +94,7 @@ impl BackingView for ExecutionProfileEditorView {
 
     fn render_header_content(
         &self,
-        _ctx: &view::HeaderRenderContext<'_>,
+        _ctx: &view::HeaderRenderContext,
         _app: &AppContext,
     ) -> view::HeaderContent {
         view::HeaderContent::Standard(view::StandardHeader {

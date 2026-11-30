@@ -4,13 +4,9 @@ use async_trait::async_trait;
 use mockall::{automock, predicate::*};
 
 use super::ServerApi;
-use crate::auth::UserUid;
-use crate::cloud_object::CloudObjectEventEntrypoint;
 use crate::server::ids::ServerId;
-use crate::workspaces::user_workspaces::{
-    WorkspacesMetadataResponse, WorkspacesMetadataWithPricing,
-};
-use crate::workspaces::workspace::{AiOverages, WorkspaceUid};
+use crate::workspaces::user_workspaces::WorkspacesMetadataResponse;
+use crate::workspaces::workspace::AiOverages;
 
 pub enum PurchaseAddonCreditsOutcome {
     Completed(Box<WorkspacesMetadataResponse>),
@@ -22,12 +18,6 @@ pub enum PurchaseAddonCreditsOutcome {
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]
 pub trait WorkspaceClient: 'static + Send + Sync {
     async fn generate_stripe_billing_portal_link(&self, team_uid: ServerId) -> Result<String>;
-    async fn remove_user_from_workspace(
-        &self,
-        user_uid: UserUid,
-        workspace_uid: WorkspaceUid,
-        entrypoint: CloudObjectEventEntrypoint,
-    ) -> Result<WorkspacesMetadataWithPricing>;
 
     async fn update_usage_based_pricing_settings(
         &self,
@@ -59,15 +49,6 @@ const LOCAL_ONLY_ERR: &str = "Local-only mode: cloud workspace/billing API remov
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]
 impl WorkspaceClient for ServerApi {
     async fn generate_stripe_billing_portal_link(&self, _team_uid: ServerId) -> Result<String> {
-        Err(anyhow!(LOCAL_ONLY_ERR))
-    }
-
-    async fn remove_user_from_workspace(
-        &self,
-        _user_uid: UserUid,
-        _workspace_uid: WorkspaceUid,
-        _entrypoint: CloudObjectEventEntrypoint,
-    ) -> Result<WorkspacesMetadataWithPricing> {
         Err(anyhow!(LOCAL_ONLY_ERR))
     }
 

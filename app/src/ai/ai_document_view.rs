@@ -6,7 +6,6 @@ use warpui::{AppContext, Entity, ModelHandle, TypedActionView, View, ViewContext
 use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentVersion};
 #[cfg(feature = "local_fs")]
 use crate::code::editor_management::CodeSource;
-use crate::drive::items::WarpDriveItemId;
 use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::pane::view;
 use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent};
@@ -27,7 +26,7 @@ pub enum AIDocumentAction {
 pub enum AIDocumentEvent {
     Pane(PaneEvent),
     CloseRequested,
-    ViewInWarpDrive(WarpDriveItemId),
+
     #[cfg(feature = "local_fs")]
     OpenCodeInWarp {
         source: CodeSource,
@@ -151,7 +150,7 @@ impl BackingView for AIDocumentView {
 
     fn render_header_content(
         &self,
-        _header_ctx: &view::HeaderRenderContext<'_>,
+        _header_ctx: &view::HeaderRenderContext,
         _app: &AppContext,
     ) -> view::HeaderContent {
         view::HeaderContent::Custom {

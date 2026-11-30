@@ -16,7 +16,6 @@ use warp_graphql::mutations::generate_commands::{GenerateCommandsFailureType, Ge
 use crate::ai::{RequestLimitInfo, RequestLimitRefreshDuration};
 use crate::server::telemetry::OpenedWarpAISource;
 use crate::terminal::model::terminal_model::BlockIndex;
-use crate::workflows::workflow::{Argument, Workflow};
 
 pub mod execution_context;
 pub mod panel;
@@ -87,24 +86,6 @@ pub struct AIGeneratedCommand {
 pub struct AIGeneratedCommandParameter {
     id: String,
     description: String,
-}
-
-impl From<AIGeneratedCommand> for Workflow {
-    fn from(ai_command: AIGeneratedCommand) -> Self {
-        // Note that we use the AI generated description as the _title_ of the workflow.
-        Workflow::new(ai_command.description, ai_command.command).with_arguments(
-            ai_command
-                .parameters
-                .into_iter()
-                .map(|p| Argument {
-                    name: p.id,
-                    description: Some(p.description),
-                    default_value: None,
-                    arg_type: Default::default(),
-                })
-                .collect_vec(),
-        )
-    }
 }
 
 impl From<GeneratedCommand> for AIGeneratedCommand {

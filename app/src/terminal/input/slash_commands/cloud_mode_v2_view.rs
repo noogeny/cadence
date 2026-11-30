@@ -18,7 +18,7 @@ use warpui::{
 
 use crate::search::data_source::QueryFilter;
 use crate::search::item::SearchItemDetail;
-use crate::search::mixer::{AddAsyncSourceOptions, SearchMixer, SearchMixerEvent};
+use crate::search::mixer::{SearchMixer, SearchMixerEvent};
 use crate::search::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
 use crate::search::slash_command_menu::static_commands::commands::COMMAND_REGISTRY;
 use crate::terminal::input::buffer_model::{InputBufferModel, InputBufferUpdateEvent};
@@ -27,7 +27,7 @@ use crate::terminal::input::slash_command_model::{SlashCommandEntryState, SlashC
 use crate::terminal::input::slash_commands::view::CloseReason;
 use crate::terminal::input::slash_commands::{
     AcceptSlashCommandOrSavedPrompt, GuiSlashCommandDataSource, GuiZeroStateDataSource,
-    SlashCommandsEvent, UpdatedActiveCommands, saved_prompts_data_source, slash_command_query,
+    SlashCommandsEvent, UpdatedActiveCommands, slash_command_query,
 };
 use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
@@ -103,17 +103,15 @@ static QUERY_RESULT_RENDERER_STYLES: LazyLock<QueryResultRendererStyles> =
 pub enum Section {
     Commands,
     Skills,
-    Prompts,
 }
 
 impl Section {
-    const RENDER_ORDER: [Self; 3] = [Self::Commands, Self::Skills, Self::Prompts];
+    const RENDER_ORDER: [Self; 2] = [Self::Commands, Self::Skills];
 
     fn header(self) -> &'static str {
         match self {
             Self::Commands => "Commands",
             Self::Skills => "Skills",
-            Self::Prompts => "Prompts",
         }
     }
 
@@ -121,7 +119,6 @@ impl Section {
         match action {
             AcceptSlashCommandOrSavedPrompt::SlashCommand { .. } => Self::Commands,
             AcceptSlashCommandOrSavedPrompt::Skill { .. } => Self::Skills,
-            AcceptSlashCommandOrSavedPrompt::SavedPrompt { .. } => Self::Prompts,
         }
     }
 }
@@ -219,23 +216,12 @@ impl CloudModeV2SlashCommandView {
 
         let zero_state_source =
             ctx.add_model(|_| GuiZeroStateDataSource::new(&slash_commands_source));
-        let saved_prompts_source = saved_prompts_data_source();
 
         let mixer = ctx.add_model(|ctx| {
             let mut mixer = SearchMixer::<AcceptSlashCommandOrSavedPrompt>::new();
             mixer.add_sync_source(
                 slash_commands_source.clone(),
                 [QueryFilter::StaticSlashCommands],
-            );
-            mixer.add_async_source(
-                saved_prompts_source,
-                [QueryFilter::StaticSlashCommands],
-                AddAsyncSourceOptions {
-                    debounce_interval: None,
-                    run_in_zero_state: false,
-                    run_when_unfiltered: false,
-                },
-                ctx,
             );
             mixer.add_sync_source(
                 zero_state_source.clone(),
@@ -537,9 +523,6 @@ impl CloudModeV2SlashCommandView {
                     cmd_or_ctrl_enter,
                 });
             }
-            AcceptSlashCommandOrSavedPrompt::SavedPrompt { id } => {
-                ctx.emit(SlashCommandsEvent::SelectedSavedPrompt { id: *id });
-            }
             AcceptSlashCommandOrSavedPrompt::Skill { name, reference } => {
                 ctx.emit(SlashCommandsEvent::SelectedSkill {
                     reference: reference.clone(),
@@ -698,7 +681,6 @@ fn matches_originating_command(
     previous_filter: Section,
 ) -> bool {
     let target_name = match previous_filter {
-        Section::Prompts => "/prompts",
         Section::Skills => "/skills",
         Section::Commands => return false,
     };

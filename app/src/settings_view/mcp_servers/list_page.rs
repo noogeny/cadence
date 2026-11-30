@@ -1,4 +1,3 @@
-use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -7,7 +6,6 @@ use settings::ToggleableSetting as _;
 use strum::IntoEnumIterator;
 use uuid::Uuid;
 use warp_core::features::FeatureFlag;
-
 use warp_core::ui::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
@@ -23,7 +21,6 @@ use warpui::{
     WeakViewHandle,
 };
 
-use crate::ToastStack;
 use crate::ai::mcp::gallery::MCPGalleryManagerEvent;
 use crate::ai::mcp::templatable::{GalleryData, TemplatableMCPServer};
 use crate::ai::mcp::templatable_manager::{
@@ -42,16 +39,12 @@ use crate::ai::mcp::{
     file_based_manager::FileBasedMCPManagerEvent,
 };
 use crate::appearance::Appearance;
-use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-use crate::cloud_object::{GenericStringObjectFormat, JsonObjectType};
-use crate::drive::CloudObjectTypeAndId;
 use crate::editor::{
     EditorView, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions, TextOptions,
 };
 use crate::modal::{Modal, ModalEvent, ModalViewState};
 use crate::pane_group::Direction;
 use crate::search_bar::SearchBar;
-use crate::server::telemetry::{MCPTemplateInstallationSource};
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::settings_view::mcp_servers::server_card::{
     ServerCardEvent, ServerCardOptions, ServerCardStatus, ServerCardView, TitleChip,
@@ -63,12 +56,10 @@ use crate::settings_view::settings_page::{
     LocalOnlyIconState, ToggleState, build_toggle_element, render_body_item_label,
 };
 use crate::ui_components::blended_colors;
+use crate::util::path::tail_command_for_shell;
 use crate::util::truncation::truncate_from_end;
-use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{ActionButton, NakedTheme};
-use crate::workflows::local_workflows::tail_command_for_shell;
 use crate::workspace::Workspace;
-use crate::workspaces::user_workspaces::UserWorkspaces;
 
 const DESCRIPTION_TEXT: &str = "Add MCP servers to extend the Cadence Agent's capabilities. MCP servers expose data sources or tools to agents through a standardized interface, essentially acting like plugins. Add a custom server, or use the presets to get started with popular servers. You can also find team servers that have been shared with you here. ";
 
@@ -114,8 +105,6 @@ pub struct MCPServersListPageView {
 
 impl MCPServersListPageView {
     pub fn new(ctx: &mut ViewContext<Self>) -> Self {
-        Self::listen_to_cloud_model_events(ctx);
-
         // Subscribe to templatable MCP server manager state changes
         let templatable_manager = TemplatableMCPServerManager::handle(ctx);
         ctx.subscribe_to_model(&templatable_manager, |me, _, event, ctx| {
@@ -234,96 +223,6 @@ impl MCPServersListPageView {
         me
     }
 
-    fn listen_to_cloud_model_events(ctx: &mut ViewContext<Self>) {
-        let cloud_model = CloudModel::handle(ctx);
-        ctx.subscribe_to_model(&cloud_model, |me, _, event, ctx| match event {
-            CloudModelEvent::ObjectUpdated {
-                type_and_id:
-                    CloudObjectTypeAndId::GenericStringObject {
-                        object_type: GenericStringObjectFormat::Json(JsonObjectType::MCPServer),
-                        id: _,
-                    },
-                source: _,
-            }
-            | CloudModelEvent::ObjectTrashed {
-                type_and_id:
-                    CloudObjectTypeAndId::GenericStringObject {
-                        object_type: GenericStringObjectFormat::Json(JsonObjectType::MCPServer),
-                        id: _,
-                    },
-                source: _,
-            }
-            | CloudModelEvent::ObjectUntrashed {
-                type_and_id:
-                    CloudObjectTypeAndId::GenericStringObject {
-                        object_type: GenericStringObjectFormat::Json(JsonObjectType::MCPServer),
-                        id: _,
-                    },
-                source: _,
-            }
-            | CloudModelEvent::ObjectCreated {
-                type_and_id:
-                    CloudObjectTypeAndId::GenericStringObject {
-                        object_type: GenericStringObjectFormat::Json(JsonObjectType::MCPServer),
-                        id: _,
-                    },
-            }
-            | CloudModelEvent::ObjectDeleted {
-                type_and_id:
-                    CloudObjectTypeAndId::GenericStringObject {
-                        object_type: GenericStringObjectFormat::Json(JsonObjectType::MCPServer),
-                        id: _,
-                    },
-                folder_id: _,
-            }
-            | CloudModelEvent::ObjectSynced {
-                type_and_id:
-                    CloudObjectTypeAndId::GenericStringObject {
-                        object_type: GenericStringObjectFormat::Json(JsonObjectType::MCPServer),
-                        id: _,
-                    },
-                client_id: _,
-                server_id: _,
-            } => {
-                me.refresh_server_cards(ctx);
-            }
-            _ => {}
-        });
-    }
-
-    fn is_shared(item_id: ServerCardItemId, app: &AppContext) -> bool {
-        match item_id {
-            ServerCardItemId::TemplatableMCP(template_uuid) => {
-                TemplatableMCPServerManager::as_ref(app)
-                    .is_server_template_shared(template_uuid, app)
-            }
-            ServerCardItemId::TemplatableMCPInstallation(installation_uuid) => {
-                TemplatableMCPServerManager::as_ref(app)
-                    .is_server_installation_shared(installation_uuid, app)
-            }
-            ServerCardItemId::GalleryMCP(_) | ServerCardItemId::FileBasedMCP(_) => false,
-        }
-    }
-
-    fn is_shareable(
-        item_id: ServerCardItemId,
-        server_card_status: ServerCardStatus,
-        ctx: &mut ViewContext<Self>,
-    ) -> bool {
-        if UserWorkspaces::as_ref(ctx).team_for_view(ctx).is_none() {
-            return false;
-        }
-        match item_id {
-            ServerCardItemId::TemplatableMCP(_)
-            | ServerCardItemId::TemplatableMCPInstallation(_) => {
-                let is_shared = Self::is_shared(item_id, ctx);
-                let is_running = matches!(server_card_status, ServerCardStatus::Running);
-                !is_shared && is_running
-            }
-            ServerCardItemId::GalleryMCP(_) | ServerCardItemId::FileBasedMCP(_) => false,
-        }
-    }
-
     fn register_server_card(&mut self, server_card: ServerCardView, ctx: &mut ViewContext<Self>) {
         let item_id = server_card.item_id;
         let handle = ctx.add_typed_action_view(move |_ctx| server_card);
@@ -341,9 +240,7 @@ impl MCPServersListPageView {
     ) {
         let template_uuid = template.uuid;
         let item_id = ServerCardItemId::TemplatableMCP(template_uuid);
-        let title_chip_text = Self::get_title_chip_text(item_id, template_uuid, ctx);
         let server_card_status = ServerCardStatus::AvailableToSave;
-        let is_shareable = Self::is_shareable(item_id, server_card_status, ctx);
 
         let server_card = ServerCardView::new(
             item_id,
@@ -354,11 +251,8 @@ impl MCPServersListPageView {
                 .or_else(|| Some("Available to install".to_string())),
             None, // Templates can never have tools
             None, // Templates cannot have an error
-            title_chip_text.into_iter().collect(),
-            ServerCardOptions {
-                show_share_icon_button: is_shareable,
-                ..server_card_status.into()
-            },
+            vec![],
+            server_card_status.into(),
         );
         self.register_server_card(server_card, ctx);
     }
@@ -376,23 +270,9 @@ impl MCPServersListPageView {
                 Some(state) => state.into(),
                 None => ServerCardStatus::Installed,
             };
-        let is_shareable = Self::is_shareable(item_id, server_card_status, ctx);
         let is_update_available = TemplatableMCPServerManager::as_ref(ctx)
             .is_update_available_for_installation(installation_uuid, ctx);
-        let team_uid = UserWorkspaces::as_ref(ctx)
-            .team_for_view(ctx)
-            .map(|team| team.uid);
-        let is_authorized_editor =
-            TemplatableMCPServerManager::handle(ctx).read(ctx, |templatable_manager, ctx| {
-                templatable_manager.is_authorized_editor(
-                    installation.template_uuid(),
-                    team_uid,
-                    ctx,
-                )
-            });
-        let should_show_update_symbol = is_authorized_editor && is_update_available;
 
-        let title_chip_text = Self::get_title_chip_text(item_id, installation.template_uuid(), ctx);
         let description = installation.templatable_mcp_server().description.clone();
         let tools = (server_card_status == ServerCardStatus::Running).then_some(
             TemplatableMCPServerManager::as_ref(ctx)
@@ -416,11 +296,10 @@ impl MCPServersListPageView {
             description,
             tools,
             error_text,
-            title_chip_text.into_iter().collect(),
+            vec![],
             ServerCardOptions {
                 show_log_out_icon_button: uses_oauth,
-                show_share_icon_button: is_shareable,
-                show_update_available_icon_button: should_show_update_symbol,
+                show_update_available_icon_button: is_update_available,
                 ..server_card_status.into()
             },
         );
@@ -484,38 +363,6 @@ impl MCPServersListPageView {
                 )
             })
             .collect()
-    }
-
-    fn share_templatable_mcp_server(&mut self, template_uuid: Uuid, ctx: &mut ViewContext<Self>) {
-        let Some(team_uid) = UserWorkspaces::as_ref(ctx)
-            .team_for_view(ctx)
-            .map(|team| team.uid)
-        else {
-            return;
-        };
-        TemplatableMCPServerManager::handle(ctx).update(ctx, |templatable_manager, ctx| {
-            templatable_manager.share_templatable_mcp_server(template_uuid, team_uid, ctx);
-        });
-    }
-
-    fn share_templatable_mcp_server_installation(
-        &mut self,
-        installation_uuid: Uuid,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let Some(team_uid) = UserWorkspaces::as_ref(ctx)
-            .team_for_window(ctx.window_id())
-            .map(|team| team.uid)
-        else {
-            return;
-        };
-        TemplatableMCPServerManager::handle(ctx).update(ctx, |templatable_manager, ctx| {
-            templatable_manager.share_templatable_mcp_server_installation(
-                installation_uuid,
-                team_uid,
-                ctx,
-            );
-        });
     }
 
     pub fn delete_server(&mut self, item_id: ServerCardItemId, ctx: &mut ViewContext<Self>) {
@@ -637,8 +484,8 @@ impl MCPServersListPageView {
             };
 
             terminal_view_handle.update(ctx, |terminal, ctx| {
-                let shell_family = terminal.shell_family(ctx);
-                let tail_command = tail_command_for_shell(shell_family, log_file_path);
+                let tail_command =
+                    tail_command_for_shell(terminal.shell_family(ctx), log_file_path);
                 terminal.set_pending_command(&tail_command, ctx);
             });
         })
@@ -649,20 +496,6 @@ impl MCPServersListPageView {
             ServerCardEvent::Edit(item_id) => {
                 ctx.emit(MCPServersListPageViewEvent::Edit(*item_id));
             }
-            ServerCardEvent::Share(item_id) => match item_id {
-                ServerCardItemId::TemplatableMCP(template_uuid) => {
-                    self.share_templatable_mcp_server(*template_uuid, ctx);
-                }
-                ServerCardItemId::TemplatableMCPInstallation(installation_uuid) => {
-                    self.share_templatable_mcp_server_installation(*installation_uuid, ctx);
-                }
-                ServerCardItemId::GalleryMCP(_) => {
-                    report_error!("Share is not implemented for gallery MCP items.")
-                }
-                ServerCardItemId::FileBasedMCP(_) => {
-                    report_error!("Share is not implemented for file-based MCP servers.")
-                }
-            },
             ServerCardEvent::ViewLogs(item_id) => match item_id {
                 ServerCardItemId::TemplatableMCP(_) => {
                     report_error!("Viewing logs is not implemented for templatable MCP.");
@@ -719,8 +552,6 @@ impl MCPServersListPageView {
                 ServerCardItemId::TemplatableMCP(template_uuid) => {
                     let templatable_mcp_server = TemplatableMCPServerManager::as_ref(ctx)
                         .get_templatable_mcp_server(*template_uuid);
-                    let is_shared = TemplatableMCPServerManager::as_ref(ctx)
-                        .is_server_template_shared(*template_uuid, ctx);
 
                     if let Some(templatable_mcp_server) = templatable_mcp_server {
                         ctx.emit(MCPServersListPageViewEvent::StartInstallation {
@@ -728,10 +559,6 @@ impl MCPServersListPageView {
                             instructions_in_markdown: None,
                             origin: InstallOrigin::InApp,
                         });
-                        let source: MCPTemplateInstallationSource = match is_shared {
-                            true => MCPTemplateInstallationSource::Shared,
-                            false => MCPTemplateInstallationSource::Local,
-                        };
                     }
                 }
                 ServerCardItemId::TemplatableMCPInstallation(_) => {
@@ -809,45 +636,6 @@ impl MCPServersListPageView {
         let local_templatable_mcp_server = installation.templatable_mcp_server();
 
         match update {
-            MCPServerUpdate::CloudTemplate { .. } => {
-                let latest_templatable_mcp_server = TemplatableMCPServerManager::as_ref(ctx)
-                    .get_templatable_mcp_server(installation.template_uuid())
-                    .cloned();
-                let Some(latest_templatable_mcp_server) = latest_templatable_mcp_server else {
-                    log::warn!(
-                        "Failed to update MCP server: Could not find templatable MCP server for installation {installation_uuid}"
-                    );
-                    return;
-                };
-
-                if local_templatable_mcp_server.version == latest_templatable_mcp_server.version {
-                    log::warn!("Failed to update MCP server: Installed server is up to date");
-                    return;
-                }
-                if local_templatable_mcp_server.version > latest_templatable_mcp_server.version {
-                    log::warn!(
-                        "Failed to update MCP server: Installed server is ahead of the latest template"
-                    );
-                    return;
-                }
-
-                self.update_installation_via_template(
-                    installation.clone(),
-                    latest_templatable_mcp_server,
-                    ctx,
-                );
-                // We do not have to update the cloud template, because this update came from a cloud template
-                log::info!(
-                    "Successfully updated server {installation_uuid} with the newest cloud template."
-                );
-
-                // Show the toast that the server updated, even though we don't update the cloud template in this case
-                let window_id = ctx.window_id();
-                ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                    let toast = DismissibleToast::success(String::from("MCP server updated"));
-                    toast_stack.add_ephemeral_toast(toast, window_id, ctx);
-                });
-            }
             MCPServerUpdate::Gallery { .. } => {
                 let Some(GalleryData {
                     gallery_item_id,
@@ -1262,8 +1050,7 @@ impl MCPServersListPageView {
             {
                 page.add_child(Self::render_no_search_results(appearance));
             } else {
-                let (owned_server_cards, mut shared_server_cards) =
-                    Self::separate_server_cards_by_installed(&filtered_server_cards, app);
+                let owned_server_cards: Vec<_> = filtered_server_cards.values().cloned().collect();
 
                 if !owned_server_cards.is_empty() {
                     page.add_child(self.render_server_cards_section(
@@ -1273,23 +1060,7 @@ impl MCPServersListPageView {
                         app,
                     ));
                 }
-                if !shared_server_cards.is_empty() {
-                    shared_server_cards.extend(filtered_gallery_cards);
-                    let team_name = UserWorkspaces::as_ref(app)
-                        .team_for_view_handle(&self.handle, app)
-                        .map(|team| team.name.clone());
-                    let shared_by_text = match team_name {
-                        Some(name) => format!("Shared by Cadence and {name}"),
-                        None => "Shared by Cadence and from other devices".to_string(),
-                    };
-
-                    page.add_child(self.render_server_cards_section(
-                        &shared_by_text,
-                        &shared_server_cards,
-                        appearance,
-                        app,
-                    ));
-                } else if !filtered_gallery_cards.is_empty() {
+                if !filtered_gallery_cards.is_empty() {
                     page.add_child(self.render_server_cards_section(
                         "Shared from Cadence",
                         &filtered_gallery_cards,
@@ -1326,40 +1097,6 @@ impl MCPServersListPageView {
         Container::new(ChildView::new(&self.add_button).finish())
             .with_margin_left(style::SECTION_MARGIN)
             .finish()
-    }
-
-    fn separate_server_cards_by_installed(
-        server_cards: &HashMap<ServerCardItemId, ViewHandle<ServerCardView>>,
-        app: &AppContext,
-    ) -> (
-        Vec<ViewHandle<ServerCardView>>,
-        Vec<ViewHandle<ServerCardView>>,
-    ) {
-        let mut owned_server_cards = Vec::new();
-        let mut shared_server_cards = Vec::new();
-        for (item_id, server_card) in server_cards {
-            match item_id {
-                ServerCardItemId::TemplatableMCP(_) => {
-                    if Self::is_shared(*item_id, app) {
-                        shared_server_cards.push(server_card.clone());
-                    } else {
-                        owned_server_cards.push(server_card.clone());
-                    }
-                }
-                ServerCardItemId::TemplatableMCPInstallation(_) => {
-                    owned_server_cards.push(server_card.clone());
-                }
-                ServerCardItemId::FileBasedMCP(_) => {
-                    owned_server_cards.push(server_card.clone());
-                }
-                ServerCardItemId::GalleryMCP(_) => {
-                    log::warn!(
-                        "Received an unexpected gallery server card when separating server cards by installed."
-                    );
-                }
-            }
-        }
-        (owned_server_cards, shared_server_cards)
     }
 
     fn deduplicate_gallery_cards(
@@ -1435,17 +1172,6 @@ impl MCPServersListPageView {
 
             priority(a_ref.item_id)
                 .cmp(&priority(b_ref.item_id))
-                .then_with(|| {
-                    // Only for uninstalled templates, we should put the ones in personal drive before the shared ones
-                    if matches!(a_ref.item_id, ServerCardItemId::TemplatableMCP(_))
-                        && matches!(b_ref.item_id, ServerCardItemId::TemplatableMCP(_))
-                    {
-                        Self::is_shared(a_ref.item_id, app)
-                            .cmp(&Self::is_shared(b_ref.item_id, app))
-                    } else {
-                        Ordering::Equal
-                    }
-                })
                 .then_with(|| {
                     a_ref
                         .title()
@@ -1642,7 +1368,6 @@ impl MCPServersListPageView {
                 None, // no error when not yet started
                 title_chips,
                 ServerCardOptions {
-                    show_share_icon_button: false,
                     ..ServerCardStatus::AvailableToSave.into()
                 },
             );
@@ -1692,7 +1417,6 @@ impl MCPServersListPageView {
                 // File-based servers cannot be edited or shared from settings.
                 show_log_out_icon_button: uses_oauth,
                 show_edit_config_icon_button: false,
-                show_share_icon_button: false,
                 ..server_card_status.into()
             },
         );
@@ -1753,34 +1477,6 @@ impl MCPServersListPageView {
                 // Shuts down the file-based server without purging credentials.
                 mgr.shutdown_server(uuid, ctx);
             }),
-        }
-    }
-
-    fn get_title_chip_text(
-        item_id: ServerCardItemId,
-        template_uuid: Uuid,
-        ctx: &mut ViewContext<Self>,
-    ) -> Option<TitleChip> {
-        match item_id {
-            ServerCardItemId::TemplatableMCP(_)
-            | ServerCardItemId::TemplatableMCPInstallation(_) => {
-                let is_shared =
-                    Self::is_shared(ServerCardItemId::TemplatableMCP(template_uuid), ctx);
-                let creator =
-                    TemplatableMCPServerManager::as_ref(ctx).get_creator(template_uuid, ctx);
-
-                if is_shared {
-                    match creator {
-                        Some(creator) => Some(TitleChip::text(format!("Shared by: {creator}"))),
-                        None => Some(TitleChip::text("Shared by a team member")),
-                    }
-                } else if matches!(item_id, ServerCardItemId::TemplatableMCP(_)) {
-                    Some(TitleChip::text("From another device"))
-                } else {
-                    None
-                }
-            }
-            _ => None,
         }
     }
 }

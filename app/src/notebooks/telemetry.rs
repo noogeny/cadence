@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 
 use super::editor::BlockInsertionSource;
 use crate::server::ids::ServerId;
-use crate::workflows::WorkflowId;
 
 /// A user action within a notebook. Some actions, like running a command, are not included here
 /// because they're covered by existing telemetry.
@@ -50,10 +49,7 @@ pub enum ActionEntrypoint {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(tag = "object_type")]
 pub enum EmbeddedObjectInfo {
-    Workflow {
-        workflow_id: Option<WorkflowId>,
-        team_uid: Option<ServerId>,
-    },
+    Workflow { team_uid: Option<ServerId> },
 }
 
 /// Information about a block in the notebook.
@@ -61,10 +57,7 @@ pub enum EmbeddedObjectInfo {
 #[serde(tag = "block_type")]
 pub enum BlockInfo {
     /// A workflow embedded in the notebook.
-    EmbeddedWorkflow {
-        workflow_id: Option<WorkflowId>,
-        team_uid: Option<ServerId>,
-    },
+    EmbeddedWorkflow { team_uid: Option<ServerId> },
     /// A code or command block within the notebook.
     CodeBlock,
 }

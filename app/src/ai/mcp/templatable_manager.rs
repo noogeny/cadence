@@ -26,8 +26,6 @@ use uuid::Uuid;
 use warpui::ModelSpawner;
 use warpui::{Entity, SingletonEntity};
 
-#[cfg(not(target_family = "wasm"))]
-use crate::ai::mcp::templatable::CloudTemplatableMCPServer;
 use crate::ai::mcp::templatable_installation::TemplatableMCPServerInstallation;
 use crate::ai::mcp::{FileBasedMCPManager, MCPServerState};
 #[cfg(not(target_family = "wasm"))]
@@ -47,8 +45,6 @@ type ReconnectResultSender =
 /// The core implementations are in the `native` and `wasm` modules.
 #[derive(Default)]
 pub struct TemplatableMCPServerManager {
-    #[cfg(not(target_family = "wasm"))]
-    cloud_templatable_mcp_servers: HashMap<Uuid, CloudTemplatableMCPServer>,
     locally_installed_servers: HashMap<Uuid, TemplatableMCPServerInstallation>,
     server_states: HashMap<Uuid, MCPServerState>,
     active_servers: HashMap<Uuid, TemplatableMCPServerInfo>,
@@ -454,4 +450,3 @@ impl Entity for TemplatableMCPServerManager {
 }
 
 impl SingletonEntity for TemplatableMCPServerManager {}
-

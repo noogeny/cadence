@@ -26,21 +26,13 @@ use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::appearance::Appearance;
 use crate::auth::auth_state::AuthStateProvider;
-use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-use crate::cloud_object::{CloudObject, CloudObjectEventEntrypoint, Owner};
-use crate::drive::CloudObjectTypeAndId;
-use crate::drive::folders::CloudFolder;
 use crate::global_resource_handles::GlobalResourceHandlesProvider;
 use crate::notebooks::editor::model::{
     FileLinkResolutionContext, NotebooksEditorModel, RichTextEditorModelEvent,
 };
 use crate::notebooks::editor::rich_text_styles;
 use crate::notebooks::file::MarkdownDisplayMode;
-use crate::notebooks::{CloudNotebookModel, NotebookId};
 use crate::persistence::ModelEvent;
-use crate::server::cloud_objects::update_manager::{
-    InitiatedBy, ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
-};
 use crate::server::ids::{ClientId, ServerId, SyncId};
 use crate::settings::FontSettings;
 use crate::terminal::TerminalView;
@@ -55,22 +47,6 @@ const SAVE_PERIOD: Duration = Duration::from_secs(2);
 
 struct AIDocumentSaveRequest {
     document_id: AIDocumentId,
-}
-
-/// The status of saving an AI Document to Warp Drive
-pub enum AIDocumentSaveStatus {
-    /// Not being synced with Warp Drive at all
-    NotSaved,
-    /// Is being saved to Warp Drive, but has not finished yet
-    Saving,
-    /// Has been saved to Warp Drive
-    Saved,
-}
-
-impl AIDocumentSaveStatus {
-    pub fn is_saved(&self) -> bool {
-        matches!(self, AIDocumentSaveStatus::Saved)
-    }
 }
 
 /// Tracks whether user edits to a planning document are known by the agent.
@@ -89,16 +65,6 @@ impl AIDocumentUserEditStatus {
     }
 }
 
-const PLAN_FOLDER_NAME: &str = "Plans";
-
-/// Represents a document queued for creation in Warp Drive.
-#[derive(Debug, Clone)]
-struct PendingDocument {
-    id: AIDocumentId,
-    title: String,
-    content: String,
-}
-
 #[derive(Debug, Clone)]
 pub struct AIDocumentEarlierVersion {
     pub title: String,
@@ -110,9 +76,6 @@ pub struct AIDocumentEarlierVersion {
 
 #[derive(Debug, Clone)]
 pub struct AIDocument {
-    /// ID to sync with a cloud model with the server.
-    /// Set when a document is saved to Warp Drive.
-    pub sync_id: Option<SyncId>,
     pub title: String,
     pub version: AIDocumentVersion,
     pub editor: ModelHandle<NotebooksEditorModel>,
@@ -189,7 +152,6 @@ pub struct AIDocumentModel {
     save_tx: async_channel::Sender<AIDocumentSaveRequest>,
     /// Queue of documents wait to be saved.
     /// Documents saves are buffered if the Plan folder is still being created.
-    pending_document_queue: Vec<PendingDocument>,
     /// Mapping from (conversation_id, action_id, document_index) for streaming CreateDocuments
     /// tool calls to the corresponding AI document ID.
     streaming_create_documents: HashMap<(AIConversationId, AIAgentActionId, usize), AIDocumentId>,
@@ -200,13 +162,6 @@ pub struct AIDocumentModel {
 
 impl AIDocumentModel {
     pub fn new(ctx: &mut ModelContext<Self>) -> Self {
-        ctx.subscribe_to_model(&UpdateManager::handle(ctx), |me, _, event, ctx| {
-            me.handle_update_manager_event(event, ctx);
-        });
-        ctx.subscribe_to_model(&CloudModel::handle(ctx), |me, _, event, ctx| {
-            me.handle_cloud_model_event(event, ctx);
-        });
-
         // Subscribe to history events so we can hydrate the orchestration
         // config from OrchestrationConfigSnapshot messages that arrive
         // in the conversation's task message list.
@@ -231,7 +186,6 @@ impl AIDocumentModel {
             latest_document_id_by_conversation_id: HashMap::new(),
             content_dirty_flags: HashMap::new(),
             save_tx,
-            pending_document_queue: Vec::new(),
             streaming_create_documents: HashMap::new(),
             dirty_orchestration_events: HashMap::new(),
         }
@@ -246,278 +200,8 @@ impl AIDocumentModel {
             latest_document_id_by_conversation_id: HashMap::new(),
             content_dirty_flags: HashMap::new(),
             save_tx,
-            pending_document_queue: Vec::new(),
             streaming_create_documents: HashMap::new(),
             dirty_orchestration_events: HashMap::new(),
-        }
-    }
-
-    /// Sends a request to create a new cloud notebook with the document's contents.
-    /// Returns true if the create document request was sent successfully (or if there was already a notebook entry).
-    /// Actually creating the notebook is done asynchronously in the background.
-    pub fn sync_to_warp_drive(&mut self, id: AIDocumentId, ctx: &mut ModelContext<Self>) -> bool {
-        if self.reconcile_document_server_backing(&id, ctx) {
-            return true;
-        }
-        let Some(document) = self.documents.get(&id) else {
-            return false;
-        };
-        if document.sync_id.is_some() {
-            // Already created. Return early.
-            return true;
-        }
-
-        let title = document.title.clone();
-        let content = document.editor.as_ref(ctx).markdown(ctx);
-
-        let Some(owner) = Self::get_plan_owner(ctx) else {
-            log::warn!("Failed to get owner while saving AI Document to Cadence Drive. Skipping");
-            return false;
-        };
-
-        let Some(plan_folder_id) = self.get_or_create_plan_folder(owner, ctx).into_server() else {
-            // Plan folder is still being created (has ClientId only).
-            // If we save using the ClientId as the parent folder, the document
-            // will end up in a broken state once the folder is saved.
-            // Queue the document for creation until the folder gets a ServerId.
-            self.pending_document_queue
-                .push(PendingDocument { id, title, content });
-
-            if let Some(document) = self.documents.get_mut(&id) {
-                let client_id = ClientId::new();
-                document.sync_id = Some(SyncId::ClientId(client_id));
-            }
-            return true;
-        };
-
-        self.create_notebook_in_plan_folder(id, &title, &content, owner, plan_folder_id, ctx);
-        ctx.emit(AIDocumentModelEvent::DocumentSaveStatusUpdated(id));
-        true
-    }
-
-    pub fn get_document_save_status(&self, id: &AIDocumentId) -> AIDocumentSaveStatus {
-        let sync_id = self.documents.get(id).and_then(|doc| doc.sync_id);
-        if sync_id.and_then(|id| id.into_server()).is_some() {
-            AIDocumentSaveStatus::Saved
-        } else if sync_id.and_then(|id| id.into_client()).is_some() {
-            AIDocumentSaveStatus::Saving
-        } else {
-            AIDocumentSaveStatus::NotSaved
-        }
-    }
-
-    /// Publishes every document owned by a conversation before child-agent launch.
-    pub(in crate::ai) fn publish_documents_for_conversation(
-        &mut self,
-        conversation_id: AIConversationId,
-        ctx: &mut ModelContext<Self>,
-    ) -> Vec<AIDocumentId> {
-        self.reconcile_all_document_server_backing(ctx);
-        let document_ids = self
-            .documents
-            .iter()
-            .filter_map(|(document_id, document)| {
-                (document.conversation_id == conversation_id).then_some(*document_id)
-            })
-            .collect::<Vec<_>>();
-        let mut awaiting_server_backing = Vec::new();
-
-        for document_id in document_ids {
-            match self.get_document_save_status(&document_id) {
-                AIDocumentSaveStatus::Saved => {
-                    self.maybe_update_cloud_notebook_data(&document_id, ctx);
-                }
-                AIDocumentSaveStatus::Saving => {
-                    self.refresh_saving_document_content(&document_id, ctx);
-                    awaiting_server_backing.push(document_id);
-                }
-                AIDocumentSaveStatus::NotSaved => {
-                    if !self.sync_to_warp_drive(document_id, ctx) {
-                        report_error!(
-                            "Failed to publish plan document to Cadence Drive before child-agent launch.",
-                            extra: { "document_id" => %document_id }
-                        );
-                    } else if !self.get_document_save_status(&document_id).is_saved() {
-                        awaiting_server_backing.push(document_id);
-                    }
-                }
-            }
-        }
-
-        awaiting_server_backing
-    }
-
-    /// Reconciles a document with an existing server-backed Warp Drive notebook.
-    fn reconcile_document_server_backing(
-        &mut self,
-        document_id: &AIDocumentId,
-        ctx: &mut ModelContext<Self>,
-    ) -> bool {
-        let server_sync_id = CloudModel::as_ref(ctx)
-            .get_all_active_notebooks()
-            .find(|notebook| {
-                notebook.id.into_server().is_some()
-                    && notebook.model().ai_document_id.as_ref() == Some(document_id)
-            })
-            .map(|notebook| notebook.id);
-        let Some(server_sync_id) = server_sync_id else {
-            return false;
-        };
-        self.set_document_server_backing(*document_id, server_sync_id, ctx);
-        true
-    }
-
-    /// Reconciles all loaded documents with server-backed Warp Drive notebooks.
-    fn reconcile_all_document_server_backing(&mut self, ctx: &mut ModelContext<Self>) {
-        let document_ids = self.documents.keys().copied().collect::<Vec<_>>();
-        for document_id in document_ids {
-            self.reconcile_document_server_backing(&document_id, ctx);
-        }
-    }
-
-    /// Refreshes the latest content for a plan whose Warp Drive creation is in progress.
-    fn refresh_saving_document_content(
-        &mut self,
-        document_id: &AIDocumentId,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let Some(document) = self.documents.get(document_id) else {
-            return;
-        };
-        let title = document.title.clone();
-        let content = document.editor.as_ref(ctx).markdown(ctx);
-        let sync_id = document.sync_id;
-
-        for pending in self
-            .pending_document_queue
-            .iter_mut()
-            .filter(|pending| pending.id == *document_id)
-        {
-            pending.title.clone_from(&title);
-            pending.content.clone_from(&content);
-        }
-
-        if sync_id.is_some_and(|sync_id| CloudModel::as_ref(ctx).get_notebook(&sync_id).is_some()) {
-            self.maybe_update_cloud_notebook_data(document_id, ctx);
-        }
-    }
-
-    fn handle_cloud_model_event(&mut self, event: &CloudModelEvent, ctx: &mut ModelContext<Self>) {
-        match event {
-            CloudModelEvent::ObjectSynced { server_id, .. } => {
-                self.reconcile_server_backed_notebook(SyncId::ServerId(*server_id), ctx);
-            }
-            CloudModelEvent::ObjectCreated {
-                type_and_id: CloudObjectTypeAndId::Notebook(sync_id),
-            }
-            | CloudModelEvent::ObjectUpdated {
-                type_and_id: CloudObjectTypeAndId::Notebook(sync_id),
-                ..
-            } => {
-                self.reconcile_server_backed_notebook(*sync_id, ctx);
-            }
-            CloudModelEvent::InitialLoadCompleted => {
-                self.reconcile_all_document_server_backing(ctx);
-            }
-            CloudModelEvent::ObjectMoved { .. }
-            | CloudModelEvent::ObjectUpdated { .. }
-            | CloudModelEvent::ObjectTrashed { .. }
-            | CloudModelEvent::ObjectUntrashed { .. }
-            | CloudModelEvent::ObjectDeleted { .. }
-            | CloudModelEvent::ObjectPermissionsUpdated { .. }
-            | CloudModelEvent::ObjectForceExpanded { .. }
-            | CloudModelEvent::ObjectCreated { .. }
-            | CloudModelEvent::NotebookEditorChangedFromServer { .. }
-            | CloudModelEvent::EnvironmentLastTaskRunTimestampsUpdated => {}
-        }
-    }
-    /// Reconciles one server-backed notebook with its loaded AI document.
-    fn reconcile_server_backed_notebook(&mut self, sync_id: SyncId, ctx: &mut ModelContext<Self>) {
-        if sync_id.into_server().is_none() {
-            return;
-        }
-        let document_id = CloudModel::as_ref(ctx)
-            .get_notebook(&sync_id)
-            .and_then(|notebook| notebook.model().ai_document_id);
-        if let Some(document_id) = document_id {
-            self.set_document_server_backing(document_id, sync_id, ctx);
-        }
-    }
-
-    /// Updates a document and its conversation artifact with server backing.
-    fn set_document_server_backing(
-        &mut self,
-        document_id: AIDocumentId,
-        sync_id: SyncId,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let Some(document) = self.documents.get_mut(&document_id) else {
-            return;
-        };
-        if document.sync_id == Some(sync_id) {
-            return;
-        }
-        document.sync_id = Some(sync_id);
-        let conversation_id = document.conversation_id;
-        ctx.emit(AIDocumentModelEvent::DocumentSaveStatusUpdated(document_id));
-
-        let Some(server_id) = sync_id.into_server() else {
-            return;
-        };
-        BlocklistAIHistoryModel::handle(ctx).update(ctx, |history_model, ctx| {
-            let terminal_view_id =
-                history_model.terminal_surface_id_for_conversation(&conversation_id);
-            if let Some(conversation) = history_model.conversation_mut(&conversation_id) {
-                conversation.update_plan_notebook_uid(
-                    document_id,
-                    NotebookId::from(server_id),
-                    terminal_view_id,
-                    ctx,
-                );
-            }
-        });
-    }
-
-    fn handle_update_manager_event(
-        &mut self,
-        event: &UpdateManagerEvent,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let UpdateManagerEvent::ObjectOperationComplete { result } = event else {
-            return;
-        };
-        if !matches!(result.operation, ObjectOperation::Create { .. })
-            || result.success_type != OperationSuccessType::Success
-        {
-            return;
-        }
-        if result.server_id.is_none() {
-            return;
-        };
-
-        // If we're waiting on a Plans folder to complete creation, ensure the Plans folder exists
-        // (creating it if needed) and if it has a ServerId, process the pending document queue.
-        //
-        // NOTE: this handler runs for *all* Warp Drive object creations, so we must only create the
-        // Plans folder when we actually have a plan notebook waiting to be created.
-        if !self.pending_document_queue.is_empty() {
-            if let Some(owner) = Self::get_plan_owner(ctx) {
-                if let Some(folder_id) = self.get_or_create_plan_folder(owner, ctx).into_server() {
-                    let queue = std::mem::take(&mut self.pending_document_queue);
-
-                    for pending in queue {
-                        self.create_notebook_in_plan_folder(
-                            pending.id,
-                            &pending.title,
-                            &pending.content,
-                            owner,
-                            folder_id,
-                            ctx,
-                        );
-                        ctx.emit(AIDocumentModelEvent::DocumentSaveStatusUpdated(pending.id));
-                    }
-                }
-            }
         }
     }
 
@@ -545,91 +229,6 @@ impl AIDocumentModel {
         id
     }
 
-    /// Create a document from an existing Warp Drive notebook.
-    pub fn create_document_from_notebook(
-        &mut self,
-        ai_document_id: AIDocumentId,
-        sync_id: SyncId,
-        title: impl Into<String>,
-        content: impl Into<String>,
-        conversation_id: AIConversationId,
-        file_link_resolution_context: Option<FileLinkResolutionContext>,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.create_document_internal(
-            ai_document_id,
-            title,
-            content,
-            AIDocumentUpdateSource::Restoration,
-            conversation_id,
-            file_link_resolution_context,
-            Local::now(),
-            // Agent-context hydration does not open a document view, so skip font shaping until
-            // a view actually renders it.
-            LayoutTiming::Lazy,
-            ctx,
-        );
-
-        if let Some(doc) = self.documents.get_mut(&ai_document_id) {
-            doc.sync_id = Some(sync_id);
-            ctx.emit(AIDocumentModelEvent::DocumentSaveStatusUpdated(
-                ai_document_id,
-            ));
-        }
-    }
-
-    /// Hydrates a saved plan notebook into the target conversation.
-    pub(in crate::ai) fn hydrate_saved_plan_from_warp_drive(
-        &mut self,
-        ai_document_id: AIDocumentId,
-        conversation_id: AIConversationId,
-        ctx: &mut ModelContext<Self>,
-    ) -> Result<(), String> {
-        let notebook = CloudModel::as_ref(ctx)
-            .get_all_active_notebooks()
-            .find(|notebook| notebook.model().ai_document_id.as_ref() == Some(&ai_document_id))
-            .map(|notebook| {
-                (
-                    notebook.id,
-                    notebook.model().title.clone(),
-                    notebook.model().data.clone(),
-                )
-            })
-            .ok_or_else(|| {
-                format!("Plan document {ai_document_id} was not found in Cadence Drive.")
-            })?;
-        let (sync_id, title, content) = notebook;
-        if sync_id.into_server().is_none() {
-            return Err(format!(
-                "Plan document {ai_document_id} is not backed by a saved Cadence Drive notebook."
-            ));
-        }
-
-        self.latest_document_id_by_conversation_id
-            .insert(conversation_id, ai_document_id);
-
-        if let Some(document) = self.documents.get_mut(&ai_document_id) {
-            if document.sync_id != Some(sync_id) {
-                document.sync_id = Some(sync_id);
-                ctx.emit(AIDocumentModelEvent::DocumentSaveStatusUpdated(
-                    ai_document_id,
-                ));
-            }
-            return Ok(());
-        }
-
-        self.create_document_from_notebook(
-            ai_document_id,
-            sync_id,
-            title,
-            content,
-            conversation_id,
-            None,
-            ctx,
-        );
-        Ok(())
-    }
-
     fn create_document_internal(
         &mut self,
         id: AIDocumentId,
@@ -651,7 +250,6 @@ impl AIDocumentModel {
         });
 
         let doc = AIDocument {
-            sync_id: None,
             title: title.into(),
             version: AIDocumentVersion::default(),
             editor,
@@ -923,20 +521,6 @@ impl AIDocumentModel {
         }
     }
 
-    pub fn get_document_warp_drive_object_link(
-        &self,
-        id: &AIDocumentId,
-        ctx: &AppContext,
-    ) -> Option<String> {
-        let document = self.documents.get(id)?;
-        if !self.get_document_save_status(id).is_saved() {
-            return None;
-        }
-        let sync_id = document.sync_id?;
-        let notebook = CloudModel::as_ref(ctx).get_notebook(&sync_id)?;
-        notebook.object_link()
-    }
-
     /// Get the raw markdown content of a document by id.
     pub fn get_document_content(
         &self,
@@ -1124,7 +708,6 @@ impl AIDocumentModel {
                 version,
                 source,
             });
-            self.maybe_update_cloud_notebook_data(id, ctx);
             Some(version)
         } else {
             None
@@ -1153,8 +736,6 @@ impl AIDocumentModel {
             LayoutTiming::Lazy,
             ctx,
         );
-
-        self.reconcile_document_server_backing(&id, ctx);
     }
 
     /// This is used for restoring EditDocuments results where we already have the final content.
@@ -1233,7 +814,6 @@ impl AIDocumentModel {
             .copied()
             .unwrap_or(false)
         {
-            self.maybe_update_cloud_notebook_data(&request.document_id, ctx);
             self.persist_content_to_sqlite(&request.document_id, ctx);
             self.content_dirty_flags.insert(request.document_id, false);
         }
@@ -1266,23 +846,6 @@ impl AIDocumentModel {
         }
     }
 
-    fn maybe_update_cloud_notebook_data(
-        &mut self,
-        id: &AIDocumentId,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let Some(doc) = self.documents.get(id) else {
-            return;
-        };
-        let Some(sync_id) = doc.sync_id else {
-            return;
-        };
-        let content = doc.editor.as_ref(ctx).markdown(ctx);
-        UpdateManager::handle(ctx).update(ctx, |update_manager, ctx| {
-            update_manager.update_notebook_data(content.into(), sync_id, ctx);
-        });
-    }
-
     /// Get a specific version of a document by version.
     pub fn get_earlier_document_version(
         &self,
@@ -1303,77 +866,6 @@ impl AIDocumentModel {
         self.earlier_versions.get(id)
     }
 
-    /// Get the appropriate owner for plan documents.
-    /// For service accounts, returns the team drive owner.
-    /// For regular users, returns the personal drive owner.
-    fn get_plan_owner(ctx: &AppContext) -> Option<Owner> {
-        let is_service_account = AuthStateProvider::as_ref(ctx).get().is_service_account();
-
-        if !is_service_account {
-            return UserWorkspaces::as_ref(ctx).personal_drive(ctx);
-        }
-        match UserWorkspaces::as_ref(ctx).sole_team_uid() {
-            Ok(team_uid) => Some(Owner::Team { team_uid }),
-            // The caller skips plan sync without a team.
-            Err(SoleTeamError::NoTeam) => None,
-            // A service account is bound to exactly one team server-side, so several here means
-            // the client's view of its memberships disagrees with that.
-            Err(error @ SoleTeamError::MoreThanOneTeam { .. }) => {
-                let user_uid = AuthStateProvider::as_ref(ctx)
-                    .get()
-                    .user_id()
-                    .map(|uid| uid.as_string())
-                    .unwrap_or_default();
-                let SoleTeamError::MoreThanOneTeam { team_uids } = &error else {
-                    unreachable!()
-                };
-                let team_uids = team_uids.iter().map(ServerId::to_string).join(", ");
-                report_error!(
-                    anyhow::Error::new(error)
-                        .context("Service account resolved to more than one team"),
-                    extra: { "user_uid" => %user_uid, "team_uids" => %team_uids },
-                    ReportErrorLogMode::OncePerRun
-                );
-                None
-            }
-        }
-    }
-
-    /// Get or create the Plans folder in the appropriate drive.
-    /// Returns the SyncId of the folder (new ClientId if just created).
-    fn get_or_create_plan_folder(&mut self, owner: Owner, ctx: &mut ModelContext<Self>) -> SyncId {
-        let cloud_model = CloudModel::as_ref(ctx);
-
-        // Search for existing Plans folder at root level in the appropriate drive.
-        let existing_folder = cloud_model.get_all_active_folders().find(|folder| {
-            folder.model().name == PLAN_FOLDER_NAME
-                && folder.metadata.folder_id.is_none()
-                && folder.permissions.owner == owner
-        });
-
-        if let Some(folder) = existing_folder {
-            return folder.id;
-        }
-
-        // Folder doesn't exist, create it.
-        let client_id = ClientId::new();
-        let folder_id = SyncId::ClientId(client_id);
-
-        UpdateManager::handle(ctx).update(ctx, |update_manager, ctx| {
-            update_manager.create_folder(
-                PLAN_FOLDER_NAME.to_string(),
-                owner,
-                client_id,
-                None,
-                false,
-                InitiatedBy::System,
-                ctx,
-            );
-        });
-
-        folder_id
-    }
-
     /// Look up server_conversation_token for a document's conversation.
     fn get_server_conversation_id(&self, id: &AIDocumentId, ctx: &AppContext) -> Option<String> {
         self.documents.get(id).and_then(|doc| {
@@ -1382,45 +874,6 @@ impl AIDocumentModel {
                 .and_then(|conv| conv.server_conversation_token())
                 .map(|token| token.as_str().to_string())
         })
-    }
-
-    /// Helper method to create a notebook in the Plan folder.
-    fn create_notebook_in_plan_folder(
-        &mut self,
-        id: AIDocumentId,
-        title: &str,
-        content: &str,
-        owner: Owner,
-        plan_folder_id: ServerId,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let client_id = ClientId::new();
-        let server_conversation_id = self.get_server_conversation_id(&id, ctx);
-        if let Some(document) = self.documents.get_mut(&id) {
-            document.sync_id = Some(SyncId::ClientId(client_id));
-        } else {
-            log::warn!("Document {} not found when creating notebook", id);
-            return;
-        }
-
-        let notebook_model = CloudNotebookModel {
-            title: title.to_string(),
-            data: content.to_string(),
-            ai_document_id: Some(id),
-            conversation_id: server_conversation_id,
-        };
-
-        UpdateManager::handle(ctx).update(ctx, |update_manager, ctx| {
-            update_manager.create_notebook(
-                client_id,
-                owner,
-                Some(SyncId::ServerId(plan_folder_id)),
-                notebook_model,
-                CloudObjectEventEntrypoint::Unknown,
-                true,
-                ctx,
-            );
-        });
     }
 
     // ── Orchestration config: history event → hydration ──────────
@@ -1625,7 +1078,6 @@ pub enum AIDocumentModelEvent {
         source: AIDocumentUpdateSource,
     },
     /// When the AI Document has progressed from NotSaved -> Saving -> Saved
-    DocumentSaveStatusUpdated(AIDocumentId),
     /// When the user edit status of a document changes
     DocumentUserEditStatusUpdated {
         document_id: AIDocumentId,
@@ -1641,4 +1093,3 @@ impl Entity for AIDocumentModel {
 }
 
 impl SingletonEntity for AIDocumentModel {}
-

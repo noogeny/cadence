@@ -18,7 +18,7 @@ use warpui::{
 };
 
 use crate::ai::mcp::templatable_installation::{VariableType, VariableValue};
-use crate::ai::mcp::{TemplatableMCPServer, TemplatableMCPServerManager, TemplateVariable};
+use crate::ai::mcp::{TemplatableMCPServer, TemplateVariable};
 use crate::appearance::Appearance;
 use crate::editor::{EditorView, Event as EditorEvent, SingleLineEditorOptions};
 use crate::settings_view::mcp_servers::style::{
@@ -69,7 +69,6 @@ pub struct InstallationModalBody {
     cancel_button: ViewHandle<ActionButton>,
     install_button: ViewHandle<ActionButton>,
     close_button_mouse_state: MouseStateHandle,
-    is_shared: bool,
 }
 
 impl InstallationModalBody {
@@ -96,7 +95,6 @@ impl InstallationModalBody {
             cancel_button,
             install_button,
             close_button_mouse_state: Default::default(),
-            is_shared: false,
         }
     }
 
@@ -110,9 +108,6 @@ impl InstallationModalBody {
         self.instructions_in_markdown = instructions_in_markdown;
 
         if let Some(templatable_mcp_server) = &self.templatable_mcp_server {
-            self.is_shared = TemplatableMCPServerManager::as_ref(ctx)
-                .is_server_template_shared(templatable_mcp_server.uuid, ctx);
-
             self.variable_inputs = templatable_mcp_server
                 .template
                 .variables
@@ -169,7 +164,6 @@ impl InstallationModalBody {
                 .collect();
         } else {
             self.variable_inputs = HashMap::new();
-            self.is_shared = false;
         }
 
         ctx.notify();
@@ -412,38 +406,6 @@ impl InstallationModalBody {
         form_column
     }
 
-    fn render_source_indicator(is_shared: bool, appearance: &Appearance) -> Box<dyn Element> {
-        let info_icon = ConstrainedBox::new(
-            Icon::Info
-                .to_warpui_icon(appearance.theme().disabled_ui_text_color())
-                .finish(),
-        )
-        .with_width(16.)
-        .with_height(16.)
-        .finish();
-
-        let source_text = if is_shared {
-            "Shared from team"
-        } else {
-            "From another device"
-        };
-
-        let label_text = Text::new_inline(
-            source_text.to_string(),
-            appearance.ui_font_family(),
-            appearance.ui_font_size(),
-        )
-        .with_color(appearance.theme().disabled_ui_text_color().into())
-        .finish();
-
-        Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_child(info_icon)
-            .with_child(label_text)
-            .with_spacing(INSTALLATION_MODAL_BUTTON_GAP)
-            .finish()
-    }
-
     fn render_action_buttons(&self) -> Box<dyn Element> {
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -457,7 +419,6 @@ impl InstallationModalBody {
     }
 
     fn render_buttons_row(&self, appearance: &Appearance) -> Box<dyn Element> {
-        let source_indicator = Self::render_source_indicator(self.is_shared, appearance);
         let action_buttons = self.render_action_buttons();
 
         let spacer = Shrinkable::new(1., Container::new(Empty::new().finish()).finish()).finish();
@@ -465,7 +426,6 @@ impl InstallationModalBody {
         let row = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-            .with_child(source_indicator)
             .with_child(spacer)
             .with_child(action_buttons)
             .finish();

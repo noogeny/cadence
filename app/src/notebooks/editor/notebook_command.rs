@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 use std::mem;
 use std::ops::Range;
-use std::sync::Arc;
 
 use async_channel::Sender;
 use itertools::Itertools;
@@ -48,7 +47,6 @@ use super::{NotebookWorkflow, rich_text_styles};
 use crate::ASSETS;
 use crate::appearance::Appearance;
 use crate::completer::SessionAgnosticContext;
-use crate::drive::workflows::arguments::ArgumentsState;
 use crate::editor::InteractionState;
 use crate::features::FeatureFlag;
 use crate::menu::MenuItemFields;
@@ -67,8 +65,6 @@ use crate::util::bindings::CustomAction;
 use crate::util::color::{ContrastingColor, MinimumAllowedContrast};
 use crate::view_components::Dropdown;
 use crate::view_components::dropdown::DropdownAction;
-use crate::workflows::WorkflowType;
-use crate::workflows::workflow::Workflow;
 use crate::workspace::WorkspaceAction;
 
 lazy_static! {
@@ -606,17 +602,10 @@ impl NotebookCommand {
         mem::replace(&mut self.is_selected, selected)
     }
 
-    /// Promotes this notebook command into a [`Workflow`]. If the workflow is anonymous, the
-    /// containing `NotebookView` fills in its title.
+    /// The command text of this block as a runnable [`NotebookWorkflow`].
     pub fn to_workflow(&self, ctx: &AppContext) -> Option<NotebookWorkflow> {
-        let command = self.command(ctx)?;
-        let args_state = ArgumentsState::for_command_workflow(&Default::default(), command.clone());
-        // TODO: Once notebook workflows have their own metadata, we can populate the title here.
-        let workflow = Workflow::new(String::new(), command).with_arguments(args_state.arguments);
-        Some(NotebookWorkflow {
-            workflow: UserInput::new(Arc::new(WorkflowType::Notebook(workflow))),
-            source: None,
-        })
+        self.command(ctx)
+            .map(|command| NotebookWorkflow { command })
     }
 }
 

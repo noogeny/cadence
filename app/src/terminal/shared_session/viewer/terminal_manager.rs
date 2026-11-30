@@ -1356,7 +1356,7 @@ impl TerminalManager {
                     SessionPermissionsManager::handle(ctx).update(
                         ctx,
                         |permissions_manager, ctx| {
-                            permissions_manager.updated_link_permissions(*session_id, *role, ctx);
+                            permissions_manager.updated_link_permissions(*session_id, ctx);
                         },
                     );
                 });
@@ -1393,11 +1393,7 @@ impl TerminalManager {
                         SessionPermissionsManager::handle(ctx).update(
                             ctx,
                             |permissions_manager, ctx| {
-                                permissions_manager.updated_link_permissions(
-                                    *session_id,
-                                    *role,
-                                    ctx,
-                                );
+                                permissions_manager.updated_link_permissions(*session_id, ctx);
                             },
                         );
                     }

@@ -470,14 +470,6 @@ fn conversation_creator(
         return principal_from_user_profile(profile);
     }
 
-    if let Some(uid) = server_metadata.and_then(|metadata| metadata.metadata.creator_uid.as_ref()) {
-        return AgentConversationPrincipal {
-            name: UserProfiles::as_ref(app).displayable_identifier_for_uid(UserUid::new(uid)),
-            uid: Some(uid.clone()),
-            principal_type: Some(PrincipalType::User),
-        };
-    }
-
     AgentConversationPrincipal {
         name: current_user_name(app),
         uid: current_user_uid(app),

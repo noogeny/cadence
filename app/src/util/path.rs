@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 pub use warp_util::path::*;
 use warpui::{AppContext, SingletonEntity};
@@ -50,6 +52,18 @@ pub fn display_path_with_host(
                 .host_label(&remote.host_id)
                 .unwrap_or(UNKNOWN_HOST_LABEL);
             format!("{host_label}:{}", path.display_path())
+        }
+    }
+}
+
+/// Returns a command that follows `path` like `tail -f` in the given shell.
+pub fn tail_command_for_shell(shell_family: ShellFamily, path: &Path) -> String {
+    match shell_family {
+        // Debug formatting escapes non-Unicode path components and adds the surrounding quotes.
+        ShellFamily::Posix => format!("tail -f {path:?}"),
+        // Debug formatting would escape backslashes, which PowerShell doesn't want.
+        ShellFamily::PowerShell => {
+            format!("Get-Content -Wait -Tail 10 -Path \"{}\"", path.display())
         }
     }
 }

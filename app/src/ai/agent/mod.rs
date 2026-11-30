@@ -1,6 +1,7 @@
 pub(crate) mod conversation;
 pub(crate) mod conversation_driver;
 pub(crate) mod conversation_yaml;
+mod identifiers;
 pub(crate) mod todos;
 
 pub(crate) mod api;
@@ -12,7 +13,6 @@ pub(crate) mod redaction;
 pub(crate) mod request_metadata;
 pub(crate) mod task;
 mod task_store;
-pub(super) mod telemetry;
 pub(super) mod util;
 
 use std::collections::{HashMap, HashSet};
@@ -32,12 +32,12 @@ pub use ai_types::{AIAgentActionId, EntrypointType, PassiveSuggestionTriggerType
 use chrono::{DateTime, Local, TimeDelta};
 use comment::ReviewComment;
 use derivative::Derivative;
+pub use identifiers::AIIdentifiers;
 use markdown_parser::{FormattedTable, FormattedText, FormattedTextInline, parse_markdown};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use session_sharing_protocol::common::ParticipantId;
 use task::TaskId;
-pub use telemetry::AIIdentifiers;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
 use warp_core::features::FeatureFlag;
@@ -47,7 +47,6 @@ use warp_multi_agent_api::{AgentEvent, AgentType, diff_hunk as diff_hunk_api};
 pub use self::api::{MaybeAIAgentOutputMessage, MessageToAIAgentOutputMessageError};
 pub use self::base_user_query::BaseUserQuery;
 use super::llms::LLMId;
-
 use crate::ai::block_context::BlockContext;
 use crate::ai::blocklist::block::view_impl::output::are_all_text_sections_empty;
 use crate::ai::skills::SkillDescriptor;
@@ -475,7 +474,6 @@ pub struct AIAgentOutput {
 
     /// Information about the model that generated this output.
     pub model_info: Option<OutputModelInfo>,
-
 
     /// The number of requests that the request cost.
     pub request_cost: Option<RequestCost>,
@@ -986,7 +984,10 @@ impl Display for RenderableAIError {
                 }
             }
             Self::ServerOverloaded => {
-                write!(f, "Cadence is currently overloaded. Please try again later.")
+                write!(
+                    f,
+                    "Cadence is currently overloaded. Please try again later."
+                )
             }
             Self::InternalWarpError => write!(f, "Internal Cadence error."),
             Self::ContextWindowExceeded(message) => {
@@ -3708,4 +3709,3 @@ impl Suggestions {
         self.agent_mode_workflows.extend(new_workflows);
     }
 }
-

@@ -1,10 +1,8 @@
-use cloud_object_models::notebook::NotebookId;
 use warpui::elements::{Element, Empty};
 use warpui::{AppContext, Entity, TypedActionView, View, ViewContext};
 
 use crate::ai::agent_conversations_model::AgentConversationEntryId;
 use crate::app_state::PersistedAgentManagementFilters;
-use crate::workflows::WorkflowType;
 
 pub fn init(_app: &mut AppContext) {}
 
@@ -43,13 +41,8 @@ pub enum AgentManagementViewAction {
     ClearFilters,
 }
 
-pub enum AgentManagementViewEvent {
-    OpenNewTabAndRunWorkflow(Box<WorkflowType>),
-    OpenPlanNotebook { notebook_uid: NotebookId },
-}
-
 impl Entity for AgentManagementView {
-    type Event = AgentManagementViewEvent;
+    type Event = ();
 }
 
 impl View for AgentManagementView {
