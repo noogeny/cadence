@@ -11,7 +11,6 @@ use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use warp_cli::agent::Harness;
 use warp_core::channel::ChannelState;
-
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::blend::Blend;
 use warp_core::ui::color::coloru_with_opacity;
@@ -52,10 +51,7 @@ use crate::ai::blocklist::orchestration_topology::{
     LoadedSubtreeRollup, aggregated_orchestrator_status, child_conversations_in_pill_order,
     loaded_subtree_rollup, orchestration_root_conversation_id,
 };
-use crate::ai::blocklist::telemetry::{
-    PillBarActionKind,
-    PillBarPillKind, PillSwitchOutcome,
-};
+use crate::ai::blocklist::telemetry::{PillBarActionKind, PillBarPillKind, PillSwitchOutcome};
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::ai::harness_display;
 use crate::features::FeatureFlag;
@@ -2900,4 +2896,3 @@ fn build_crumb_inner(
     }
     container.finish()
 }
-

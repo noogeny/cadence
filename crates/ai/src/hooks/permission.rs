@@ -228,4 +228,3 @@ fn default_reason(merged: &MergedEffects, text: &str) -> HookReason {
         binding: merged.verdict_binding.clone(),
     }
 }
-

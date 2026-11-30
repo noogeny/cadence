@@ -109,4 +109,3 @@ impl From<GqlAICreditAvailability> for AICreditAvailability {
         }
     }
 }
-

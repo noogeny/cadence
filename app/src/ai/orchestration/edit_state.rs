@@ -280,4 +280,3 @@ impl OrchestrationEditState {
         self.orchestration_config_state.auth_secret_selection = resolved_auth;
     }
 }
-

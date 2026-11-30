@@ -216,4 +216,3 @@ impl Entity for RemoteAgentContext {
 }
 
 impl SingletonEntity for RemoteAgentContext {}
-

@@ -709,4 +709,3 @@ impl Entity for ProjectContextModel {
 }
 
 impl SingletonEntity for ProjectContextModel {}
-

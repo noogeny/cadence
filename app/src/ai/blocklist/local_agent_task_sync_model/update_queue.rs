@@ -258,4 +258,3 @@ fn status_messages_compatible(
         (Some(_), None) | (None, Some(_)) | (None, None) => true,
     }
 }
-

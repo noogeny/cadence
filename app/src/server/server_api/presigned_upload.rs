@@ -425,5 +425,3 @@ pub(crate) async fn upload_file_to_target(
     .await?;
     Ok(crc32c_base64)
 }
-
-

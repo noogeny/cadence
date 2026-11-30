@@ -164,4 +164,3 @@ impl Entity for RestoredAgentConversations {
 }
 
 impl SingletonEntity for RestoredAgentConversations {}
-

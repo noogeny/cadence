@@ -178,8 +178,7 @@ impl CliAgentRegistry {
     pub fn ordered_for_launcher(&self) -> Vec<&CliAgentSpec> {
         let mut installed: Vec<&CliAgentSpec> =
             self.agents.iter().filter(|a| a.installed).collect();
-        let uninstalled: Vec<&CliAgentSpec> =
-            self.agents.iter().filter(|a| !a.installed).collect();
+        let uninstalled: Vec<&CliAgentSpec> = self.agents.iter().filter(|a| !a.installed).collect();
         installed.extend(uninstalled);
         installed
     }
@@ -371,6 +370,9 @@ default_args = ["--model", "opus"]
         assert_eq!(overridden.display_name, "Claude Code (Custom)");
         assert_eq!(overridden.default_args, vec!["--model", "opus"]);
 
-        assert!(reg.match_command_line("/usr/local/bin/internal-coder --help").is_some());
+        assert!(
+            reg.match_command_line("/usr/local/bin/internal-coder --help")
+                .is_some()
+        );
     }
 }

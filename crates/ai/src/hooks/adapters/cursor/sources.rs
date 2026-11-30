@@ -89,4 +89,3 @@ impl SourceCache {
             .map_or(0, |parsed| parsed.matchers.len())
     }
 }
-

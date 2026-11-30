@@ -86,4 +86,3 @@ pub(super) fn matched_value<'a>(
         MatchedValue::Everything => Some(Cow::Borrowed("")),
     }
 }
-

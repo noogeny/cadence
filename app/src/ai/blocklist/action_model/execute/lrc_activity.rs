@@ -275,4 +275,3 @@ impl BlockActivity {
         Some(report)
     }
 }
-

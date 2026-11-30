@@ -3,8 +3,7 @@ use std::sync::Arc;
 use warpui::r#async::executor::Background;
 
 use crate::auth::auth_state::AuthState;
-
-use crate::server::telemetry::{DownloadSource};
+use crate::server::telemetry::DownloadSource;
 
 /// Determine the Warp download method (if possible) and send a telemetry event reporting that
 /// method
@@ -13,7 +12,6 @@ pub fn determine_and_report(auth_state: Arc<AuthState>, executor: Arc<Background
     executor
         .spawn(async move {
             let download_source = check_download_source().await;
-
         })
         .detach();
 }

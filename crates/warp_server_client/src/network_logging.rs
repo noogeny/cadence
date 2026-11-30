@@ -158,4 +158,3 @@ impl fmt::Display for NetworkLogItem {
         write!(f, "{}", self.0)
     }
 }
-

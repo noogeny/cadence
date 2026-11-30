@@ -1,4 +1,3 @@
-
 use warp_core::ui::icons::Icon;
 use warpui::elements::{
     ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Expanded, Fill, Flex,
@@ -10,7 +9,6 @@ use warpui::{
     AppContext, Element, Entity, FocusContext, SingletonEntity as _, TypedActionView, View,
     ViewContext, ViewHandle,
 };
-
 
 use crate::ai::blocklist::telemetry_banner::should_collect_ai_ugc_telemetry;
 use crate::appearance::Appearance;
@@ -81,8 +79,7 @@ impl CreateProjectView {
                     ctx,
                     PrivacySettings::as_ref(ctx).is_telemetry_enabled,
                 );
-                if should_collect_ugc {
-                }
+                if should_collect_ugc {}
 
                 ctx.emit(CreateProjectEvent::SubmitPrompt(prompt.clone()));
             }

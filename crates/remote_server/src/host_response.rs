@@ -94,4 +94,3 @@ pub fn discard_files_result(msg: &ServerMessage) -> Result<(), String> {
 fn unexpected_variant(op: &str, other: &Option<server_message::Message>) -> String {
     format!("Unexpected response variant for {op}: {other:?}")
 }
-

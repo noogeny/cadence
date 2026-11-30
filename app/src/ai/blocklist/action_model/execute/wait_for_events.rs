@@ -257,4 +257,3 @@ impl WaitForEventsExecutor {
 impl Entity for WaitForEventsExecutor {
     type Event = ();
 }
-

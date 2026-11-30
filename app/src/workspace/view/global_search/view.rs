@@ -11,7 +11,6 @@ use pathfinder_geometry::vector::vec2f;
 use remote_server::HostId;
 use string_offset::{ByteOffset, CharCounter};
 use warp_core::r#async::debounce;
-
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
@@ -39,7 +38,6 @@ use warpui::{
     AppContext, Element, Entity, ModelHandle, SingletonEntity, TypedActionView, View, ViewContext,
     ViewHandle, WeakViewHandle,
 };
-
 
 use crate::code::icon_from_file_path;
 use crate::coding_panel_enablement_state::CodingPanelEnablementState;
@@ -936,7 +934,6 @@ impl GlobalSearchView {
                 search_id,
                 remote_host_count,
             } => {
-
                 self.current_search_id = Some(*search_id);
                 self.search_started_at = Some(Instant::now());
                 self.active_search_remote_host_count = *remote_host_count;
@@ -982,8 +979,7 @@ impl GlobalSearchView {
                 self.total_match_count = *total_match_count;
                 self.capped_matches |= capped;
 
-                if let Some(started_at) = self.search_started_at.take() {
-                }
+                if let Some(started_at) = self.search_started_at.take() {}
                 ctx.notify();
             }
             GlobalSearchEvent::Failed { search_id, error } => {

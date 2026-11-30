@@ -504,4 +504,3 @@ pub(super) fn declare_bindings(
         })
         .collect()
 }
-

@@ -174,4 +174,3 @@ pub fn resolve_run_platform(
         None => Some(RunPlatform::Default),
     }
 }
-

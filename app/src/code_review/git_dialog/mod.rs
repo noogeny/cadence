@@ -11,7 +11,6 @@
 
 use pathfinder_geometry::vector::vec2f;
 use warp_core::features::FeatureFlag;
-
 use warp_core::ui::appearance::Appearance;
 use warpui::elements::{
     Align, Border, ChildAnchor, ChildView, ClippedScrollStateHandle, ClippedScrollable,

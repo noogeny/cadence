@@ -17,7 +17,6 @@ use warp_graphql::mutations::report_harness_transport::{
     ReportHarnessTransportVariables,
 };
 
-
 use super::ServerApi;
 pub use super::presigned_upload::UploadBody;
 use crate::ai::agent::api::ServerConversationToken;
@@ -734,5 +733,3 @@ pub async fn upload_to_target(
 ) -> Result<()> {
     super::presigned_upload::upload_to_target(http_client, target, body).await
 }
-
-

@@ -8,8 +8,6 @@ use warp_util::path::{ShellFamily, is_posix_portable_pathname};
 use warpui::AppContext;
 
 use crate::root_view::SubshellCommandArg;
-
-
 use crate::terminal::shell::ShellType;
 
 /// String of hex digits meant to represent a Docker container ID.
@@ -107,7 +105,6 @@ pub fn open_docker_container(url: &Url, ctx: &mut AppContext) -> Result<()> {
             shell_type,
         },
     );
-
 
     Ok(())
 }

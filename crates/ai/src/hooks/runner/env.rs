@@ -230,4 +230,3 @@ fn name_has_prefix(name: &OsStr, prefix: &str) -> bool {
         }
     })
 }
-

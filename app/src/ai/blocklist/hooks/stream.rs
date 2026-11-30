@@ -373,4 +373,3 @@ fn emit(
         HookRuntime::as_ref(ctx).dispatch_detached(envelope, ctx);
     }
 }
-

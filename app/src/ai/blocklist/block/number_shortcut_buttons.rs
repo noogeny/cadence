@@ -434,4 +434,3 @@ impl TypedActionView for NumberShortcutButtons {
 impl Entity for NumberShortcutButtons {
     type Event = NumberShortcutButtonsEvent;
 }
-

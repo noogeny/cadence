@@ -166,4 +166,3 @@ impl Entity for ConnectedSelfHostedWorkersModel {
 }
 
 impl SingletonEntity for ConnectedSelfHostedWorkersModel {}
-

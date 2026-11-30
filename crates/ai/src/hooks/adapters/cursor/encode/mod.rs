@@ -501,4 +501,3 @@ fn insert_some(fields: &mut Map<String, Value>, key: &str, value: Option<impl Se
 fn range_view(range: &Range<usize>) -> Value {
     json!([range.start, range.end])
 }
-

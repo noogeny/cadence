@@ -1185,7 +1185,6 @@ impl CodebaseIndex {
                     (tree, sync_result)
                 },
                 move |me, (tree, server_sync_result), ctx| {
-
                     // We should only flush pending changes when we know the sync failed because of a read fragment error.
                     let should_flush_pending_changes = if let SyncOperationResult::Error(
                         SyncOperationError::ReadFragmentError(changed_files),
@@ -1241,8 +1240,7 @@ impl CodebaseIndex {
                 time_tracker,
             }) => {
                 // Emit telemetries for the initial sync result.
-                if let Some(sync_time) = time_tracker.compute_duration_for_interval(SYNC_TIME) {
-                }
+                if let Some(sync_time) = time_tracker.compute_duration_for_interval(SYNC_TIME) {}
 
                 if let Some((file_traversal_duration, merkle_tree_parse_duration)) = time_tracker
                     .compute_duration_for_interval(FILE_TRAVERSAL_TIME)
@@ -2292,4 +2290,3 @@ pub(super) async fn build_fragments_from_metadata(
 ) -> ReadFragmentResult {
     ReadFragmentResult::default()
 }
-

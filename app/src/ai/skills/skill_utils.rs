@@ -206,4 +206,3 @@ pub fn skill_path_from_location(location: &LocalOrRemotePath) -> Option<LocalOrR
     }
     None
 }
-

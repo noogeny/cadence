@@ -1307,4 +1307,3 @@ pub(crate) fn is_lrc_auto_queue_active(
 pub(crate) fn is_prompt_steering_enabled() -> bool {
     FeatureFlag::AgentPromptSteering.is_enabled() && FeatureFlag::QueueSlashCommand.is_enabled()
 }
-

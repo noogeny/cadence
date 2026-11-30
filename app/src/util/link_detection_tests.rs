@@ -61,7 +61,10 @@ fn test_possible_file_paths_in_word() {
 fn test_detect_urls_stops_at_fullwidth_punctuation() {
     assert_eq!(detect_urls("go https://example.com，next"), vec![3..22]);
     assert_eq!(detect_urls("go https://example.com。"), vec![3..22]);
-    assert_eq!(detect_urls("参考https://example.com/doc的说明"), vec![2..25]);
+    assert_eq!(
+        detect_urls("参考https://example.com/doc的说明"),
+        vec![2..25]
+    );
     assert_eq!(detect_urls("**https://example.com/foo**"), vec![2..25]);
     assert_eq!(detect_urls("[docs](https://example.com/a/b)"), vec![7..30]);
     assert_eq!(

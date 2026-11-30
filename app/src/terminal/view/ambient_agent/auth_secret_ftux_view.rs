@@ -3,7 +3,6 @@ use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
-use crate::ai::auth_secret_types::SecretOwner;
 use warpui::elements::{
     Border, ChildAnchor, ChildView, Clipped, ConstrainedBox, Container, CornerRadius,
     CrossAxisAlignment, Empty, Expanded, Flex, Hoverable, MainAxisAlignment, MainAxisSize,
@@ -18,7 +17,7 @@ use warpui::{
 };
 
 use crate::ai::auth_secret_types::{
-    AuthSecretTypeInfo, auth_secret_types_for_harness, build_managed_secret_value,
+    AuthSecretTypeInfo, SecretOwner, auth_secret_types_for_harness, build_managed_secret_value,
     learn_more_url_for_harness,
 };
 use crate::ai::harness_availability::{HarnessAvailabilityEvent, HarnessAvailabilityModel};

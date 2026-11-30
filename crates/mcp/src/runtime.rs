@@ -1036,4 +1036,3 @@ impl<T: rmcp::transport::Transport<R>, R: rmcp::service::ServiceRole> rmcp::tran
         self.transport.close()
     }
 }
-

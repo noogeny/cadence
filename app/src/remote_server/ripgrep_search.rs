@@ -125,4 +125,3 @@ fn ripgrep_match_to_proto(m: warp_ripgrep::search::Match) -> RipgrepSearchMatch 
             .collect(),
     }
 }
-

@@ -374,4 +374,3 @@ impl BlocklistAIController {
         self.apply_response_event(stream_id, conversation_id, event, None, ctx);
     }
 }
-

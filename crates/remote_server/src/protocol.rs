@@ -232,4 +232,3 @@ fn decode_varint(buf: &[u8]) -> Option<(usize, usize)> {
     }
     None
 }
-

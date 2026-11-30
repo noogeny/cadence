@@ -7,7 +7,6 @@ use futures::FutureExt;
 use futures::future::BoxFuture;
 #[cfg(not(target_family = "wasm"))]
 use futures::future::Either;
-
 #[cfg(not(target_family = "wasm"))]
 use warpui::r#async::Timer;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
@@ -220,4 +219,3 @@ impl Default for SendMessageToAgentExecutor {
 impl Entity for SendMessageToAgentExecutor {
     type Event = ();
 }
-

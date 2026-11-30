@@ -758,4 +758,3 @@ pub(crate) fn cancel_held_turn(conversation_id: AIConversationId, ctx: &mut AppC
         was_held || was_deferred
     })
 }
-

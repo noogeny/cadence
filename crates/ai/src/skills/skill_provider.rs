@@ -251,4 +251,3 @@ pub fn get_scope_for_path(path: &Path) -> SkillScope {
     }
     SkillScope::Project
 }
-

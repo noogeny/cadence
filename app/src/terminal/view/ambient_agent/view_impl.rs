@@ -5,7 +5,6 @@ use std::rc::Rc;
 
 use warp_cli::agent::Harness;
 use warp_core::features::FeatureFlag;
-
 use warp_core::ui::appearance::Appearance;
 use warp_terminal::model::BlockId;
 use warpui::elements::Align;
@@ -845,7 +844,6 @@ impl TerminalView {
         stack.update(ctx, |stack, ctx| {
             stack.push(terminal_manager, pushed_view, ctx);
         });
-
 
         Some((terminal_view, ambient_agent_view_model))
     }

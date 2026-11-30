@@ -127,7 +127,12 @@ pub(super) async fn upload_handoff_snapshot(
                 paths.iter().map(|sp| sp.to_local_path_lossy()).collect();
             let workspace = derive_touched_workspace(local_paths).await;
             let _ = (ai_client, http);
-            (workspace, Err(anyhow::anyhow!("Cloud handoff snapshot removed in local-only Cadence")))
+            (
+                workspace,
+                Err(anyhow::anyhow!(
+                    "Cloud handoff snapshot removed in local-only Cadence"
+                )),
+            )
         }
     }
 }

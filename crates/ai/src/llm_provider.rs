@@ -131,4 +131,3 @@ impl From<warp_graphql::workspace::LlmProvider> for LLMProvider {
         }
     }
 }
-

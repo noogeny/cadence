@@ -266,4 +266,3 @@ fn ffmpeg_error_tail(log: &str) -> String {
         format!(" ({tail})")
     }
 }
-

@@ -420,4 +420,3 @@ pub(crate) fn cancel_pending(conversation_id: AIConversationId, ctx: &mut AppCon
         runtime.pending_prompts.forget(conversation_id);
     });
 }
-

@@ -139,4 +139,3 @@ impl ReviewCommentThreadItem for InsertReviewComment {
         }
     }
 }
-

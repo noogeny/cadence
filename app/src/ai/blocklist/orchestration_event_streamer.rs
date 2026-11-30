@@ -2954,4 +2954,3 @@ pub fn unregister_agent_event_consumer<C>(
         streamer.unregister_consumer(conversation_id, consumer_id, ctx);
     });
 }
-

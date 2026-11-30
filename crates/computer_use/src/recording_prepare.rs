@@ -90,4 +90,3 @@ async fn validated_recording(
     let duration = finalized_video_duration(raw).await?;
     Ok((raw.to_path_buf(), duration))
 }
-

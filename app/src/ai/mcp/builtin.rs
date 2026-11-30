@@ -190,4 +190,3 @@ fn builtin_mcp_installation(
         HashMap::new(),
     )
 }
-

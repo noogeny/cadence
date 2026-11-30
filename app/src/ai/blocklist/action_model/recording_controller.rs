@@ -482,4 +482,3 @@ impl Entity for RecordingController {
 }
 
 impl SingletonEntity for RecordingController {}
-

@@ -449,4 +449,3 @@ fn remote_availability_failure(
         },
     }
 }
-

@@ -158,4 +158,3 @@ impl Drop for ToolCallLifecycle {
         self.log("finished");
     }
 }
-

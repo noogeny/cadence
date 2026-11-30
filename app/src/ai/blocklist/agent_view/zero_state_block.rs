@@ -1338,4 +1338,3 @@ mod styles {
         appearance.monospace_font_size() + 6.
     }
 }
-

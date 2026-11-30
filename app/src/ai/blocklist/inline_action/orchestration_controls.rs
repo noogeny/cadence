@@ -1371,4 +1371,3 @@ pub fn render_validation_error(
     .with_margin_bottom(8.)
     .finish()
 }
-

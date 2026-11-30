@@ -185,4 +185,3 @@ pub(crate) async fn download_task_file_attachments(
     }
     downloaded
 }
-

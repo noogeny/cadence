@@ -118,12 +118,7 @@ fn build_finalize_future(
     let id = recording.id.clone();
     (
         id,
-        finalize_recording(
-            recording,
-            reason,
-            should_upload,
-            server_conversation_token,
-        ),
+        finalize_recording(recording, reason, should_upload, server_conversation_token),
     )
 }
 
@@ -246,4 +241,3 @@ pub(crate) fn spawn_recording_exit_watcher(
         },
     );
 }
-

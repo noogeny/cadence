@@ -43,7 +43,6 @@ use crate::ai::metadata_project_rules::read_project_rule_contents;
 use crate::code::language_server_shutdown_manager::LanguageServerShutdownManager;
 use crate::persistence::ModelEvent;
 #[cfg(feature = "local_fs")]
-
 #[cfg(feature = "local_fs")]
 use crate::server::server_api::ServerApiProvider;
 use crate::settings::CodeSettings;

@@ -224,4 +224,3 @@ pub type ServerScheduledAmbientAgent =
     GenericServerObject<GenericStringObjectId, CloudScheduledAmbientAgentModel>;
 
 pub type AgentConfigMap = HashMap<String, serde_json::Value>;
-

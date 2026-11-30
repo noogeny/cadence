@@ -334,4 +334,3 @@ fn poll_run_until_joinable_session(
         }
     }
 }
-

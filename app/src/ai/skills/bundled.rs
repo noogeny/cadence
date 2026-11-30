@@ -578,4 +578,3 @@ pub(crate) fn activation_for_bundled_skill(
         _ => BundledSkillActivation::Always,
     }
 }
-

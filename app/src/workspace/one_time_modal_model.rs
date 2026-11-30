@@ -99,7 +99,8 @@ impl OneTimeModalModel {
 
     pub fn force_open_chatgpt_plan_modal(&mut self, _ctx: &mut ModelContext<Self>) {}
 
-    pub fn set_onboarding_tutorial_active(&mut self, _active: bool, _ctx: &mut ModelContext<Self>) {}
+    pub fn set_onboarding_tutorial_active(&mut self, _active: bool, _ctx: &mut ModelContext<Self>) {
+    }
 
     pub fn on_workspace_shown(&mut self, window_id: WindowId, _ctx: &mut ModelContext<Self>) {
         if self.target_window_id.is_none() {

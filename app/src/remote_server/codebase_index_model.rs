@@ -22,7 +22,6 @@ use crate::server::telemetry::{
 };
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 
-
 #[derive(Clone, Debug)]
 pub struct RemoteCodebaseSearchContext {
     pub remote_path: RemotePath,
@@ -963,5 +962,4 @@ fn emit_auto_index_requested_telemetry(
     if requested_count == 0 {
         return;
     }
-
 }

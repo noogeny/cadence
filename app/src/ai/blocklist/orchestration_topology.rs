@@ -486,4 +486,3 @@ pub fn orchestration_aware_conversation_status(
         aggregated_orchestrator_status(history, conversation.id())
     }
 }
-

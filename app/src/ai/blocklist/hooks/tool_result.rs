@@ -347,4 +347,3 @@ fn record_observation(action: &AIAgentAction, envelope: &HookEnvelope, ctx: &mut
 pub(crate) fn observed_terminal_results(ctx: &AppContext) -> Vec<ObservedTerminalResult> {
     HookRuntime::as_ref(ctx).observed_terminal_results.clone()
 }
-

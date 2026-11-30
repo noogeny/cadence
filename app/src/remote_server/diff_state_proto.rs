@@ -700,4 +700,3 @@ pub fn build_diff_state_file_delta(
         metadata: metadata.map(proto::DiffMetadata::from),
     }
 }
-

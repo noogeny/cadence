@@ -812,4 +812,3 @@ impl Entity for FileBasedMCPManager {
 }
 
 impl SingletonEntity for FileBasedMCPManager {}
-

@@ -15,7 +15,6 @@ use crate::ai::blocklist::action_model::recording_controller::{
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::blocklist::action_model::recording_finalize::spawn_recording_exit_watcher;
 
-
 pub struct StartRecordingExecutor;
 
 impl StartRecordingExecutor {

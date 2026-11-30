@@ -85,10 +85,7 @@ pub fn select_matching_conversation(
         .iter()
         .filter(|row| !claimed_conversation_ids.contains(&row.conversation_id))
         .filter(|row| match normalized_cwd.as_deref() {
-            Some(target) => row
-                .workspace_paths
-                .iter()
-                .any(|ws| paths_match(ws, target)),
+            Some(target) => row.workspace_paths.iter().any(|ws| paths_match(ws, target)),
             None => true,
         })
         .collect();
@@ -262,13 +259,7 @@ pub fn query_recent_conversations(
 
     let mut raw_stmt: *mut libsqlite3_sys::sqlite3_stmt = ptr::null_mut();
     let prep_rc = unsafe {
-        libsqlite3_sys::sqlite3_prepare_v2(
-            db.0,
-            sql.as_ptr(),
-            -1,
-            &mut raw_stmt,
-            ptr::null_mut(),
-        )
+        libsqlite3_sys::sqlite3_prepare_v2(db.0, sql.as_ptr(), -1, &mut raw_stmt, ptr::null_mut())
     };
     let stmt = SqliteStmtGuard(raw_stmt);
     if prep_rc != libsqlite3_sys::SQLITE_OK || stmt.0.is_null() {
@@ -358,13 +349,7 @@ pub fn query_child_conversations(
 
     let mut raw_stmt: *mut libsqlite3_sys::sqlite3_stmt = ptr::null_mut();
     let prep_rc = unsafe {
-        libsqlite3_sys::sqlite3_prepare_v2(
-            db.0,
-            sql.as_ptr(),
-            -1,
-            &mut raw_stmt,
-            ptr::null_mut(),
-        )
+        libsqlite3_sys::sqlite3_prepare_v2(db.0, sql.as_ptr(), -1, &mut raw_stmt, ptr::null_mut())
     };
     let stmt = SqliteStmtGuard(raw_stmt);
     if prep_rc != libsqlite3_sys::SQLITE_OK || stmt.0.is_null() {

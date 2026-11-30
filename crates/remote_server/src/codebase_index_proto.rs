@@ -113,4 +113,3 @@ fn proto_to_state(state: proto::CodebaseIndexStatusState) -> Option<RemoteCodeba
         proto::CodebaseIndexStatusState::Unspecified => None,
     }
 }
-

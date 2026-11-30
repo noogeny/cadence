@@ -342,4 +342,3 @@ pub(crate) fn warp_client_origin() -> api::UserQueryOrigin {
         )),
     }
 }
-

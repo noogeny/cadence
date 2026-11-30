@@ -73,4 +73,3 @@ fn parse_duration(stderr: &str) -> Option<Duration> {
         .checked_add(seconds)?;
     Some(Duration::new(seconds, nanos))
 }
-

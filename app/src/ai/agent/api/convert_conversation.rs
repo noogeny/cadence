@@ -2266,4 +2266,3 @@ fn convert_api_window_info(window: &api::WindowInfo) -> computer_use::WindowInfo
         layer: window.layer,
     }
 }
-

@@ -1,5 +1,4 @@
 use settings::Setting;
-
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
 use warpui::elements::{

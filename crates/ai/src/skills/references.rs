@@ -466,4 +466,3 @@ impl MarkedEventReceiver for YamlStructureChecker {
         self.frames.extend(opens);
     }
 }
-

@@ -25,7 +25,6 @@ use std::time::Duration;
 use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
 use warp_core::features::FeatureFlag;
-
 use warp_core::settings::Setting;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::contrast::{
@@ -524,8 +523,7 @@ impl TerminalView {
         let should_insert_after_block = !InputModeSettings::as_ref(ctx).is_pinned_to_top();
 
         // Send telemetry when showing CLI agent footer
-        if let Some(session) = CLIAgentSessionsModel::as_ref(ctx).session(self.view_id) {
-        }
+        if let Some(session) = CLIAgentSessionsModel::as_ref(ctx).session(self.view_id) {}
 
         self.insert_rich_content(
             None,
@@ -585,8 +583,7 @@ impl TerminalView {
         let cli_agent = CLIAgentSessionsModel::as_ref(ctx)
             .session(self.view_id)
             .map(|s| s.agent);
-        if let Some(cli_agent) = cli_agent {
-        }
+        if let Some(cli_agent) = cli_agent {}
 
         self.redetermine_terminal_focus(ctx);
         ctx.notify();
@@ -634,8 +631,7 @@ impl TerminalView {
         let cli_agent = CLIAgentSessionsModel::as_ref(ctx)
             .session(self.view_id)
             .map(|s| s.agent);
-        if let Some(cli_agent) = cli_agent {
-        }
+        if let Some(cli_agent) = cli_agent {}
 
         // Clear any saved draft so submitted text isn't restored on the next open.
         let view_id = self.view_id;
@@ -1061,7 +1057,6 @@ impl TerminalView {
                 ctx,
             );
         });
-
 
         // Input mode switch, buffer clear, draft restoration, and hint text
         // are handled reactively by Input's subscription to InputSessionChanged.

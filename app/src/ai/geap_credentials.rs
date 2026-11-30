@@ -428,7 +428,6 @@ struct GenerateAccessTokenResponse {
 /// federated token, then (when configured) impersonates the workspace's
 /// service account for the final ~1h access token.
 
-
 fn sts_expires_at(
     expires_in: Option<u64>,
     jwt_expires_at: SystemTime,
@@ -446,4 +445,3 @@ fn parse_generate_access_token_expiry(expire_time: &str) -> Result<SystemTime, S
             format!("invalid expireTime `{expire_time}` in the impersonation response: {err}")
         })
 }
-

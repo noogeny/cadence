@@ -123,4 +123,3 @@ pub fn host_native_absolute_path(
         _ => normalized_path.to_string_lossy().into_owned(),
     }
 }
-

@@ -2409,4 +2409,3 @@ fn custom_llm_info_from(endpoint: &CustomEndpoint, model: &CustomEndpointModel) 
         context_window: LLMContextWindow::default(),
     }
 }
-

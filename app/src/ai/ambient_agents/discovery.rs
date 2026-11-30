@@ -111,4 +111,3 @@ pub(crate) async fn list_local_subtree(
     }
     Ok(batches)
 }
-

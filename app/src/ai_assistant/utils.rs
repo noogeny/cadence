@@ -476,4 +476,3 @@ fn translate_formatted_text_into_markdown_segments(
 
     markdown_segments
 }
-

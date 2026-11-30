@@ -156,4 +156,3 @@ async fn natural_language_detection_heuristic(
 
     ClassificationResult::pure_shell(source)
 }
-

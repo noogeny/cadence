@@ -679,9 +679,9 @@ impl CLIAgentSessionsModel {
         let title_changed =
             next_title.is_some() && session.session_context.session_title != next_title;
         let subagents_changed = session.session_context.subagents != subagents;
-        let status_changed = next_status.as_ref().is_some_and(|st| {
-            &session.status != st || !session.received_rich_notification
-        });
+        let status_changed = next_status
+            .as_ref()
+            .is_some_and(|st| &session.status != st || !session.received_rich_notification);
 
         if !id_changed && !title_changed && !subagents_changed && !status_changed {
             return;
@@ -740,8 +740,7 @@ impl CLIAgentSessionsModel {
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
 
-        let id_changed = next_id.is_some()
-            && session.session_context.session_id.is_none();
+        let id_changed = next_id.is_some() && session.session_context.session_id.is_none();
         let title_changed =
             next_title.is_some() && session.session_context.session_title != next_title;
         let subagents_changed = session.session_context.subagents != subagents;

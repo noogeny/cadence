@@ -115,5 +115,3 @@ where
     log::debug!("Local-only mode: blocked GraphQL request {operation_name:?}");
     anyhow::bail!("Local-only mode: server GraphQL operations are disabled")
 }
-
-

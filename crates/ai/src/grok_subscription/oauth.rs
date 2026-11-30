@@ -572,4 +572,3 @@ const FAILURE_HTML: &str = "<!doctype html><html><head><meta charset=\"utf-8\">\
 <title>Cadence — Grok authorization failed</title></head>\
 <body style=\"font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:3rem\">\
 <h1>Authorization failed</h1><p>Something went wrong. Return to Cadence and try again.</p></body></html>";
-

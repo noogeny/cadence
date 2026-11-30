@@ -3,8 +3,8 @@ use warp_core::ui::color::blend::Blend;
 use warp_core::ui::color::{OPAQUE, coloru_with_opacity};
 use warp_core::ui::theme::color::CustomDetails;
 use warp_core::ui::theme::{
-    AnsiColor, AnsiColors, Details, Fill, HorizontalGradient, TerminalColors,
-    VerticalGradient, WarpTheme,
+    AnsiColor, AnsiColors, Details, Fill, HorizontalGradient, TerminalColors, VerticalGradient,
+    WarpTheme,
 };
 
 const DARK_MODE_NORMAL_COLORS: AnsiColors = AnsiColors::new(

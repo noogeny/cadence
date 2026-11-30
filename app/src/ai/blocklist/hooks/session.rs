@@ -198,4 +198,3 @@ fn is_new_conversation(conversation_id: AIConversationId, ctx: &AppContext) -> b
             .conversation(&conversation_id)
             .is_some_and(|conversation| conversation.exchange_count() == 0)
 }
-

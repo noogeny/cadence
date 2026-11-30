@@ -659,4 +659,3 @@ fn owner_for_permissions(
         _ => None,
     }
 }
-

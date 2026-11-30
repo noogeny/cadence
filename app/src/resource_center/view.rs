@@ -1,5 +1,7 @@
 use warpui::elements::{Element, Empty};
-use warpui::{AppContext, Entity, EntityId, ModelHandle, TypedActionView, View, ViewContext, WindowId};
+use warpui::{
+    AppContext, Entity, EntityId, ModelHandle, TypedActionView, View, ViewContext, WindowId,
+};
 
 use super::TipsCompleted;
 use crate::changelog_model::ChangelogModel;

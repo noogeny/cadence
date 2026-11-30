@@ -114,4 +114,3 @@ impl Default for AskUserQuestionExecutor {
 impl Entity for AskUserQuestionExecutor {
     type Event = ();
 }
-

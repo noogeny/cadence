@@ -74,7 +74,6 @@ use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model_events::ModelEventDispatcher;
 use crate::workspaces::user_workspaces::TeamContextResolver;
 
-
 /// The status of an action from an AI output.
 #[derive(Clone, Debug)]
 pub enum AIActionStatus {
@@ -1625,4 +1624,3 @@ impl BlocklistAIActionEvent {
 impl Entity for BlocklistAIActionModel {
     type Event = BlocklistAIActionEvent;
 }
-

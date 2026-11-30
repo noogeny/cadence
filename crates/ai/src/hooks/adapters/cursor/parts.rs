@@ -123,4 +123,3 @@ pub(super) fn names_requested_file(result_path: &str, requested: &str) -> bool {
     let requested = requested.strip_prefix("./").unwrap_or(requested);
     Path::new(result_path).ends_with(Path::new(requested))
 }
-

@@ -17,7 +17,6 @@ use crate::ai::agent::api::{self, ConvertToAPITypeError, generate_multi_agent_ou
 use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{AIIdentifiers, CancellationReason};
 use crate::network::NetworkStatus;
-
 use crate::server::retry_strategies::backoff_after_attempts;
 use crate::server::server_api::{AIApiError, ServerApiProvider};
 use crate::server::team_scope::RequestTeamScope;
@@ -1026,4 +1025,3 @@ pub enum ResponseStreamEvent {
 impl Entity for ResponseStream {
     type Event = ResponseStreamEvent;
 }
-

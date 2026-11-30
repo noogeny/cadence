@@ -186,8 +186,10 @@ pub fn trim_url_trailing_chars(url: &str) -> usize {
     while end > 0 {
         let last = chars[end - 1];
         let should_trim = if is_url_link_separator(last)
-            || matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '"' | '*' | '~')
-        {
+            || matches!(
+                last,
+                '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '"' | '*' | '~'
+            ) {
             true
         } else if last == ')' {
             let opens = chars[..end].iter().filter(|&&c| c == '(').count();

@@ -73,4 +73,3 @@ impl Entity for PendingCliHarnessPromptQueue {
 }
 
 impl SingletonEntity for PendingCliHarnessPromptQueue {}
-

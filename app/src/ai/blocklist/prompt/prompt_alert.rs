@@ -657,4 +657,3 @@ impl TypedActionView for PromptAlertView {
         }
     }
 }
-

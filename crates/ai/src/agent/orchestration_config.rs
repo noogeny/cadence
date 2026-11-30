@@ -223,4 +223,3 @@ fn harness_type_to_proto(harness_type: &str) -> Option<api::Harness> {
         variant: Some(variant),
     })
 }
-

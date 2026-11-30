@@ -40,10 +40,9 @@ use crate::context_chips::ContextChipKind;
 use crate::context_chips::prompt::Prompt;
 use crate::features::FeatureFlag;
 use crate::persistence::ModelEvent;
-
 use crate::server::telemetry::{
-    CloudAgentShellRecoveryFailureClass, PtySpawnMode as TelemetryPtySpawnMode, };
-
+    CloudAgentShellRecoveryFailureClass, PtySpawnMode as TelemetryPtySpawnMode,
+};
 use crate::settings::{DebugSettings, PrivacySettings, SshSettings};
 use crate::terminal::available_shells::{AvailableShell, AvailableShells};
 use crate::terminal::color::List as ColorList;
@@ -478,8 +477,7 @@ impl<S> TerminalManager<S> {
                     !model.is_receiving_in_band_command_output()
                         && model.is_active_block_bootstrapped()
                 },
-                move |max_bytes_per_second| {
-                },
+                move |max_bytes_per_second| {},
                 ctx.background_executor().to_owned(),
             );
         }
@@ -1458,8 +1456,7 @@ fn get_shell_starter_internal(
             unsupported_shell,
             starter,
         } => {
-            if let Some(unsupported_shell) = unsupported_shell {
-            }
+            if let Some(unsupported_shell) = unsupported_shell {}
 
             ShellStarter::Direct(starter)
         }

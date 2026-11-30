@@ -289,4 +289,3 @@ fn convert_provider(
         api::skill_descriptor::provider::Type::Kiro(_) => Ok(SkillProvider::Kiro),
     }
 }
-

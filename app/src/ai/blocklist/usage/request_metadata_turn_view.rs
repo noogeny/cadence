@@ -802,4 +802,3 @@ pub(crate) fn format_web_searches(count: u32) -> String {
 fn format_seconds(ms: i64) -> String {
     format!("{:.1} seconds", ms as f64 / 1000.0)
 }
-

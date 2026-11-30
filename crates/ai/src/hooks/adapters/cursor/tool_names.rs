@@ -60,4 +60,3 @@ pub(super) fn edits_tool_name<'a>(edits: impl IntoIterator<Item = &'a FileEdit>)
         "Write"
     }
 }
-

@@ -453,16 +453,19 @@ impl CLIAgentSessionListener {
                                     updated_at: sub.last_modified_utc,
                                 })
                                 .collect();
-                            CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions_model, ctx| {
-                                sessions_model.sync_antigravity_session(
-                                    terminal_view_id,
-                                    summary.conversation_id,
-                                    summary.title,
-                                    summary.is_running,
-                                    subagents,
-                                    ctx,
-                                );
-                            });
+                            CLIAgentSessionsModel::handle(ctx).update(
+                                ctx,
+                                |sessions_model, ctx| {
+                                    sessions_model.sync_antigravity_session(
+                                        terminal_view_id,
+                                        summary.conversation_id,
+                                        summary.title,
+                                        summary.is_running,
+                                        subagents,
+                                        ctx,
+                                    );
+                                },
+                            );
                         }
                         me._antigravity_poller = Some(Self::schedule_antigravity_poll(
                             terminal_view_id,

@@ -411,4 +411,3 @@ impl From<&CloudWorkflow> for Workflow {
         cloud_workflow.model().data.to_owned()
     }
 }
-

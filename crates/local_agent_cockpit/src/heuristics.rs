@@ -42,10 +42,7 @@ const DEFAULT_WORKING_PATTERNS: &[&str] = &[
 
 /// Classifies recent terminal output lines (newest last) using custom agent patterns
 /// first and built-in universal CLI agent heuristics as fallback.
-pub fn classify_output_lines(
-    lines: &[&str],
-    agent: Option<&CliAgentSpec>,
-) -> DetectedOutputState {
+pub fn classify_output_lines(lines: &[&str], agent: Option<&CliAgentSpec>) -> DetectedOutputState {
     // Inspect from the bottom (most recent output) upwards.
     for raw_line in lines.iter().rev().take(12) {
         let line = raw_line.trim();
@@ -115,7 +112,10 @@ mod tests {
     #[test]
     fn detects_permission_prompt_and_working_spinner() {
         let blocked = classify_output_lines(
-            &["Running git status...", "Allow command `rm -rf build`? [y/N]"],
+            &[
+                "Running git status...",
+                "Allow command `rm -rf build`? [y/N]",
+            ],
             None,
         );
         assert!(matches!(

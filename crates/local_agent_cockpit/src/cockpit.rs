@@ -285,10 +285,7 @@ impl CockpitStore {
                 }
                 CockpitFilter::Done => s.status.is_done(),
             })
-            .filter(|s| {
-                agent_id_filter
-                    .is_none_or(|agent| s.agent_id.eq_ignore_ascii_case(agent))
-            })
+            .filter(|s| agent_id_filter.is_none_or(|agent| s.agent_id.eq_ignore_ascii_case(agent)))
             .filter(|s| {
                 repo_filter.is_none_or(|repo| {
                     s.repo_name

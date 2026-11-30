@@ -346,4 +346,3 @@ pub(crate) fn envelope_for_reasoning_complete(
         ctx,
     )
 }
-

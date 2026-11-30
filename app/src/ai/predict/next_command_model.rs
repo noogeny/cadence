@@ -860,4 +860,3 @@ fn find_potential_autosuggestions_from_history<'a>(
     commands_in_same_dir.extend(commands_in_other_dirs);
     commands_in_same_dir
 }
-

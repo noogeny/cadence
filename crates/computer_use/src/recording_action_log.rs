@@ -94,4 +94,3 @@ impl RecordingActionLog {
         &self.entries
     }
 }
-

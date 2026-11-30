@@ -484,4 +484,3 @@ fn diagnostic_tail(text: &str) -> String {
     };
     format!(" ({tail})")
 }
-

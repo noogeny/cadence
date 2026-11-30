@@ -1821,4 +1821,3 @@ fn render_diffs_row(
         )
         .finish()
 }
-

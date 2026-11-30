@@ -96,4 +96,3 @@ fn local_cli_is_installed(command: &str) -> bool {
         false
     }
 }
-

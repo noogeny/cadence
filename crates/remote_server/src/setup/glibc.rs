@@ -68,4 +68,3 @@ pub(super) fn parse_libc(family: Option<&str>, version: Option<&str>) -> RemoteL
         _ => RemoteLibc::Unknown,
     }
 }
-

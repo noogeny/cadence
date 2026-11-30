@@ -222,5 +222,6 @@ impl TerminalView {
     pub(crate) fn initialize_docker_sandbox_environment<V: View>(
         _terminal_view: &ViewHandle<TerminalView>,
         _ctx: &mut ViewContext<V>,
-    ) {}
+    ) {
+    }
 }

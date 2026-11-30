@@ -8,7 +8,6 @@ use ai::agent::orchestration_config::{
 use serde::Serialize;
 use serde_json::{Value, json};
 use strum_macros::{EnumDiscriminants, EnumIter};
-
 use warp_core::telemetry::{EnablementState, TelemetryEvent, TelemetryEventDesc};
 use warpui::AppContext;
 
@@ -609,4 +608,3 @@ impl TelemetryEventDesc for BlocklistOrchestrationTelemetryEventDiscriminants {
 }
 
 warp_core::register_telemetry_event!(BlocklistOrchestrationTelemetryEvent);
-

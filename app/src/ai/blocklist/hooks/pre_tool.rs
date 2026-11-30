@@ -735,4 +735,3 @@ pub(crate) fn cancel_flag(
 ) -> Option<Arc<AtomicBool>> {
     entry(conversation_id, action_id, ctx).map(|entry| entry.cancel.clone())
 }
-

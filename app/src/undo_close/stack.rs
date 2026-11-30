@@ -11,7 +11,6 @@ use super::settings::UndoCloseSettingsChangedEvent;
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::pane_group::{PaneGroup, PaneId};
-
 use crate::tab::TabData;
 use crate::window_settings::WindowSettings;
 use crate::workspace::Workspace;
@@ -256,7 +255,6 @@ impl UndoCloseStack {
 
         match closed_item {
             ClosedItem::Window(data) => {
-
                 let window_id = data.window_id;
                 let (background_blur_radius_pixels, background_backdrop) = {
                     let window_settings = WindowSettings::as_ref(ctx);
@@ -303,7 +301,6 @@ impl UndoCloseStack {
                     });
 
                     if restored {
-
                         // Focus the window first
                         ctx.windows().show_window_and_focus_app(window_id);
 

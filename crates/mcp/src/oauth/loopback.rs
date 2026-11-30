@@ -125,7 +125,10 @@ impl LoopbackOAuthReceiver {
         };
 
         let (status, message) = if result.is_ok() {
-            ("200 OK", "Authentication complete. You can return to Cadence.")
+            (
+                "200 OK",
+                "Authentication complete. You can return to Cadence.",
+            )
         } else {
             (
                 "400 Bad Request",

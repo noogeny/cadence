@@ -124,4 +124,3 @@ pub fn read_skills(path: &Path) -> Vec<ParsedSkill> {
 
     skills
 }
-

@@ -105,4 +105,3 @@ pub(crate) async fn download_artifact_bytes(
 
     Ok(())
 }
-

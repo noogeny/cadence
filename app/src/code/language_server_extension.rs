@@ -2,7 +2,6 @@ use lsp::{HoverContents, LspServerLogLevel, MarkupKind};
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use num_traits::SaturatingSub;
 use string_offset::CharOffset;
-
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::WarpTheme;
 use warp_core::ui::theme::color::internal_colors;
@@ -357,8 +356,7 @@ impl LocalCodeEditorView {
                 } else {
                     let had_content = !segments.is_empty();
                     let had_diagnostics = !diagnostics.is_empty();
-                    if let Some(server) = me.lsp_server.as_ref() {
-                    }
+                    if let Some(server) = me.lsp_server.as_ref() {}
 
                     let editor = me.editor().as_ref(ctx);
 

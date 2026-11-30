@@ -204,7 +204,10 @@ fn instance_list_output_serializes_empty_and_populated_lists() {
         .expect("populated list serializes");
     assert_eq!(populated["instances"][0]["instance_id"], json!(instance_id));
     assert_eq!(populated["instances"][0]["channel"], json!("dev"));
-    assert_eq!(populated["instances"][0]["app_id"], json!("dev.warp.Cadence"));
+    assert_eq!(
+        populated["instances"][0]["app_id"],
+        json!("dev.warp.Cadence")
+    );
     assert_eq!(populated["instances"][0]["app_version"], json!("v0.1.0"));
 }
 

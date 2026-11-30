@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 
-
 use warpui::{
     AppContext, Entity, EntityId, ModelContext, SingletonEntity, TypedActionView, ViewHandle,
     WindowId,

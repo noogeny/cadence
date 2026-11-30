@@ -219,4 +219,3 @@ fn truncate_skill_description(description: &str) -> String {
         .map(|pos| truncated[..pos].trim().to_string())
         .unwrap_or(truncated)
 }
-

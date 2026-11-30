@@ -1098,4 +1098,3 @@ fn parse_project_skill_contents(
 impl Entity for SkillWatcher {
     type Event = SkillWatcherEvent;
 }
-

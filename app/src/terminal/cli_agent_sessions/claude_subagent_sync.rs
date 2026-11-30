@@ -90,7 +90,10 @@ pub fn scan_session_snapshot(
     }
 }
 
-fn resolve_latest_claude_session_id(cwd: &str, session_started_at: DateTime<Utc>) -> Option<String> {
+fn resolve_latest_claude_session_id(
+    cwd: &str,
+    session_started_at: DateTime<Utc>,
+) -> Option<String> {
     let home = dirs::home_dir()?;
     let slug = claude_project_slug(cwd);
     if slug.is_empty() {
@@ -329,8 +332,10 @@ mod tests {
     #[test]
     fn parses_ai_title_and_prefers_custom_title_over_ai_title_and_summary() {
         let jsonl = concat!(
-            r#"{"type":"summary","summary":"Legacy summary"}"#, "\n",
-            r#"{"type":"ai-title","aiTitle":"三弟拉萨当前架构","sessionId":"s1"}"#, "\n",
+            r#"{"type":"summary","summary":"Legacy summary"}"#,
+            "\n",
+            r#"{"type":"ai-title","aiTitle":"三弟拉萨当前架构","sessionId":"s1"}"#,
+            "\n",
         );
         assert_eq!(
             parse_claude_session_title_from_jsonl(jsonl).as_deref(),

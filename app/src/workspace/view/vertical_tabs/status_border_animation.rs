@@ -507,9 +507,8 @@ mod tests {
         assert!(right_mid.y() > 26.0 && right_mid.y() < 64.0);
 
         // Midpoint of bottom edge is at y = 21 + 48 = 69
-        let bottom_mid = p.point_at(
-            p.top_len + p.tr_arc + p.right_len + p.br_arc + p.bottom_len * 0.5,
-        );
+        let bottom_mid =
+            p.point_at(p.top_len + p.tr_arc + p.right_len + p.br_arc + p.bottom_len * 0.5);
         assert!((bottom_mid.y() - 69.0).abs() < 1e-3);
 
         // Midpoint of left edge is at x = 11
@@ -535,10 +534,7 @@ mod tests {
             Some(TabBorderAnimationKind::BlockedAmberPulse)
         );
         assert_eq!(
-            TabBorderAnimationKind::combine(
-                None,
-                Some(TabBorderAnimationKind::RunningPhoton),
-            ),
+            TabBorderAnimationKind::combine(None, Some(TabBorderAnimationKind::RunningPhoton),),
             Some(TabBorderAnimationKind::RunningPhoton)
         );
         assert_eq!(TabBorderAnimationKind::combine(None, None), None);

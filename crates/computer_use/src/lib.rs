@@ -1028,4 +1028,3 @@ mod option_vector2i {
         Ok(Option::<Wrapper>::deserialize(deserializer)?.map(|wrapper| wrapper.0))
     }
 }
-

@@ -56,7 +56,11 @@ pub fn discover_repo_root(dir: &Path) -> Result<PathBuf> {
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        bail!("{} is not inside a git repository: {}", dir.display(), stderr.trim());
+        bail!(
+            "{} is not inside a git repository: {}",
+            dir.display(),
+            stderr.trim()
+        );
     }
 
     let root = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -258,7 +262,8 @@ pub fn sanitize_branch_dir_name(branch: &str) -> String {
 
 /// Computes the default sibling worktree directory: `<parent>/<repo>-worktrees/<sanitized-branch>`.
 pub fn default_worktree_path(repo_root: &Path, branch: &str) -> PathBuf {
-    let common_root = discover_common_repo_root(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+    let common_root =
+        discover_common_repo_root(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
     let repo_name = common_root
         .file_name()
         .and_then(|n| n.to_str())
@@ -472,7 +477,10 @@ prunable gitdir file points to non-existent location
     #[test]
     fn sanitizes_branch_names_safely() {
         assert_eq!(sanitize_branch_dir_name("feat/acl-retry"), "feat-acl-retry");
-        assert_eq!(sanitize_branch_dir_name("  ../evil//branch  "), "evil-branch");
+        assert_eq!(
+            sanitize_branch_dir_name("  ../evil//branch  "),
+            "evil-branch"
+        );
         assert_eq!(sanitize_branch_dir_name("..."), "agent-worktree");
     }
 

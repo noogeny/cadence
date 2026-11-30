@@ -627,4 +627,3 @@ fn clean_text(text: &str) -> Option<String> {
     let trimmed = cleaned.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
-

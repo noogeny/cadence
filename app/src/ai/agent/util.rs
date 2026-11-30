@@ -297,4 +297,3 @@ fn push_code_or_mermaid_section(
         });
     }
 }
-

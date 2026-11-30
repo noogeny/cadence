@@ -8,7 +8,6 @@
 
 use std::collections::HashMap;
 
-
 use warp_core::ui::appearance::Appearance;
 use warp_errors::report_error;
 use warpui::ViewContext;

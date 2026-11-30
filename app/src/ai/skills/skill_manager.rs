@@ -722,4 +722,3 @@ fn path_matches_reference_location(path: &LocalOrRemotePath, reference: &SkillRe
         ) => false,
     }
 }
-

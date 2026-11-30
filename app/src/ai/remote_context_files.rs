@@ -102,4 +102,3 @@ fn pair_remote_text_file_contents(
         })
         .collect()
 }
-

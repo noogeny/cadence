@@ -1698,4 +1698,3 @@ impl TryFrom<StopRecordingResult> for api::request::input::tool_call_result::Res
         }
     }
 }
-

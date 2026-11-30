@@ -630,4 +630,3 @@ fn truncate_to_char_boundary(text: &str, limit: usize) -> &str {
     }
     &text[..end]
 }
-

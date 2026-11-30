@@ -279,8 +279,7 @@ impl LocalCockpitModel {
         };
 
         self.apply_worktree_metadata(&mut cockpit_session);
-        self.terminal_ids
-            .insert(session_key, tab.terminal_view_id);
+        self.terminal_ids.insert(session_key, tab.terminal_view_id);
         self.store.upsert(cockpit_session);
     }
 
@@ -345,15 +344,17 @@ impl LocalCockpitModel {
 
         let _ = ctx.spawn(
             async move {
-                blocking::unblock(move || -> (Option<PathBuf>, Result<Vec<WorktreeInfo>, String>) {
-                    let Ok(repo_root) = discover_repo_root(&dir) else {
-                        return (None, Ok(Vec::new()));
-                    };
-                    match list_worktrees(&repo_root) {
-                        Ok(worktrees) => (Some(repo_root), Ok(worktrees)),
-                        Err(err) => (Some(repo_root), Err(err.to_string())),
-                    }
-                })
+                blocking::unblock(
+                    move || -> (Option<PathBuf>, Result<Vec<WorktreeInfo>, String>) {
+                        let Ok(repo_root) = discover_repo_root(&dir) else {
+                            return (None, Ok(Vec::new()));
+                        };
+                        match list_worktrees(&repo_root) {
+                            Ok(worktrees) => (Some(repo_root), Ok(worktrees)),
+                            Err(err) => (Some(repo_root), Err(err.to_string())),
+                        }
+                    },
+                )
                 .await
             },
             |me, (repo_root, result), ctx| {
@@ -603,38 +604,40 @@ impl LocalCockpitModel {
         }
         self.pending_repo_lookups.insert(dir.clone());
         let lookup_dir = dir.clone();
-        let _ = ctx.spawn(
-            async move {
-                blocking::unblock(move || discover_common_repo_root(&lookup_dir).ok()).await
-            },
-            move |me, resolved_root, ctx| {
-                me.pending_repo_lookups.remove(&dir);
-                me.repo_root_cache.insert(dir.clone(), resolved_root.clone());
-                let mut changed = false;
-                let keys: Vec<String> = me.terminal_ids.keys().cloned().collect();
-                for key in keys {
-                    if let Some(mut session) = me.store.get(&key).cloned()
-                        && session.cwd.as_ref() == Some(&dir)
-                    {
-                        session.repo_root = resolved_root.clone();
-                        if let Some(name) = resolved_root
-                            .as_deref()
-                            .and_then(|p| p.file_name())
-                            .map(|n| n.to_string_lossy().to_string())
-                            .filter(|s| !s.is_empty())
+        let _ =
+            ctx.spawn(
+                async move {
+                    blocking::unblock(move || discover_common_repo_root(&lookup_dir).ok()).await
+                },
+                move |me, resolved_root, ctx| {
+                    me.pending_repo_lookups.remove(&dir);
+                    me.repo_root_cache
+                        .insert(dir.clone(), resolved_root.clone());
+                    let mut changed = false;
+                    let keys: Vec<String> = me.terminal_ids.keys().cloned().collect();
+                    for key in keys {
+                        if let Some(mut session) = me.store.get(&key).cloned()
+                            && session.cwd.as_ref() == Some(&dir)
                         {
-                            session.repo_name = Some(name);
+                            session.repo_root = resolved_root.clone();
+                            if let Some(name) = resolved_root
+                                .as_deref()
+                                .and_then(|p| p.file_name())
+                                .map(|n| n.to_string_lossy().to_string())
+                                .filter(|s| !s.is_empty())
+                            {
+                                session.repo_name = Some(name);
+                            }
+                            me.apply_worktree_metadata(&mut session);
+                            me.store.upsert(session);
+                            changed = true;
                         }
-                        me.apply_worktree_metadata(&mut session);
-                        me.store.upsert(session);
-                        changed = true;
                     }
-                }
-                if changed {
-                    ctx.emit(LocalCockpitModelEvent::Changed);
-                }
-            },
-        );
+                    if changed {
+                        ctx.emit(LocalCockpitModelEvent::Changed);
+                    }
+                },
+            );
     }
 
     fn resolve_agent_identity(&self, cli_session: &CLIAgentSession) -> (String, String) {

@@ -338,4 +338,3 @@ fn validate_loop_limit(
     }
     Ok(Some(limit as u32))
 }
-

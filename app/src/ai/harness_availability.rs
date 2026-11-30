@@ -7,9 +7,9 @@ use warp_cli::agent::Harness;
 use warp_core::features::FeatureFlag;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::report_error;
-use crate::ai::auth_secret_types::{ManagedSecretValue, SecretOwner};
 use warpui::{Entity, ModelContext, SingletonEntity};
 
+use crate::ai::auth_secret_types::{ManagedSecretValue, SecretOwner};
 use crate::ai::harness_display;
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
@@ -265,7 +265,9 @@ impl HarnessAvailabilityModel {
         ctx: &mut ModelContext<Self>,
     ) {
         let _ = (team_scope, harness, name, value, owner);
-        ctx.emit(HarnessAvailabilityEvent::AuthSecretCreationFailed { error: "Cloud managed secrets removed in local-only Cadence".to_string() });
+        ctx.emit(HarnessAvailabilityEvent::AuthSecretCreationFailed {
+            error: "Cloud managed secrets removed in local-only Cadence".to_string(),
+        });
     }
 
     pub fn delete_auth_secret<S: TeamScope + ?Sized>(
@@ -277,7 +279,12 @@ impl HarnessAvailabilityModel {
         ctx: &mut ModelContext<Self>,
     ) {
         let _ = team_scope;
-        ctx.emit(HarnessAvailabilityEvent::AuthSecretDeletionFailed { harness, name, owner, error: "Cloud managed secrets removed in local-only Cadence".to_string() });
+        ctx.emit(HarnessAvailabilityEvent::AuthSecretDeletionFailed {
+            harness,
+            name,
+            owner,
+            error: "Cloud managed secrets removed in local-only Cadence".to_string(),
+        });
     }
 
     fn insert_created_auth_secret_entry(
@@ -427,4 +434,3 @@ impl Entity for HarnessAvailabilityModel {
 }
 
 impl SingletonEntity for HarnessAvailabilityModel {}
-

@@ -150,5 +150,3 @@ impl BaseClient {
             .with_context(|| format!("Failed to deserialize response from {response_url}"))
     }
 }
-
-

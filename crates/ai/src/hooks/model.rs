@@ -828,4 +828,3 @@ pub struct HookDiagnostic {
     pub severity: DiagnosticSeverity,
     pub message: String,
 }
-

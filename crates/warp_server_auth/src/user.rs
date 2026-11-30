@@ -215,4 +215,3 @@ impl From<FirebaseProfile> for UserMetadata {
         }
     }
 }
-

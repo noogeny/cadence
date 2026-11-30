@@ -9,9 +9,9 @@ use cloud_object_client::{
     CreateObjectRequest, GenericStringObjectFormat, GenericStringObjectUniqueKey,
     GetCloudObjectResponse, InitialLoadResponse, ObjectActionHistory, ObjectActionType,
     ObjectDeleteResult, ObjectMetadataUpdateResult, ObjectPermissionUpdateResult,
-    ObjectPermissionsUpdateData, ObjectType, ObjectUpdateMessage, ObjectsToUpdate, Owner,
-    Revision, SerializedModel, ServerFolder, ServerMetadata, ServerNotebook,
-    ServerObject, ServerPermissions, ServerWorkflow, UpdateCloudObjectResult, WorkflowId,
+    ObjectPermissionsUpdateData, ObjectType, ObjectUpdateMessage, ObjectsToUpdate, Owner, Revision,
+    SerializedModel, ServerFolder, ServerMetadata, ServerNotebook, ServerObject, ServerPermissions,
+    ServerWorkflow, UpdateCloudObjectResult, WorkflowId,
 };
 pub use cloud_object_client::{GuestIdentifier, ObjectClient};
 use cloud_objects::drive::sharing::SharingAccessLevel;
@@ -75,7 +75,10 @@ impl ObjectClient for ServerApi {
         Err(anyhow!(LOCAL_ONLY_ERR))
     }
 
-    async fn create_folder(&self, _request: CreateObjectRequest) -> Result<CreateCloudObjectResult> {
+    async fn create_folder(
+        &self,
+        _request: CreateObjectRequest,
+    ) -> Result<CreateCloudObjectResult> {
         Err(anyhow!(LOCAL_ONLY_ERR))
     }
 

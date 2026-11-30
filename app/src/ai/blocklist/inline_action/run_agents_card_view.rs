@@ -11,12 +11,11 @@ use ai::agent::action_result::{RunAgentsAgentOutcomeKind, RunAgentsResult};
 use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
 use ai::skills::SkillReference;
 use pathfinder_geometry::vector::vec2f;
-
 use warp_errors::report_error;
 use warp_graphql::queries::get_runners::RunnerSortBy;
 use warpui::elements::{
-    Border, ChildView, Container, CornerRadius, CrossAxisAlignment, Empty, Flex,
-    OffsetPositioning, ParentElement, Radius, Stack, Text, Wrap,
+    Border, ChildView, Container, CornerRadius, CrossAxisAlignment, Empty, Flex, OffsetPositioning,
+    ParentElement, Radius, Stack, Text, Wrap,
 };
 use warpui::keymap::FixedBinding;
 use warpui::{
@@ -44,9 +43,7 @@ use crate::ai::blocklist::inline_action::orchestration_controls::{
 use crate::ai::blocklist::inline_action::requested_action::{
     CTRL_C_KEYSTROKE, ENTER_KEYSTROKE, render_requested_action_row_for_text,
 };
-use crate::ai::blocklist::telemetry::{
-    RunAgentsCardDecision, run_agents_card_decision_event,
-};
+use crate::ai::blocklist::telemetry::{RunAgentsCardDecision, run_agents_card_decision_event};
 use crate::ai::connected_self_hosted_workers::{
     ConnectedSelfHostedWorkersEvent, ConnectedSelfHostedWorkersModel,
 };
@@ -513,7 +510,6 @@ impl RunAgentsCardView {
                 | HarnessAvailabilityEvent::AuthSecretDeletionFailed { .. } => {}
             },
         );
-
 
         ctx.subscribe_to_model(
             &ConnectedSelfHostedWorkersModel::handle(ctx),
@@ -1310,7 +1306,6 @@ impl View for RunAgentsCardView {
             );
         }
 
-
         root_stack.finish()
     }
 }
@@ -1813,4 +1808,3 @@ fn render_editor(
         .with_corner_radius(CornerRadius::with_bottom(Radius::Pixels(8.)))
         .finish()
 }
-

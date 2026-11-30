@@ -343,4 +343,3 @@ fn get_symbols<'a>(
 
     symbols
 }
-

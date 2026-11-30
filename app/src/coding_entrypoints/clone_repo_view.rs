@@ -1,9 +1,7 @@
-
 use warpui::elements::{ChildView, Flex, ParentElement as _};
 use warpui::{
     AppContext, Element, Entity, FocusContext, TypedActionView, View, ViewContext, ViewHandle,
 };
-
 
 use crate::coding_entrypoints::glowing_editor::{GlowingEditor, GlowingEditorEvent};
 

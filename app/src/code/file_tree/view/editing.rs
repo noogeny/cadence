@@ -17,8 +17,6 @@ use super::{FileTreeIdentifier, FileTreeItem, FileTreeView};
 use crate::code::file_tree::FileTreeEvent;
 use crate::code::file_tree::view::{PendingEdit, PendingEditKind};
 
-
-
 /// Custom ordering function for items in the file tree.
 ///
 /// Directories are ordered first, sorted by natural (numeric-aware) order.
@@ -184,7 +182,6 @@ impl FileTreeView {
                             log::warn!("Failed to create file: {e}");
                             return;
                         }
-
 
                         FileTreeEntryState::File(metadata.clone())
                     } else {

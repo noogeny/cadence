@@ -17,11 +17,9 @@ pub(crate) use telemetry::MalformedFinalLineProxyEvent;
 #[allow(unused_imports)]
 pub use telemetry::{EditAcceptAndContinueClickedEvent, EditAcceptClickedEvent};
 pub use telemetry::{
-    EditResolvedEvent, EditStats, RequestFileEditsFormatKind,
-    RequestFileEditsTelemetryEvent,
+    EditResolvedEvent, EditStats, RequestFileEditsFormatKind, RequestFileEditsTelemetryEvent,
 };
 use vec1::{Vec1, vec1};
-
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity as _};
 
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
@@ -30,9 +28,9 @@ use crate::ai::agent::{
     AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType,
     AIAgentOutputMessage, AIAgentOutputMessageType, AIIdentifiers, RequestFileEditsResult,
 };
+use crate::ai::blocklist::BlocklistAIPermissions;
 use crate::ai::blocklist::diff_storage::RegisteredDiffStorage;
 use crate::ai::blocklist::diff_types::{DiffSessionType, FileDiff};
-use crate::ai::blocklist::BlocklistAIPermissions;
 use crate::ai::paths::host_native_absolute_path;
 use crate::terminal::model::session::SessionType;
 use crate::terminal::model::session::active_session::ActiveSession;
@@ -192,8 +190,7 @@ impl RequestFileEditsExecutor {
                 lines_removed,
                 ..
             } = &result
-            {
-            }
+            {}
             AIAgentActionResultType::RequestFileEdits(result)
         })
     }
@@ -221,7 +218,6 @@ impl RequestFileEditsExecutor {
 
         let passive_diff = BlocklistAIHistoryModel::as_ref(ctx)
             .is_entirely_passive_conversation(&input.conversation_id);
-
 
         let (tx, rx) = oneshot::channel();
         let files = file_edits.clone();
@@ -351,4 +347,3 @@ impl RequestFileEditsExecutor {
 impl Entity for RequestFileEditsExecutor {
     type Event = ();
 }
-

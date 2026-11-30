@@ -161,4 +161,3 @@ impl HookFormatAdapter for CursorAdapter {
         }
     }
 }
-

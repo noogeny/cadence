@@ -666,4 +666,3 @@ pub const INSTALL_TIMEOUT: Duration = Duration::from_secs(180);
 /// the tarball over the user's SSH link, which is typically slower than
 /// the remote host's direct internet connection.
 pub const SCP_INSTALL_TIMEOUT: Duration = Duration::from_secs(240);
-

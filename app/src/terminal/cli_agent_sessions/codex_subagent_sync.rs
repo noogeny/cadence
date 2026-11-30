@@ -140,9 +140,8 @@ fn open_readonly_db(db_path: &Path) -> Option<SqliteDbGuard> {
     let flags = libsqlite3_sys::SQLITE_OPEN_READONLY
         | libsqlite3_sys::SQLITE_OPEN_URI
         | libsqlite3_sys::SQLITE_OPEN_NOMUTEX;
-    let rc = unsafe {
-        libsqlite3_sys::sqlite3_open_v2(c_uri.as_ptr(), &mut raw_db, flags, ptr::null())
-    };
+    let rc =
+        unsafe { libsqlite3_sys::sqlite3_open_v2(c_uri.as_ptr(), &mut raw_db, flags, ptr::null()) };
     let guard = SqliteDbGuard(raw_db);
     if rc == libsqlite3_sys::SQLITE_OK && !guard.0.is_null() {
         Some(guard)
@@ -225,7 +224,8 @@ pub fn query_codex_thread_snapshot(
     let Some(db) = open_readonly_db(db_path) else {
         return CodexThreadSnapshot::default();
     };
-    let Some(parent_id) = resolve_parent_thread_id(db.0, cwd, session_id, session_started_at) else {
+    let Some(parent_id) = resolve_parent_thread_id(db.0, cwd, session_id, session_started_at)
+    else {
         return CodexThreadSnapshot::default();
     };
 
@@ -495,7 +495,10 @@ pub(crate) fn condense_prompt_to_title(raw: &str) -> Option<String> {
     }
 
     // Strip conversational question tails so raw prompts read like crisp topic titles.
-    let mut trimmed = text.trim().trim_end_matches(['？', '?', '！', '!', '。']).trim();
+    let mut trimmed = text
+        .trim()
+        .trim_end_matches(['？', '?', '！', '!', '。'])
+        .trim();
     for suffix in [
         "是怎么样的",
         "是怎样的",

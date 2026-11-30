@@ -1102,7 +1102,9 @@ where
             // Received a Warp OSC used for in-band generators.
             WARP_IN_BAND_GENERATOR_OSC_MARKER => match params.get(1) {
                 Some(&WARP_IN_BAND_GENERATOR_START_BYTE) => {
-                    log::info!("Received a Cadence OSC marker for starting in-band command output.");
+                    log::info!(
+                        "Received a Cadence OSC marker for starting in-band command output."
+                    );
                     self.handler.start_in_band_command_output();
                 }
                 Some(&WARP_IN_BAND_GENERATOR_END_BYTE) => {

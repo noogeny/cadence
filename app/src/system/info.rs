@@ -15,7 +15,6 @@ use crate::server::telemetry;
 use crate::system::memory_footprint;
 use crate::terminal::TerminalView;
 
-
 /// The threshold at which we emit a memory usage warning, in bytes.
 const MEMORY_USAGE_WARNING_THRESHOLD_BYTES: u64 = Byte::GIGABYTE.as_u64() * 10;
 

@@ -594,4 +594,3 @@ impl From<SyncOperationError> for Error {
         }
     }
 }
-

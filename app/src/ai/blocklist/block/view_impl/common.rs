@@ -3935,4 +3935,3 @@ pub(crate) fn render_scrollable_collapsible_content(
             .finish(),
     )
 }
-

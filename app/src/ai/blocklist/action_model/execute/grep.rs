@@ -12,7 +12,8 @@ use warpui::r#async::FutureExt as AsyncFutureExt;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use super::{
-    ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput, is_file_path, is_git_repository,
+    ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput, is_file_path,
+    is_git_repository,
 };
 use crate::ai::agent::{
     AIAgentAction, AIAgentActionResultType, AIAgentActionType, GrepFileMatch, GrepLineMatch,
@@ -101,8 +102,6 @@ impl GrepError {
         }
     }
 }
-
-
 
 pub struct GrepExecutor {
     active_session: ModelHandle<ActiveSession>,
@@ -884,4 +883,3 @@ fn parse_single_file_grep_output(output: &str) -> Vec<usize> {
 impl Entity for GrepExecutor {
     type Event = ();
 }
-

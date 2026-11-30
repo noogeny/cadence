@@ -570,5 +570,3 @@ impl BaseClient {
         http_client::iap::headers(provider.cached_token(), provider.routing_opt_in_enabled())
     }
 }
-
-

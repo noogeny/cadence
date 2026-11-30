@@ -613,4 +613,3 @@ impl From<SerializedBlock> for SerializedBlockListItem {
         }
     }
 }
-

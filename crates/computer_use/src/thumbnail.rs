@@ -276,4 +276,3 @@ fn blend_overlay(frame: &mut RgbaImage, overlay: &RgbaImage) {
         }
     }
 }
-

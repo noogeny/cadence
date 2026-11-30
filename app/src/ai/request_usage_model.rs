@@ -939,4 +939,3 @@ impl AIRequestUsageModel {
 }
 
 impl SingletonEntity for AIRequestUsageModel {}
-

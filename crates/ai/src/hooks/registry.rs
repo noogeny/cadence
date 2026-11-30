@@ -300,4 +300,3 @@ impl Entity for HookRegistry {
 }
 
 impl SingletonEntity for HookRegistry {}
-
