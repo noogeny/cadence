@@ -1559,10 +1559,7 @@ impl BlockList {
 
 /// Given the view id of an AI block, return the active selected text in that block.
 fn read_selected_text_from_ai_block(view_id: EntityId, app: &AppContext) -> Option<String> {
-    let active_window_id = app.windows().active_window()?;
-
-    let ai_block = app.view_with_id::<AIBlock>(active_window_id, view_id)?;
-    let ai_block_view = app.view(&ai_block);
+    let active_window_id = app.windows().active_window()?;    let ai_block_view = app.view(&ai_block);
     ai_block_view.selected_text(app)
 }
 
@@ -1571,11 +1568,7 @@ fn read_selected_text_from_pending_user_query_block(
     view_id: EntityId,
     app: &AppContext,
 ) -> Option<String> {
-    let active_window_id = app.windows().active_window()?;
-
-    let pending_user_query_block =
-        app.view_with_id::<PendingUserQueryBlock>(active_window_id, view_id)?;
-    let pending_user_query_block_view = app.view(&pending_user_query_block);
+    let active_window_id = app.windows().active_window()?;    let pending_user_query_block_view = app.view(&pending_user_query_block);
     pending_user_query_block_view.selected_text(app)
 }
 

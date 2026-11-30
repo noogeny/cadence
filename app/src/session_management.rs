@@ -211,9 +211,7 @@ pub fn num_shared_sessions(ctx: &AppContext) -> usize {
             continue;
         };
         for pane_group_view in pane_group_views {
-            pane_group_view.read(ctx, |pane_group, ctx| {
-                num_shared_sessions += pane_group.number_of_shared_sessions(ctx);
-            })
+            pane_group_view.read(ctx, |pane_group, ctx| {            })
         }
     }
     num_shared_sessions

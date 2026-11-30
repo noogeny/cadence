@@ -460,9 +460,7 @@ impl<S> TerminalManager<S> {
         // Have ApiKeyManager subscribe to block completion events for AWS credential refresh.
         // This must happen after `model` is created, since the subscription needs it to resolve
         // lazily-computed `UserBlockCompleted` fields.
-        ApiKeyManager::handle(ctx).update(ctx, |manager, ctx| {
-            manager.register_model_event_dispatcher(&model_events, model.clone(), ctx);
-        });
+        ApiKeyManager::handle(ctx).update(ctx, |manager, ctx| {        });
 
         // This is purely for measuring throughput on WarpDev.
         if FeatureFlag::RecordPtyThroughput.is_enabled() {
@@ -525,9 +523,7 @@ impl<S> TerminalManager<S> {
             remote_server_controller,
             #[cfg(feature = "integration_tests")]
             pid: None,
-            inactive_pty_reads_rx,
-            session_sharer: Rc::new(RefCell::new(None)),
-            sessions: sessions.clone(),
+            inactive_pty_reads_rx,            sessions: sessions.clone(),
             recovery_resources: None,
             pending_shell_recovery: None,
         };

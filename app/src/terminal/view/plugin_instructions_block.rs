@@ -86,9 +86,7 @@ impl PluginInstructionsBlock {
         description: &str,
         command: &str,
         executable: bool,
-        link: Option<&str>,
-        handles: CodeSnippetButtonHandles,
-        app: &AppContext,
+        link: Option<&str>,        app: &AppContext,
     ) -> Box<dyn Element> {
         let appearance = Appearance::handle(app).as_ref(app);
         let theme = appearance.theme();
@@ -132,34 +130,7 @@ impl PluginInstructionsBlock {
         let mut column = Flex::column().with_spacing(8.);
         column.add_child(title_row);
 
-        if !command.is_empty() {
-            let code_block = render_code_block_plain(
-                command,
-                Box::new(iter::empty()),
-                CodeBlockOptions {
-                    on_open: None,
-                    on_execute: if executable {
-                        Some(Box::new(move |code, ctx| {
-                            ctx.dispatch_typed_action(WorkspaceAction::RunCommand(code));
-                        }))
-                    } else {
-                        None
-                    },
-                    on_copy: Some(Box::new(move |_code, ctx| {
-                        ctx.dispatch_typed_action(PluginInstructionsBlockAction::CopyCommand(
-                            index,
-                        ));
-                    })),
-                    on_insert: None,
-                    footer_element: None,
-                    mouse_handles: Some(handles),
-                    file_path: None,
-                },
-                true,
-                app,
-                None,
-            );
-            column.add_child(Container::new(code_block).with_padding_left(40.).finish());
+        if !command.is_empty() {            column.add_child(Container::new(code_block).with_padding_left(40.).finish());
         }
 
         column.finish()

@@ -232,10 +232,7 @@ impl AttachedReviewComment {
     ) -> AttachedReviewComment {
         AttachedReviewComment {
             id: comment.id,
-            content: comment.comment_content,
-            base,
-            head,
-            target: AttachedReviewCommentTarget::Line {
+            content: comment.comment_content,            target: AttachedReviewCommentTarget::Line {
                 absolute_file_path,
                 line: comment.line,
                 content: comment.diff_content,

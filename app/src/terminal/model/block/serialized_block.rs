@@ -271,13 +271,6 @@ impl From<&Block> for SerializedBlock {
             honor_ps1: block.honor_ps1(),
             prompt_snapshot,
         };
-
-        let ai_metadata = block
-            .agent_interaction_metadata()
-            .cloned()
-            .map(Into::<SerializedAIMetadata>::into)
-            .and_then(|metadata| serde_json::to_string(&metadata).ok());
-
         SerializedBlock {
             id: block.id.clone(),
             stylized_command,

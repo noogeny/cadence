@@ -290,27 +290,10 @@ impl UriHost {
     #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
     fn window_behavior_hint(&self) -> WindowBehaviorHint {
         use WindowBehaviorHint as W;
-        match self {
-            Self::Auth => W::ShowPrimaryWindow(WindowActivationFallbackBehavior::NewWindow {
-                replace_existing: true,
-            }),
-            Self::Team | Self::Settings => W::default(),
-            // These URLs always open new windows.
-            Self::Launch | Self::SharedSession | Self::Conversation | Self::Home => W::Nothing,
-            // This will actually be handled by [`Action::window_behavior_hint`].
-            Self::Action => W::Nothing,
-            // TODO(vorporeal): probably want to focus the window with the MCP pane open
-            Self::Mcp => W::Nothing,
-            // Codex opens a new tab with AI mode, use default behavior
-            Self::Codex => W::default(),
-            // Linear deeplink opens a new tab with agent view
-            Self::Linear => W::default(),
-            // Handler picks the window itself based on `?new_window=true`.
+        match self {            // This will actually be handled by [`Action::window_behavior_hint`].
+            Self::Action => W::Nothing,            // Handler picks the window itself based on `?new_window=true`.
             Self::TabConfig => W::Nothing,
-            Self::Session => W::Nothing,
-            // The handler focuses the primary window itself once the result is recorded.
-            Self::ChatGPTLink => W::Nothing,
-        }
+            Self::Session => W::Nothing,        }
     }
 }
 

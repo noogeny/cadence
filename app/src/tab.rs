@@ -494,32 +494,16 @@ impl TabData {
 
         if FeatureFlag::CreatingSharedSessions.is_enabled()
             && ContextFlag::CreateSharedSession.is_enabled()
-        {
-            let shared_session_view_ids = self.pane_group.as_ref(ctx).shared_session_view_ids(ctx);
-            let focused_session_view = self.pane_group.as_ref(ctx).focused_session_view(ctx);
+        {            let focused_session_view = self.pane_group.as_ref(ctx).focused_session_view(ctx);
 
             // If the focused pane is one of the shared sessions, add an option to stop it specifically,
             // otherwise add an option to share it.
             if let Some(focused_session_view) = focused_session_view {
-                {
-                    menu_items.push(
-                        MenuItemFields::new("Share session")
-                            .with_on_select_action(WorkspaceAction::OpenShareSessionModal(index))
-                            .into_item(),
-                    );
-                }
+                {                }
             }
 
             // Always show an option to stop sharing all when there's at least 1 shared session in the tab.
-            if !shared_session_view_ids.is_empty() {
-                menu_items.push(
-                    MenuItemFields::new("Stop sharing all")
-                        .with_on_select_action(WorkspaceAction::StopSharingAllSessionsInTab {
-                            pane_group: self.pane_group.downgrade(),
-                        })
-                        .into_item(),
-                );
-            }
+            if !shared_session_view_ids.is_empty() {            }
         }
 
         // Add "Copy link" option if the focused session in this tab is being shared or viewed.
@@ -1094,9 +1078,7 @@ impl TabStyles {
         let theme = appearance.theme();
         let active_tab_bar_color: Option<ThemeFill> =
             tab_color.map(|color| color.to_ansi_color(&theme.terminal_colors().normal).into());
-        let error_color = theme.ui_error_color();
-        let sharing_color = shared_session_indicator_color(appearance);
-        let background = active_tab_bar_color.map(|color| {
+        let error_color = theme.ui_error_color();        let background = active_tab_bar_color.map(|color| {
             ThemeFill::VerticalGradient(VerticalGradient::new(
                 theme.background().into(),
                 color.into(),
@@ -1130,27 +1112,14 @@ impl<'a> TabComponent<'a> {
         ctx: &'a AppContext,
     ) -> Self {
         let appearance = Appearance::as_ref(ctx);
-        let title = tab.pane_group.as_ref(ctx).display_title(ctx);
-
-        let active_pane_is_ambient_agent_session = tab
-            .pane_group
-            .as_ref(ctx)
-            .active_session_view(ctx)
-            .map(|view| view.as_ref(ctx).is_cloud_agent_session(ctx))
-            .unwrap_or(false);
-        // Auto-save persists edits automatically, so the tab-level unsaved
+        let title = tab.pane_group.as_ref(ctx).display_title(ctx);        // Auto-save persists edits automatically, so the tab-level unsaved
         // indicator is suppressed for changes it can persist (avoiding flicker
         // as the user types); unsaveable changes (untitled buffers,
         // disconnected remotes) still surface it.
         let active_pane_has_unsaved_code_changes = tab
             .pane_group
             .as_ref(ctx)
-            .has_active_code_pane_with_unsaved_indicator(ctx);
-        let is_being_shared = tab
-            .pane_group
-            .as_ref(ctx)
-            .is_terminal_pane_being_shared(ctx);
-        let should_show_indicators = *TabSettings::as_ref(ctx).show_indicators.value();
+            .has_active_code_pane_with_unsaved_indicator(ctx);        let should_show_indicators = *TabSettings::as_ref(ctx).show_indicators.value();
         let shortcut_hint_label = if reveals_tab_shortcut_hints(ctx) {
             tab_activate_binding_name(tab_index, tab_bar.tab_count)
                 .and_then(|binding_name| keybinding_name_to_display_string(binding_name, ctx))
@@ -1276,9 +1245,6 @@ impl<'a> TabComponent<'a> {
         let terminal_view = tab.pane_group.as_ref(app).focused_session_view(app)?;
         let terminal_view_ref = terminal_view.as_ref(app);
         let is_long_running = terminal_view_ref.is_long_running();
-        let conversation =
-            BlocklistAIHistoryModel::as_ref(app).active_conversation(terminal_view_ref.id())?;
-
         // Show in-progress indicator when a shell command is running in the AgentView.
         // This matches vertical-tab behavior.
         if is_long_running {
@@ -1355,9 +1321,7 @@ impl<'a> TabComponent<'a> {
             .pane_group
             .as_ref(ctx)
             .focused_session_view(ctx)
-            .map(|view| view.id())?;
-        let ai_history_model = BlocklistAIHistoryModel::as_ref(ctx);
-        let conversation = ai_history_model.active_conversation(terminal_view_id)?;
+            .map(|view| view.id())?;        let conversation = ai_history_model.active_conversation(terminal_view_id)?;
 
         // Don't show tooltip for passive conversations
         if conversation.is_entirely_passive() {

@@ -54,9 +54,7 @@ impl TerminalManager {
         resources: TerminalViewResources,
         initial_size: Vector2F,
         model_event_sender: Option<SyncSender<ModelEvent>>,
-        window_id: WindowId,
-        initial_input_config: Option<InputConfig>,
-        ctx: &mut AppContext,
+        window_id: WindowId,        ctx: &mut AppContext,
     ) -> TerminalManagerInit {
         // Create all the necessary channels we need for communication.
         let (wakeups_tx, wakeups_rx) = async_channel::unbounded();

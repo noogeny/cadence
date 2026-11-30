@@ -17060,11 +17060,7 @@ impl View for TerminalView {
                     // Warp's own TUI (`warp_tui`) — it's already an agent surface,
                     // so the outer footer would just stack on top of it. Other
                     // full-screen TUIs (vim, htop, …) still get the footer.
-                    if model.is_alt_screen_active()
-                        && self.should_render_use_agent_footer(&model, app)
-                    {
-                        column.add_child(ChildView::new(&self.use_agent_footer).finish());
-                    }
+                    
 
                     let input_box_visible = self.is_input_box_visible(&model, app);
                     if input_box_visible {

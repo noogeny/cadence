@@ -25,14 +25,5 @@ impl View for PassiveCodeDiff {
 
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
-        let theme = appearance.theme();
-
-        // Match the AI block's inline-banner wrapper styling exactly
-        // (see render_requested_edits_output_message in output.rs).
-        Container::new(ChildView::new(&self.diff_view).finish())
-            .with_border(Border::all(1.).with_border_fill(theme.surface_2()))
-            .with_horizontal_padding(INLINE_ACTION_HORIZONTAL_PADDING)
-            .with_background_color(blended_colors::fg_overlay_2(theme).into())
-            .finish()
-    }
+        let theme = appearance.theme();}
 }

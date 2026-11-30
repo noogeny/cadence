@@ -138,15 +138,7 @@ impl Display for IPaneType {
         match self {
             IPaneType::Terminal => write!(f, "Terminal"),
             IPaneType::File => write!(f, "File"),
-            IPaneType::Code => write!(f, "Code"),
-            IPaneType::CodeDiff => write!(f, "Code Diff"),
-            IPaneType::EnvironmentManagement => write!(f, "Environment Management"),
-            IPaneType::Settings => write!(f, "Settings"),
-            IPaneType::AIFact => write!(f, "AI Fact"),
-            IPaneType::AIDocument => write!(f, "AI Document"),
-            IPaneType::CustomRouterEditor => write!(f, "Custom Router Editor"),
-            IPaneType::ExecutionProfileEditor => write!(f, "Execution Profile Editor"),
-            IPaneType::GetStarted => write!(f, "GetStarted"),
+            IPaneType::Code => write!(f, "Code"),            IPaneType::Settings => write!(f, "Settings"),            IPaneType::GetStarted => write!(f, "GetStarted"),
             IPaneType::NetworkLog => write!(f, "Network Log"),
             IPaneType::DeferredPlaceholder => write!(f, "Placeholder"),
             #[cfg(test)]

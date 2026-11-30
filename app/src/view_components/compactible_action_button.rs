@@ -228,23 +228,4 @@ pub fn render_expansion_icon(
     expands_upwards: bool,
     appearance: &Appearance,
     app: &AppContext,
-) -> Box<dyn Element> {
-    ConstrainedBox::new(
-        warpui::elements::Icon::new(
-            if expanded {
-                if expands_upwards {
-                    Icon::ChevronUp.into()
-                } else {
-                    Icon::ChevronDown.into()
-                }
-            } else {
-                Icon::ChevronRight.into()
-            },
-            appearance.theme().foreground(),
-        )
-        .finish(),
-    )
-    .with_width(icon_size(app))
-    .with_height(icon_size(app))
-    .finish()
-}
+) -> Box<dyn Element> {}

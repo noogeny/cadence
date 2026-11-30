@@ -48,9 +48,7 @@ impl InlineSkillSelectorView {
         let data_source = ctx.add_model(|ctx| {
             SkillSelectorDataSource::new(
                 active_session,
-                terminal_view_id,
-                ambient_agent_view_model,
-                ctx,
+                terminal_view_id,                ctx,
             )
         });
 

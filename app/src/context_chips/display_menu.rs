@@ -793,12 +793,7 @@ impl DisplayChipMenu {
                         };
                         let icon_size = font_size * 0.8; // Icon slightly smaller than text
 
-                        let (main_text, selected_background) = match chip_menu_type {
-                            ChipMenuType::Environments => (
-                                theme.main_text_color(theme.surface_2()).into_solid(),
-                                is_selected.then_some(internal_colors::fg_overlay_4(theme)),
-                            ),
-                            ChipMenuType::Directories
+                        let (main_text, selected_background) = match chip_menu_type {                            ChipMenuType::Directories
                             | ChipMenuType::Branches
                             | ChipMenuType::CodeReview => {
                                 if is_selected {

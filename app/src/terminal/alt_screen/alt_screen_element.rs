@@ -532,44 +532,7 @@ impl AltScreenElement {
         origin: Vector2F,
         ctx: &mut PaintContext,
         app: &AppContext,
-    ) {
-        if let Some(presence_manager) = &self.presence_manager {
-            let is_self_reconnecting = presence_manager.as_ref(app).is_reconnecting();
-            for participant in presence_manager.as_ref(app).all_present_participants() {
-                let session_sharing_protocol::common::Selection::AltScreenText {
-                    start,
-                    end,
-                    is_reversed,
-                } = &participant.info.selection
-                else {
-                    continue;
-                };
-                let start = SelectionPoint {
-                    row: start.row.into_lines(),
-                    col: start.col,
-                };
-                let end = SelectionPoint {
-                    row: end.row.into_lines(),
-                    col: end.col,
-                };
-                let participant_color = if is_self_reconnecting {
-                    MUTED_PARTICIPANT_COLOR
-                } else {
-                    participant.color
-                };
-                let cursor_point = if *is_reversed { &start } else { &end };
-                grid_renderer::render_selection_cursor(
-                    cursor_point,
-                    size_info,
-                    Lines::zero(),
-                    origin,
-                    participant_color,
-                    !*is_reversed,
-                    ctx,
-                );
-            }
-        }
-    }
+    ) {    }
 
     fn total_lines(&self) -> Lines {
         self.grid_render_params.size_info.rows().into_lines()
@@ -999,9 +962,5 @@ impl ScrollableElement for AltScreenElement {
     fn scroll(&mut self, delta: Pixels, ctx: &mut EventContext) {
         self.scroll_top = (self.scroll_top - delta.to_lines(self.line_height()))
             .max(Lines::zero())
-            .min(self.max_scroll_top.unwrap());
-        ctx.dispatch_typed_action(TerminalAction::SharedSessionViewerAltScroll {
-            new_scroll_top: self.scroll_top,
-        });
-    }
+            .min(self.max_scroll_top.unwrap());    }
 }

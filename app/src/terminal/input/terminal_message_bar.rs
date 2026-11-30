@@ -183,8 +183,7 @@ impl MessageProvider<TerminalMessageArgs<'_>> for AgentMessageProducer {
         } = args;
 
         if !current_input.starts_with(commands::AGENT.name)
-            && !current_input.starts_with(commands::NEW.name)
-        {
+            {
             return None;
         }
         let appearance = Appearance::as_ref(app);
@@ -210,7 +209,7 @@ impl MessageProvider<TerminalMessageArgs<'_>> for PlanMessageProducer {
             current_input, app, ..
         } = args;
 
-        if !current_input.trim_start().starts_with(commands::PLAN.name) {
+        {
             return None;
         }
 
@@ -401,9 +400,7 @@ struct AutodetectedPromptMessageTransformer;
 impl MessageTransformer<TerminalMessageArgs<'_>> for AutodetectedPromptMessageTransformer {
     fn transform_message(&self, message: &mut Message, args: TerminalMessageArgs<'_>) -> bool {
         if !args.is_input_ai_detected()
-            || args.current_input.starts_with(commands::AGENT.name)
-            || args.current_input.starts_with(commands::NEW.name)
-        {
+            {
             return false;
         }
 

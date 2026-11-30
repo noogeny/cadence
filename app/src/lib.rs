@@ -1439,8 +1439,6 @@ pub(crate) fn initialize_app(
             eprintln!("Error: Invalid pre-warmed sandbox control URL: {e:#}");
         }
     }
-    let ai_client = server_api_provider.as_ref(ctx).get_ai_client();
-
     ctx.add_singleton_model(|_ctx| AuthStateProvider::new(auth_state.clone()));
 
     ctx.add_singleton_model(AppTelemetryContextProvider::new_context_provider);
@@ -1581,17 +1579,10 @@ pub(crate) fn initialize_app(
         #[cfg_attr(target_family = "wasm", allow(unused_mut))]
         let mut manager = ::ai::api_keys::ApiKeyManager::new(ctx);
         #[cfg(not(target_family = "wasm"))]
-        if matches!(launch_mode, LaunchMode::Tui { .. }) {
-            manager.subscribe_to_tui_api_key_changes(ctx);
-        }
-        #[cfg(not(target_family = "wasm"))]
-        manager.subscribe_to_settings_changes(ctx);
-        // Gemini Enterprise (GEAP) credential refresh triggers: workspace
+        if matches!(launch_mode, LaunchMode::Tui { .. }) {        }        // Gemini Enterprise (GEAP) credential refresh triggers: workspace
         // settings saves / team changes and the member's enablement toggle.
         #[cfg(not(target_family = "wasm"))]
-        if FeatureFlag::GeminiEnterprise.is_enabled() {
-            manager.subscribe_to_geap_settings_changes(ctx);
-        }
+        if FeatureFlag::GeminiEnterprise.is_enabled() {        }
         // The Grok subscription refresher (`ai::grok_subscription`) has no
         // visibility into workspace policy, so wire the BYO API key policy in
         // here. The initial value resumes proactive refresh of any tokens
@@ -1628,9 +1619,7 @@ pub(crate) fn initialize_app(
             }
         },
     );
-    if FeatureFlag::ChatGPTSubscription.is_enabled() {
-        let ai_client = server_api_provider.as_ref(ctx).get_ai_client();
-        ctx.subscribe_to_model(&AuthManager::handle(ctx), |_, event, ctx| {
+    if FeatureFlag::ChatGPTSubscription.is_enabled() {        ctx.subscribe_to_model(&AuthManager::handle(ctx), |_, event, ctx| {
             if matches!(event, AuthManagerEvent::AuthComplete) {
             }
         });

@@ -471,11 +471,6 @@ impl CommentViewCard {
 
         match (file_path, line_number) {
             (Some(path), Some(line)) => format!("{path}:{line}"),
-            (Some(path), None) => path,
-            _ => source
-                .head()
-                .map(|head| head.title())
-                .unwrap_or_else(|| "Review Comment".to_string()),
-        }
+            (Some(path), None) => path,        }
     }
 }

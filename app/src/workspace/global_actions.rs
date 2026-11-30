@@ -235,27 +235,12 @@ fn open_repository(path: &String, ctx: &mut AppContext) {
 
 fn fork_ai_conversation(params: &ForkAIConversationParams, ctx: &mut AppContext) {
     dispatch_to_active_workspace(
-        ctx,
-        WorkspaceAction::ForkAIConversation {
-            
-            fork_from_exchange: params.fork_from_exchange,
-            summarize_after_fork: params.summarize_after_fork,
-            summarization_prompt: params.summarization_prompt.clone(),
-            initial_prompt: params.initial_prompt.clone(),
-            
-            destination: params.destination,
-        },
-    );
+        ctx,    );
 }
 
 fn summarize_ai_conversation(prompt: &Option<String>, ctx: &mut AppContext) {
     dispatch_to_active_workspace(
-        ctx,
-        WorkspaceAction::SummarizeAIConversation {
-            prompt: prompt.clone(),
-            initial_prompt: None,
-        },
-    );
+        ctx,    );
 }
 
 fn trigger_log_out(_: &(), ctx: &mut AppContext) {

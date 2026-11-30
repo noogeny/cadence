@@ -198,9 +198,7 @@ impl PromptRenderHelper {
             prompt_view: prompt_view_handle,
             prompt_selection_state_handle,
             prompt_parent_view_id: parent_view_id,
-            input_render_state_model_handle,
-            ai_input_model,
-        }
+            input_render_state_model_handle,        }
     }
     pub fn prompt_view(&self) -> &ViewHandle<PromptDisplay> {
         &self.prompt_view

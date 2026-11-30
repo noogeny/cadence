@@ -161,69 +161,47 @@ pub fn init(app: &mut AppContext) {
             app.register_editable_bindings([
                 EditableBinding::new(
                     "workspace:open_build_plan_migration_modal",
-                    "[Debug] Open Build Plan Migration Modal",
-                    WorkspaceAction::OpenBuildPlanMigrationModal,
-                )
+                    "[Debug] Open Build Plan Migration Modal",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:reset_build_plan_migration_modal_state",
-                    "[Debug] Reset Build Plan Migration Modal State",
-                    WorkspaceAction::ResetBuildPlanMigrationModalState,
-                )
+                    "[Debug] Reset Build Plan Migration Modal State",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:debug_reset_aws_bedrock_login_banner_dismissed",
-                    "[Debug] Un-dismiss AWS login banner",
-                    WorkspaceAction::DebugResetAwsBedrockLoginBannerDismissed,
-                )
+                    "[Debug] Un-dismiss AWS login banner",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:open_oz_launch_modal",
-                    "[Debug] Open Oz Launch Modal",
-                    WorkspaceAction::OpenOzLaunchModal,
-                )
+                    "[Debug] Open Oz Launch Modal",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:reset_oz_launch_modal_state",
-                    "[Debug] Reset Oz Launch Modal State",
-                    WorkspaceAction::ResetOzLaunchModalState,
-                )
+                    "[Debug] Reset Oz Launch Modal State",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:open_openwarp_launch_modal",
-                    "[Debug] Open OpenWarp Launch Modal",
-                    WorkspaceAction::OpenOpenWarpLaunchModal,
-                )
+                    "[Debug] Open OpenWarp Launch Modal",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:reset_openwarp_launch_modal_state",
-                    "[Debug] Reset OpenWarp Launch Modal State",
-                    WorkspaceAction::ResetOpenWarpLaunchModalState,
-                )
+                    "[Debug] Reset OpenWarp Launch Modal State",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:open_orchestration_launch_modal",
-                    "[Debug] Open Orchestration Launch Modal",
-                    WorkspaceAction::OpenOrchestrationLaunchModal,
-                )
+                    "[Debug] Open Orchestration Launch Modal",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:reset_orchestration_launch_modal_state",
-                    "[Debug] Reset Orchestration Launch Modal State",
-                    WorkspaceAction::ResetOrchestrationLaunchModalState,
-                )
+                    "[Debug] Reset Orchestration Launch Modal State",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:open_agent_cli_launch_modal",
-                    "[Debug] Open Cadence Agent CLI Launch Modal",
-                    WorkspaceAction::OpenAgentCliLaunchModal,
-                )
+                    "[Debug] Open Cadence Agent CLI Launch Modal",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:reset_agent_cli_launch_modal_state",
-                    "[Debug] Reset Cadence Agent CLI Launch Modal State",
-                    WorkspaceAction::ResetAgentCliLaunchModalState,
-                )
+                    "[Debug] Reset Cadence Agent CLI Launch Modal State",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:open_feature_intro_modal",
@@ -239,45 +217,31 @@ pub fn init(app: &mut AppContext) {
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:open_auto_handoff_sleep_modal",
-                    "[Debug] Open Auto-Handoff Sleep Modal",
-                    WorkspaceAction::OpenAutoHandoffSleepModal,
-                )
+                    "[Debug] Open Auto-Handoff Sleep Modal",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:reset_auto_handoff_sleep_modal_state",
-                    "[Debug] Reset Auto-Handoff Sleep Modal State",
-                    WorkspaceAction::ResetAutoHandoffSleepModalState,
-                )
+                    "[Debug] Reset Auto-Handoff Sleep Modal State",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:open_chatgpt_plan_modal",
-                    "[Debug] Open ChatGPT Plan Modal",
-                    WorkspaceAction::OpenChatGPTPlanModal,
-                )
+                    "[Debug] Open ChatGPT Plan Modal",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:reset_chatgpt_plan_modal_state",
-                    "[Debug] Reset ChatGPT Plan Modal State",
-                    WorkspaceAction::ResetChatGPTPlanModalState,
-                )
+                    "[Debug] Reset ChatGPT Plan Modal State",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:trigger_auto_handoff_to_cloud",
-                    "[Debug] Trigger Auto-Handoff to Cloud",
-                    WorkspaceAction::TriggerAutoHandoffToCloud,
-                )
+                    "[Debug] Trigger Auto-Handoff to Cloud",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:open_free_ai_removal_modal",
-                    "[Debug] Open Free AI Removal Modal",
-                    WorkspaceAction::OpenFreeAiRemovalModal,
-                )
+                    "[Debug] Open Free AI Removal Modal",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:reset_free_ai_removal_modal_state",
-                    "[Debug] Reset Free AI Removal Modal State",
-                    WorkspaceAction::ResetFreeAiRemovalModalState,
-                )
+                    "[Debug] Reset Free AI Removal Modal State",                )
                 .with_context_predicate(id!("Workspace")),
                 EditableBinding::new(
                     "workspace:install_opencode_warp_plugin",
@@ -659,9 +623,7 @@ pub fn init(app: &mut AppContext) {
         .with_enabled(|| ContextFlag::CreateNewSession.is_enabled()),
         EditableBinding::new(
             NEW_AGENT_TAB_BINDING_NAME,
-            BindingDescription::new("New Agent Tab"),
-            WorkspaceAction::AddAgentTab,
-        )
+            BindingDescription::new("New Agent Tab"),        )
         .with_group(bindings::BindingGroup::WarpAi.as_str())
         .with_custom_action(CustomAction::NewAgentTab)
         .with_context_predicate(
@@ -669,9 +631,7 @@ pub fn init(app: &mut AppContext) {
         ),
         EditableBinding::new(
             NEW_AMBIENT_AGENT_TAB_BINDING_NAME,
-            BindingDescription::new("New Cloud Agent Tab"),
-            WorkspaceAction::AddAmbientAgentTab,
-        )
+            BindingDescription::new("New Cloud Agent Tab"),        )
         .with_group(bindings::BindingGroup::WarpAi.as_str())
         .with_context_predicate(
             id!("Workspace") & id!(flags::IS_ANY_AI_ENABLED) & !id!("Workspace_PaneDragging"),
@@ -746,9 +706,7 @@ pub fn init(app: &mut AppContext) {
         .with_custom_action(CustomAction::ToggleProjectExplorer),
         EditableBinding::new(
             LEFT_PANEL_AGENT_CONVERSATIONS_BINDING_NAME,
-            BindingDescription::new("Left Panel: Agent conversations"),
-            WorkspaceAction::ToggleConversationListView,
-        )
+            BindingDescription::new("Left Panel: Agent conversations"),        )
         .with_group(bindings::BindingGroup::Navigation.as_str())
         .with_context_predicate(id!("Workspace") & id!(flags::SHOW_CONVERSATION_HISTORY))
         .with_enabled(|| FeatureFlag::AgentViewConversationListView.is_enabled())
@@ -793,9 +751,7 @@ pub fn init(app: &mut AppContext) {
             BindingDescription::new("Toggle Agent conversation list view").with_custom_description(
                 bindings::MAC_MENUS_CONTEXT,
                 "Agent conversation list view",
-            ),
-            WorkspaceAction::ToggleConversationListView,
-        )
+            ),        )
         .with_enabled(|| FeatureFlag::AgentViewConversationListView.is_enabled())
         .with_context_predicate(id!("Workspace") & id!(flags::SHOW_CONVERSATION_HISTORY))
         .with_mac_key_binding("cmd-shift-A")
@@ -1151,9 +1107,7 @@ pub fn init(app: &mut AppContext) {
 
     app.register_editable_bindings([EditableBinding::new(
         "workspace:log_out",
-        "Log out",
-        WorkspaceAction::LogOut,
-    )
+        "Log out",    )
     .with_group(bindings::BindingGroup::Settings.as_str())
     .with_context_predicate(id!("Workspace") & !id!("IsAnonymousUser"))]);
 
@@ -1174,16 +1128,12 @@ pub fn init(app: &mut AppContext) {
         app.register_editable_bindings([
             EditableBinding::new(
                 "workspace:install_cli",
-                "Install Oz CLI globally for use outside of Cadence",
-                WorkspaceAction::InstallOz,
-            )
+                "Install Oz CLI globally for use outside of Cadence",            )
             .with_group(bindings::BindingGroup::Settings.as_str())
             .with_context_predicate(id!("Workspace")),
             EditableBinding::new(
                 "workspace:uninstall_cli",
-                "Undo global Oz CLI installation (oz will still work within Cadence)",
-                WorkspaceAction::UninstallOz,
-            )
+                "Undo global Oz CLI installation (oz will still work within Cadence)",            )
             .with_group(bindings::BindingGroup::Settings.as_str())
             .with_context_predicate(id!("Workspace")),
         ]);
@@ -1289,9 +1239,7 @@ pub fn init(app: &mut AppContext) {
         EditableBinding::new(
             "workspace:open_ai_fact_collection",
             BindingDescription::new("Open AI Rules")
-                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "Open AI Rules"),
-            WorkspaceAction::OpenAIFactCollection,
-        )
+                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "Open AI Rules"),        )
         .with_enabled(|| FeatureFlag::AIRules.is_enabled())
         .with_custom_action(CustomAction::OpenAIFactCollection)
         .with_context_predicate(id!("Workspace") & id!(flags::IS_ANY_AI_ENABLED))
@@ -1301,9 +1249,7 @@ pub fn init(app: &mut AppContext) {
     app.register_editable_bindings([EditableBinding::new(
         "workspace:open_mcp_servers",
         BindingDescription::new("Open MCP Servers")
-            .with_custom_description(bindings::MAC_MENUS_CONTEXT, "Open MCP Servers"),
-        WorkspaceAction::OpenMCPServerCollection,
-    )
+            .with_custom_description(bindings::MAC_MENUS_CONTEXT, "Open MCP Servers"),    )
     .with_enabled(|| {
         FeatureFlag::McpServer.is_enabled() && ContextFlag::ShowMCPServers.is_enabled()
     })
@@ -1338,9 +1284,7 @@ pub fn init(app: &mut AppContext) {
 
     app.register_editable_bindings([EditableBinding::new(
         "workspace:toggle_agent_management_view",
-        "Toggle the agent management view",
-        WorkspaceAction::ToggleAgentManagementView,
-    )
+        "Toggle the agent management view",    )
     .with_enabled(|| FeatureFlag::AgentManagementView.is_enabled())
     .with_context_predicate(id!("Workspace") & id!(flags::IS_ANY_AI_ENABLED))
     .with_mac_key_binding("cmd-shift-M")
@@ -1424,9 +1368,7 @@ fn add_overflow_menu_items_as_editable_binding(app: &mut AppContext) {
     app.register_editable_bindings([
         EditableBinding::new(
             "workspace:show_invite_modal",
-            "Invite People...",
-            WorkspaceAction::ShowReferralSettingsPage,
-        )
+            "Invite People...",        )
         .with_context_predicate(id!("Workspace"))
         .with_custom_action(CustomAction::ReferAFriend),
         EditableBinding::new(

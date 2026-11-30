@@ -32,11 +32,7 @@ pub fn render_aws_bedrock_login_banner(
         InlineBannerTextButton {
             text: "Don't show again".to_owned(),
             text_color: active_ui_text_color,
-            button_state: InlineBannerButtonState {
-                on_click_event: TerminalAction::AwsBedrockLoginBanner(
-                    AwsBedrockLoginBannerAction::DontShowAgain,
-                ),
-                mouse_state_handle: state.dont_show_again_button_mouse_state.clone(),
+            button_state: InlineBannerButtonState {                mouse_state_handle: state.dont_show_again_button_mouse_state.clone(),
             },
             font: Default::default(),
             position_id: None,
@@ -45,11 +41,7 @@ pub fn render_aws_bedrock_login_banner(
         InlineBannerTextButton {
             text: "Log into AWS".to_owned(),
             text_color: active_ui_text_color,
-            button_state: InlineBannerButtonState {
-                on_click_event: TerminalAction::AwsBedrockLoginBanner(
-                    AwsBedrockLoginBannerAction::Login,
-                ),
-                mouse_state_handle: state.login_button_mouse_state.clone(),
+            button_state: InlineBannerButtonState {                mouse_state_handle: state.login_button_mouse_state.clone(),
             },
             font: Default::default(),
             position_id: None,
@@ -57,9 +49,7 @@ pub fn render_aws_bedrock_login_banner(
         },
     ];
 
-    let close_button = InlineBannerCloseButton(InlineBannerButtonState {
-        on_click_event: TerminalAction::AwsBedrockLoginBanner(AwsBedrockLoginBannerAction::Dismiss),
-        mouse_state_handle: state.dismiss_button_mouse_state.clone(),
+    let close_button = InlineBannerCloseButton(InlineBannerButtonState {        mouse_state_handle: state.dismiss_button_mouse_state.clone(),
     });
 
     // Use sub_text_color for description to differentiate from title

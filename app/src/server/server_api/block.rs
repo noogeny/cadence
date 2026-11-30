@@ -26,10 +26,6 @@ pub trait BlockClient: 'static + Send + Sync {
 
     async fn blocks_owned_by_user(&self) -> Result<Vec<Block>, anyhow::Error>;
 
-    async fn generate_shared_block_title(
-        &self,
-        request: GenerateBlockTitleRequest,
-    ) -> Result<GenerateBlockTitleResponse, anyhow::Error>;
 }
 
 const LOCAL_ONLY_ERR: &str = "Local-only mode: cloud block sharing removed";
