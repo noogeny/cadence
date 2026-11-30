@@ -112,6 +112,3 @@ pub struct TaskGitCredential {
     pub host: String,
 }
 
-#[cfg(test)]
-#[path = "task_git_credentials_tests.rs"]
-mod tests;

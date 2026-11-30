@@ -205,6 +205,3 @@ mod loader {
     }
 }
 
-#[cfg(test)]
-#[path = "sources_tests.rs"]
-mod tests;

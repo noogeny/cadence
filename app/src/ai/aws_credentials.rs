@@ -1,36 +1,20 @@
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 pub use ai::api_keys::AwsCredentials;
-use ai::api_keys::{ApiKeyManager, AwsCredentialsRefreshStrategy, AwsCredentialsState};
-use anyhow::Context;
-use aws_credential_types::provider::ProvideCredentials;
-use aws_credential_types::provider::error::CredentialsError;
-use futures::channel::oneshot::channel;
+use ai::api_keys::{ApiKeyManager, AwsCredentialsState};
 use futures::future::BoxFuture;
 use parking_lot::FairMutex;
-use tokio::sync::Mutex;
-use vec1::vec1;
-use warp_errors::report_error;
-use warpui::{ModelContext, ModelHandle, SingletonEntity};
+use warpui::{ModelContext, ModelHandle};
 
 use crate::server::team_scope::RequestTeamScope;
-use crate::settings::{AISettings, AISettingsChangedEvent};
-use crate::terminal::event::{AfterBlockCompletedEvent, BlockType};
 use crate::terminal::model::terminal_model::TerminalModel;
-use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
-use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
+use crate::terminal::model_events::ModelEventDispatcher;
 
 /// Errors that can occur when loading AWS credentials.
 #[derive(Debug, Clone)]
 pub enum LoadAwsCredentialsError {
-    /// No AWS credentials are configured on this machine.
-    /// The user needs to configure credentials via environment variables,
-    /// shared credentials file (~/.aws/credentials), or other AWS credential sources.
     NotConfigured,
-    /// AWS credentials are configured but could not be loaded.
-    /// This can happen when credentials are expired, invalid, or the
-    /// credential source (e.g., SSO session) needs to be refreshed.
     CredentialsLoadFailed(String),
 }
 
@@ -45,51 +29,14 @@ impl std::fmt::Display for LoadAwsCredentialsError {
     }
 }
 
-fn aws_profile_reference_for_message(profile: &str, capitalize_first_word: bool) -> String {
-    let profile = profile.trim();
-    if profile.is_empty() {
-        if capitalize_first_word {
-            "The default AWS profile".to_string()
-        } else {
-            "the default AWS profile".to_string()
-        }
-    } else {
-        let article = if capitalize_first_word { "The" } else { "the" };
-        format!("{article} AWS profile `{profile}`")
-    }
-}
-
-fn user_facing_aws_credentials_error_message(err: &CredentialsError, profile: &str) -> String {
-    match err {
-        CredentialsError::CredentialsNotLoaded(_) => format!(
-            "AWS credentials were not found for {}. Log in with the AWS CLI or update your AWS credentials configuration, then refresh.",
-            aws_profile_reference_for_message(profile, false)
-        ),
-        CredentialsError::ProviderTimedOut(_) => {
-            "Timed out while loading AWS credentials. Refresh and try again.".to_string()
-        }
-        CredentialsError::InvalidConfiguration(_) => format!(
-            "{} is invalid or incomplete in your local AWS configuration. Update your AWS profile settings and credentials, then refresh.",
-            aws_profile_reference_for_message(profile, true)
-        ),
-        CredentialsError::ProviderError(_) => {
-            "Unable to load AWS credentials from your configured provider. Refresh your AWS login and try again."
-                .to_string()
-        }
-        CredentialsError::Unhandled(_) => {
-            "Unexpected error while loading AWS credentials. Refresh your AWS login and try again."
-                .to_string()
-        }
-        _ => "Unable to load AWS credentials. Refresh your AWS login and try again."
-            .to_string(),
-    }
-}
-
 impl std::error::Error for LoadAwsCredentialsError {}
 
+#[allow(dead_code)]
 pub(crate) const AWS_BEDROCK_STS_AUDIENCE: &str = "sts.amazonaws.com";
+#[allow(dead_code)]
 pub(crate) const BEDROCK_IDENTITY_TOKEN_DURATION: Duration = Duration::from_secs(60 * 60);
 
+#[allow(dead_code)]
 #[derive(Clone)]
 pub(crate) struct BedrockOidcCredentialsConfig {
     pub task_id: String,
@@ -97,96 +44,24 @@ pub(crate) struct BedrockOidcCredentialsConfig {
     pub region: String,
 }
 
+#[allow(dead_code)]
 pub(crate) fn bedrock_identity_token_error(error: anyhow::Error) -> anyhow::Error {
-    const MESSAGE: &str = "Failed to mint AWS Bedrock task identity token";
-    error.context(MESSAGE)
+    error.context("Failed to mint AWS Bedrock task identity token")
 }
 
+#[allow(dead_code)]
 pub(crate) fn aws_role_session_name(run_id: &str) -> String {
     format!("Oz_Run_{run_id}")
 }
 
-/// Cached STS client for OIDC credential refreshes -- cached on the last region used.
-/// (in practice, there should only ever be 1 region used per warp app lifetime)
-///
-/// `AssumeRoleWithWebIdentity` is unauthenticated (the web identity token is the
-/// credential), so we skip the default credentials chain via `no_credentials()`
-/// and reuse a single client across refreshes.
-static STS_CLIENT_CACHE: Mutex<Option<(String, aws_sdk_sts::Client)>> = Mutex::const_new(None);
-
-pub(crate) async fn sts_client(region: &str) -> aws_sdk_sts::Client {
-    let mut cache = STS_CLIENT_CACHE.lock().await;
-    if let Some((cached_region, client)) = cache.as_ref()
-        && cached_region == region
-    {
-        return client.clone();
-    }
-
-    let config = aws_config::defaults(aws_config::BehaviorVersion::latest())
-        .no_credentials()
-        .region(aws_config::Region::new(region.to_string()))
-        .load()
-        .await;
-    let client = aws_sdk_sts::Client::new(&config);
-    *cache = Some((region.to_string(), client.clone()));
-    client
-}
-
-fn aws_credentials_state_for_error(err: LoadAwsCredentialsError) -> AwsCredentialsState {
-    match err {
-        LoadAwsCredentialsError::NotConfigured => AwsCredentialsState::Missing,
-        LoadAwsCredentialsError::CredentialsLoadFailed(message) => {
-            AwsCredentialsState::Failed { message }
-        }
-    }
-}
-
-/// Loads AWS credentials from the AWS SDK.
-///
-/// # Arguments
-/// * `profile` - AWS profile name. If empty, uses the default AWS SDK behavior
-///   (checks AWS_PROFILE env var, then uses "default").
 pub async fn load_aws_credentials_from_sdk(
-    profile: &str,
+    _profile: &str,
 ) -> Result<AwsCredentials, LoadAwsCredentialsError> {
-    let region_provider = aws_config::meta::region::RegionProviderChain::default_provider();
-    let loader =
-        aws_config::defaults(aws_config::BehaviorVersion::latest()).region(region_provider);
-    let loader = if profile.trim().is_empty() {
-        loader // Let AWS SDK use its default behavior
-    } else {
-        loader.profile_name(profile)
-    };
-    let config = loader.load().await;
-
-    let provider = config
-        .credentials_provider()
-        .ok_or(LoadAwsCredentialsError::NotConfigured)?;
-
-    let creds = provider.provide_credentials().await.map_err(|e| {
-        let message = user_facing_aws_credentials_error_message(&e, profile);
-        log::warn!("{e}");
-        // TODO(isaiah): turn this full SDK dump back down to debug once we've resolved
-        // the current customer-facing AWS credential issue and no longer need prod-visible
-        // provider internals for support debugging.
-        log::warn!("{e:#?}");
-        log::info!("AWS credential load failure message shown to user: {message}");
-        LoadAwsCredentialsError::CredentialsLoadFailed(message)
-    })?;
-
-    Ok(AwsCredentials::new(
-        creds.access_key_id().to_string(),
-        creds.secret_access_key().to_string(),
-        creds.session_token().map(|s| s.to_string()),
-        creds.expiry(),
-    ))
+    Err(LoadAwsCredentialsError::NotConfigured)
 }
 
-/// Extension trait for `ApiKeyManager` to handle AWS credential refresh.
+/// Extension trait for `ApiKeyManager` to handle AWS credential refresh (no-op in local-only Cadence).
 pub trait AwsCredentialRefresher {
-    /// Registers a `ModelEventDispatcher` to listen for block completion events.
-    /// When a user executes a command matching the AWS auth refresh command,
-    /// this will automatically refresh AWS credentials.
     fn register_model_event_dispatcher(
         &mut self,
         model_events: &ModelHandle<ModelEventDispatcher>,
@@ -195,8 +70,6 @@ pub trait AwsCredentialRefresher {
     ) where
         Self: Sized;
 
-    /// Sets up subscriptions to `UserWorkspaces` and `AISettings` to refresh AWS credentials
-    /// when workspace settings or AWS Bedrock settings change.
     fn subscribe_to_settings_changes(&mut self, ctx: &mut ModelContext<Self>)
     where
         Self: Sized;
@@ -205,114 +78,25 @@ pub trait AwsCredentialRefresher {
 impl AwsCredentialRefresher for ApiKeyManager {
     fn register_model_event_dispatcher(
         &mut self,
-        model_events: &ModelHandle<ModelEventDispatcher>,
-        terminal_model: Arc<FairMutex<TerminalModel>>,
-        ctx: &mut ModelContext<Self>,
+        _model_events: &ModelHandle<ModelEventDispatcher>,
+        _terminal_model: Arc<FairMutex<TerminalModel>>,
+        _ctx: &mut ModelContext<Self>,
     ) {
-        // we cannot simply capture the strong references, or we risk having a reference cycle.
-        let terminal_model_weak = Arc::downgrade(&terminal_model);
-        ctx.subscribe_to_model(model_events, move |manager, _, event, ctx| {
-            let Some(terminal_model) = terminal_model_weak.upgrade() else {
-                return;
-            };
-
-            if let ModelEvent::AfterBlockCompleted(AfterBlockCompletedEvent {
-                block_type: BlockType::User(user_block_completed),
-                ..
-            }) = event
-            {
-                let command = user_block_completed.command.get_with(|compute| {
-                    let model = terminal_model.lock();
-                    compute(model.block_list())
-                });
-                let auth_command = &AISettings::as_ref(ctx).aws_bedrock_auth_refresh_command;
-                if command.trim().starts_with(auth_command.trim()) {
-                    log::debug!("Detected AWS auth command completion, refreshing credentials");
-                    refresh_local_chain_aws_credentials(manager, ctx);
-                }
-            }
-        });
     }
 
     fn subscribe_to_settings_changes(&mut self, ctx: &mut ModelContext<Self>) {
-        // Subscribe to UserWorkspaces events to refresh AWS credentials when workspace settings change
-        // (this also initializes AWS credentials on app startup via TeamsChanged)
-        ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |manager, _, event, ctx| {
-            if matches!(
-                event,
-                UserWorkspacesEvent::UpdateWorkspaceSettingsSuccess
-                    | UserWorkspacesEvent::TeamsChanged
-            ) {
-                refresh_local_chain_aws_credentials(manager, ctx);
-            }
-        });
-
-        // Subscribe to AISettings changes to refresh AWS credentials when AWS Bedrock settings change
-        ctx.subscribe_to_model(&AISettings::handle(ctx), |manager, _, event, ctx| {
-            if matches!(
-                event,
-                AISettingsChangedEvent::AwsBedrockProfile { .. }
-                    | AISettingsChangedEvent::AwsBedrockAuthRefreshCommand { .. }
-                    | AISettingsChangedEvent::AwsBedrockCredentialsEnabled { .. }
-            ) {
-                refresh_local_chain_aws_credentials(manager, ctx);
-            }
-        });
+        self.set_aws_credentials_state(AwsCredentialsState::Disabled, ctx);
     }
 }
 
-/// Refreshes AWS credentials from the local AWS SDK credential chain (~/.aws).
-///
-/// No-op under [`AwsCredentialsRefreshStrategy::OidcManaged`]: those credentials are minted and
-/// refreshed by the agent driver, which holds the role, region, task id, and request scope. This
-/// runs from ambient triggers (team metadata, settings changes, the auth-command detector) and
-/// must not overwrite a live STS session with the local chain's answer.
 pub(crate) fn refresh_local_chain_aws_credentials(
     manager: &mut ApiKeyManager,
     ctx: &mut ModelContext<ApiKeyManager>,
 ) {
-    if manager.aws_credentials_refresh_strategy() == AwsCredentialsRefreshStrategy::OidcManaged {
-        return;
-    }
-
-    // Credential loading is a background `ApiKeyManager` job with no window behind it, and
-    // there is one local AWS credential store, so it runs if any of the user's teams enables
-    // Bedrock. Whether a given request may then carry those credentials is decided separately.
-    let is_available =
-        UserWorkspaces::as_ref(ctx).is_aws_bedrock_credentials_enabled_for_any_team(ctx);
-
-    if !is_available {
-        manager.set_aws_credentials_state(AwsCredentialsState::Disabled, ctx);
-        return;
-    }
-
-    let profile = (*AISettings::as_ref(ctx).aws_bedrock_profile).clone();
-
-    manager.set_aws_credentials_state(AwsCredentialsState::Refreshing, ctx);
-
-    // credential fetch from aws cli's disk cache
-    let _ = ctx.spawn(
-        async move { load_aws_credentials_from_sdk(&profile).await },
-        move |manager, result, ctx| {
-            // Ignore a local-chain result that completed after the agent driver switched to OIDC.
-            if manager.aws_credentials_refresh_strategy()
-                != AwsCredentialsRefreshStrategy::LocalChain
-            {
-                return;
-            }
-            let new_state = match result {
-                Ok(credentials) => AwsCredentialsState::Loaded {
-                    credentials,
-                    loaded_at: SystemTime::now(),
-                },
-                Err(err) => aws_credentials_state_for_error(err),
-            };
-            manager.set_aws_credentials_state(new_state, ctx);
-        },
-    );
+    manager.set_aws_credentials_state(AwsCredentialsState::Disabled, ctx);
 }
 
-/// Refreshes credentials via OIDC identity token + STS AssumeRoleWithWebIdentity.
+#[allow(dead_code)]
 pub(crate) fn refresh_aws_credentials_oidc(
     _config: BedrockOidcCredentialsConfig,
     _request_scope: Option<RequestTeamScope>,
@@ -324,4 +108,3 @@ pub(crate) fn refresh_aws_credentials_oidc(
         "Cloud OIDC removed in local-only Cadence".to_string(),
     )))
 }
-

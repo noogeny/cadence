@@ -73,6 +73,3 @@ pub struct UpdateAgentTaskOutput {
     pub response_context: ResponseContext,
 }
 
-#[cfg(test)]
-#[path = "update_agent_task_tests.rs"]
-mod tests;

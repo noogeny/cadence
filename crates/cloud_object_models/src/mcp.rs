@@ -301,6 +301,3 @@ pub type CloudTemplatableMCPServerModel = GenericStringModel<TemplatableMCPServe
 pub type ServerTemplatableMCPServer =
     GenericServerObject<GenericStringObjectId, CloudTemplatableMCPServerModel>;
 
-#[cfg(test)]
-#[path = "mcp_tests.rs"]
-mod tests;

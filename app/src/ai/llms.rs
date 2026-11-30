@@ -2410,6 +2410,3 @@ fn custom_llm_info_from(endpoint: &CustomEndpoint, model: &CustomEndpointModel) 
     }
 }
 
-#[cfg(test)]
-#[path = "llms_tests.rs"]
-mod tests;

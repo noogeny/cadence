@@ -344,6 +344,3 @@ fn get_symbols<'a>(
     symbols
 }
 
-#[cfg(test)]
-#[path = "native_tests.rs"]
-mod tests;

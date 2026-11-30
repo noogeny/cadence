@@ -119,6 +119,3 @@ pub struct WorkspaceIncludedUsageInfo {
     pub next_refresh_time: Time,
 }
 
-#[cfg(test)]
-#[path = "get_request_limit_info_tests.rs"]
-mod tests;

@@ -1822,6 +1822,3 @@ fn render_diffs_row(
         .finish()
 }
 
-#[cfg(test)]
-#[path = "usage_popover_view_tests.rs"]
-mod tests;

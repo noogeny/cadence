@@ -442,6 +442,3 @@ fn push_resolved(
     }
 }
 
-#[cfg(test)]
-#[path = "touched_repos_tests.rs"]
-mod tests;

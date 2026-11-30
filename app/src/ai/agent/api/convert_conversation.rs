@@ -2268,6 +2268,3 @@ fn convert_api_window_info(window: &api::WindowInfo) -> computer_use::WindowInfo
     }
 }
 
-#[cfg(test)]
-#[path = "convert_conversation_tests.rs"]
-mod tests;

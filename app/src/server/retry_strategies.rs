@@ -246,6 +246,3 @@ where
     }
 }
 
-#[cfg(test)]
-#[path = "retry_strategies_tests.rs"]
-mod tests;

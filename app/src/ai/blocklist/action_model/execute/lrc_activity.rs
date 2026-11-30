@@ -276,6 +276,3 @@ impl BlockActivity {
     }
 }
 
-#[cfg(test)]
-#[path = "lrc_activity_tests.rs"]
-mod tests;

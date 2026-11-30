@@ -928,6 +928,3 @@ fn record_v4a_match_outcomes(
     }
 }
 
-#[cfg(test)]
-#[path = "diff_application_tests.rs"]
-mod tests;

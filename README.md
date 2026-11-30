@@ -46,8 +46,8 @@ Run Claude Code, Codex, Gemini CLI, OpenCode, Aider, Goose, Cursor CLI, Copilot 
 ### Quick Start (macOS / Linux)
 ```bash
 # Build and launch the GUI cockpit (uses wgpu Metal/Vulkan backend; no Xcode.app required on macOS)
-chmod +x script/run-cockpit
-./script/run-cockpit
+chmod +x script/run-cadence
+./script/run-cadence
 ```
 
 Or directly via Cargo:

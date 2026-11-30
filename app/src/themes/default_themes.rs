@@ -416,15 +416,12 @@ pub(super) fn phenomenon() -> WarpTheme {
         None,
         Some(Details::Darker),
         phenomenon_colors(),
-        Some(Image {
-            source: bundled_or_fetched_asset!("jpg/phenomenon_bg.jpg"),
-            opacity: 100,
-        }),
+        None,
         Some("Phenomenon".to_string()),
     )
 }
 
-/// Bundled themes with background images
+/// Built-in themes (background image assets stripped for lean local binary)
 pub(super) fn jellyfish() -> WarpTheme {
     WarpTheme::new(
         Fill::Solid(ColorU::from_u32(0x1B1718FF)),
@@ -433,10 +430,7 @@ pub(super) fn jellyfish() -> WarpTheme {
         None,
         Some(Details::Darker),
         dark_mode_colors(),
-        Some(Image {
-            source: bundled_or_fetched_asset!("jpg/jellyfish_bg.jpg"),
-            opacity: 30,
-        }),
+        None,
         Some("Jellyfish".to_string()),
     )
 }
@@ -449,10 +443,7 @@ pub(super) fn koi() -> WarpTheme {
         None,
         Some(Details::Darker),
         dark_mode_colors(),
-        Some(Image {
-            source: bundled_or_fetched_asset!("jpg/koi_bg.jpg"),
-            opacity: 30,
-        }),
+        None,
         Some("Koi".to_string()),
     )
 }
@@ -465,10 +456,7 @@ pub(super) fn leafy() -> WarpTheme {
         None,
         Some(Details::Darker),
         dark_mode_colors(),
-        Some(Image {
-            source: bundled_or_fetched_asset!("jpg/leafy_bg.jpg"),
-            opacity: 30,
-        }),
+        None,
         Some("Leafy".to_string()),
     )
 }
@@ -481,10 +469,7 @@ pub(super) fn marble() -> WarpTheme {
         None,
         Some(Details::Lighter),
         light_mode_colors(),
-        Some(Image {
-            source: bundled_or_fetched_asset!("jpg/marble_bg.jpg"),
-            opacity: 50,
-        }),
+        None,
         Some("Marble".to_string()),
     )
 }
@@ -500,10 +485,7 @@ pub(super) fn pink_city() -> WarpTheme {
         None,
         Some(Details::Custom(details)),
         light_mode_colors(),
-        Some(Image {
-            source: bundled_or_fetched_asset!("jpg/pink_city_bg.jpg"),
-            opacity: 40,
-        }),
+        None,
         Some("Pink City".to_string()),
     )
 }
@@ -519,10 +501,7 @@ pub(super) fn snowy() -> WarpTheme {
         None,
         Some(Details::Lighter),
         light_mode_colors(),
-        Some(Image {
-            source: bundled_or_fetched_asset!("jpg/snowy_bg.jpg"),
-            opacity: 20,
-        }),
+        None,
         Some("Snowy".to_string()),
     )
 }
@@ -540,10 +519,7 @@ pub(super) fn red_rock() -> WarpTheme {
         None,
         Some(Details::Darker),
         dark_mode_colors(),
-        Some(Image {
-            source: bundled_or_fetched_asset!("jpg/red_rock_bg.jpg"),
-            opacity: 30,
-        }),
+        None,
         Some("Red Rock".to_string()),
     )
 }
@@ -561,10 +537,7 @@ pub(super) fn dark_city() -> WarpTheme {
         None,
         Some(Details::Darker),
         dark_mode_colors(),
-        Some(Image {
-            source: bundled_or_fetched_asset!("jpg/dark_city_bg.jpg"),
-            opacity: 20,
-        }),
+        None,
         Some("Dark City".to_string()),
     )
 }
@@ -577,10 +550,7 @@ pub(super) fn sent_referral_reward() -> WarpTheme {
         None,
         Some(Details::Darker),
         dark_mode_colors(),
-        Some(Image {
-            source: bundled_or_fetched_asset!("jpg/sent_referral_reward_bg.jpg"),
-            opacity: 100,
-        }),
+        None,
         Some("Warp Referral".to_string()),
     )
 }
@@ -593,10 +563,7 @@ pub(super) fn solar_flare() -> WarpTheme {
         None,
         Some(Details::Darker),
         solarflare_colors(),
-        Some(Image {
-            source: bundled_or_fetched_asset!("jpg/solarflare_bg.jpg"),
-            opacity: 20,
-        }),
+        None,
         Some("Solar Flare".to_string()),
     )
 }
@@ -622,10 +589,7 @@ pub(super) fn received_referral_reward() -> WarpTheme {
         None,
         Some(Details::Lighter),
         light_mode_colors(),
-        Some(Image {
-            source: bundled_or_fetched_asset!("jpg/received_referral_reward_bg.jpg"),
-            opacity: 100,
-        }),
+        None,
         Some("Received Referral Reward".to_string()),
     )
 }

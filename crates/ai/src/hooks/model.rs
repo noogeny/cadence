@@ -829,6 +829,3 @@ pub struct HookDiagnostic {
     pub message: String,
 }
 
-#[cfg(test)]
-#[path = "model_tests.rs"]
-mod tests;

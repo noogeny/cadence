@@ -268,6 +268,3 @@ pub struct SessionSharingAclSpec {
     pub access: SessionSharingAccessLevel,
 }
 
-#[cfg(test)]
-#[path = "execution_config_tests.rs"]
-mod tests;

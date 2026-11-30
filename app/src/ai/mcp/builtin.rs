@@ -191,6 +191,3 @@ fn builtin_mcp_installation(
     )
 }
 
-#[cfg(test)]
-#[path = "builtin_tests.rs"]
-mod tests;

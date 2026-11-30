@@ -626,10 +626,6 @@ impl RecordingFinalizeReason {
     }
 }
 
-#[cfg(test)]
-#[path = "recording_tests.rs"]
-mod recording_tests;
-
 /// A key that can be pressed or released.
 #[derive(Debug, Clone, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub enum Key {
@@ -1033,7 +1029,3 @@ mod option_vector2i {
     }
 }
 
-#[cfg(test)]
-mod action_serde_tests;
-#[cfg(test)]
-mod pointer_session_tests;

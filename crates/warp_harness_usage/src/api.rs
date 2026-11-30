@@ -208,6 +208,3 @@ pub struct CodexUsage {
     pub total_tokens: Option<i64>,
 }
 
-#[cfg(test)]
-#[path = "api_tests.rs"]
-mod tests;

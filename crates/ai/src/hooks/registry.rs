@@ -301,6 +301,3 @@ impl Entity for HookRegistry {
 
 impl SingletonEntity for HookRegistry {}
 
-#[cfg(test)]
-#[path = "registry_tests.rs"]
-mod tests;

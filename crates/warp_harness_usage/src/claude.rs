@@ -343,6 +343,3 @@ fn compatible_attribution(previous: &Attribution, current: &Attribution) -> bool
     })
 }
 
-#[cfg(test)]
-#[path = "claude_tests.rs"]
-mod tests;

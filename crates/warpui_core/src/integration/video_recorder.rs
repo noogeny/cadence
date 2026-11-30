@@ -166,92 +166,11 @@ impl VideoRecorder {
 /// Runs entirely on the calling thread at test finalization time.
 #[cfg(feature = "integration_tests")]
 fn encode_to_mp4(
-    output_path: &Path,
-    frames: &[TimestampedFrame],
-    overlay_log: Option<&super::overlay::OverlayLog>,
+    _output_path: &Path,
+    _frames: &[TimestampedFrame],
+    _overlay_log: Option<&super::overlay::OverlayLog>,
 ) -> anyhow::Result<()> {
-    use std::io::Cursor;
-
-    use minimp4::Mp4Muxer;
-    use openh264::encoder::Encoder;
-    use openh264::formats::{RgbSliceU8, YUVBuffer};
-
-    use super::overlay::OverlayState;
-
-    const TARGET_FPS: u32 = 60;
-    const FRAME_DURATION_MS: u128 = 1000 / TARGET_FPS as u128;
-
-    let width = frames[0].frame.width;
-    let height = frames[0].frame.height;
-
-    let mut encoder = Encoder::new().map_err(|e| anyhow::anyhow!("openh264 init: {e}"))?;
-
-    let mut overlay_state = OverlayState::new();
-    let overlay_events = overlay_log.map(|ol| ol.events()).unwrap_or(&[]);
-    let overlay_scale = overlay_log.map(|ol| ol.scale_factor()).unwrap_or(2.0);
-    let has_overlays = !overlay_events.is_empty();
-
-    let mut h264_buf = Vec::new();
-    let mut total_encoded_frames = 0u32;
-
-    for i in 0..frames.len() {
-        let ts_frame = &frames[i];
-
-        let rgb_data = if has_overlays {
-            overlay_state.advance_to(ts_frame.captured_at, overlay_events);
-            let mut composited = ts_frame.frame.data.clone();
-            overlay_state.render_onto(
-                &mut composited,
-                width,
-                height,
-                ts_frame.captured_at,
-                overlay_scale,
-            );
-            rgba_to_rgb(&composited)
-        } else {
-            rgba_to_rgb(&ts_frame.frame.data)
-        };
-
-        let rgb_source = RgbSliceU8::new(&rgb_data, (width as usize, height as usize));
-        let yuv = YUVBuffer::from_rgb_source(rgb_source);
-
-        let repeat_count = if i + 1 < frames.len() {
-            let gap_ms = frames[i + 1]
-                .captured_at
-                .duration_since(ts_frame.captured_at)
-                .as_millis();
-            (gap_ms / FRAME_DURATION_MS).max(1) as u32
-        } else {
-            1
-        };
-
-        for _ in 0..repeat_count {
-            let bitstream = encoder
-                .encode(&yuv)
-                .map_err(|e| anyhow::anyhow!("openh264 encode: {e}"))?;
-            bitstream.write_vec(&mut h264_buf);
-            total_encoded_frames += 1;
-        }
-    }
-
-    log::info!(
-        "VideoRecorder: encoded {total_encoded_frames} video frames from {} captured frames",
-        frames.len()
-    );
-
-    let mut mp4_buf = Cursor::new(Vec::new());
-    let mut muxer = Mp4Muxer::new(&mut mp4_buf);
-    muxer.init_video(
-        width as i32,
-        height as i32,
-        false,
-        "integration test recording",
-    );
-    muxer.write_video_with_fps(&h264_buf, TARGET_FPS);
-    muxer.close();
-
-    std::fs::write(output_path, mp4_buf.into_inner())?;
-    Ok(())
+    anyhow::bail!("MP4 video encoding removed in slimmed Cadence build")
 }
 
 /// Saves each frame as a PNG into a subdirectory next to `output_path`.

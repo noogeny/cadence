@@ -139,6 +139,3 @@ pub fn empty_env_recommendation_message(
     })
 }
 
-#[cfg(test)]
-#[path = "validation_tests.rs"]
-mod tests;

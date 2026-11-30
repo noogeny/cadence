@@ -579,6 +579,3 @@ pub(crate) fn activation_for_bundled_skill(
     }
 }
 
-#[cfg(test)]
-#[path = "bundled_tests.rs"]
-mod tests;

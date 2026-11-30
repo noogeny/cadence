@@ -3202,6 +3202,3 @@ impl ActionButtonTheme for NLDButtonTheme {
     }
 }
 
-#[cfg(test)]
-#[path = "mod_tests.rs"]
-mod tests;

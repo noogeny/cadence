@@ -413,11 +413,16 @@ fn resolve_codex_display_title(
     let (db_name, db_title, first_msg) = db_fields.unwrap_or_default();
     let normalized_first = normalize_whitespace(&first_msg);
 
-    // Prefer an explicit AI-generated / user-renamed summary name whenever it differs
-    // from the raw first user prompt.
-    for candidate in [index_name.as_deref(), Some(db_name.as_str())]
-        .into_iter()
-        .flatten()
+    // Only treat a Codex thread name/title as an explicit summary when it differs from
+    // the raw first user prompt. Returning `None` otherwise allows Codex's live OSC
+    // terminal title to take precedence instead of being shadowed by the raw prompt.
+    for candidate in [
+        index_name.as_deref(),
+        Some(db_name.as_str()),
+        Some(db_title.as_str()),
+    ]
+    .into_iter()
+    .flatten()
     {
         let trimmed = normalize_whitespace(candidate);
         if !trimmed.is_empty() && trimmed != normalized_first {
@@ -425,20 +430,6 @@ fn resolve_codex_display_title(
         }
     }
 
-    // Fallback: cleanly condense the thread's title/first prompt into a crisp label.
-    for raw in [
-        index_name.as_deref(),
-        Some(db_name.as_str()),
-        Some(db_title.as_str()),
-        Some(first_msg.as_str()),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if let Some(condensed) = condense_prompt_to_title(raw) {
-            return Some(condensed);
-        }
-    }
     None
 }
 

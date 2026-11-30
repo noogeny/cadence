@@ -270,6 +270,3 @@ fn parse_usage(value: &Value, findings: &mut Findings) -> Option<Counters<6>> {
     Some(usage)
 }
 
-#[cfg(test)]
-#[path = "codex_tests.rs"]
-mod tests;

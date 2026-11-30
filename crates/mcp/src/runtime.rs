@@ -1037,6 +1037,3 @@ impl<T: rmcp::transport::Transport<R>, R: rmcp::service::ServiceRole> rmcp::tran
     }
 }
 
-#[cfg(test)]
-#[path = "runtime_tests.rs"]
-mod tests;

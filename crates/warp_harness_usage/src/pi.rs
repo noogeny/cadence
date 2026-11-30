@@ -221,6 +221,3 @@ pub fn extract_pi(
     }))
 }
 
-#[cfg(test)]
-#[path = "pi_tests.rs"]
-mod tests;

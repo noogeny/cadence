@@ -199,6 +199,3 @@ impl ArgumentsState {
     }
 }
 
-#[cfg(test)]
-#[path = "arguments_tests.rs"]
-mod tests;

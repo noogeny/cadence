@@ -8,9 +8,8 @@ license = "MIT"
 
 [features]
 traces = []
-tui = ["dep:ratatui"]
 # Feature enabled only when app is compiled for integration tests.
-integration_tests = ["dep:minimp4", "dep:openh264"]
+integration_tests = []
 # When enabled, skip eager scene building from the window-invalidation callback
 # and rely on the normal platform redraw path instead; see core/app.rs.
 defer_scene_build = []
@@ -44,8 +43,6 @@ futures = "0.3"
 futures-lite.workspace = true
 futures-util = { version = "0.3", default-features = false }
 image.workspace = true
-minimp4 = { workspace = true, optional = true }
-openh264 = { workspace = true, optional = true }
 infer = "0.19.0"
 instant.workspace = true
 itertools.workspace = true
@@ -63,9 +60,6 @@ pathfinder_color.workspace = true
 pathfinder_geometry.workspace = true
 rand.workspace = true
 rangemap.workspace = true
-ratatui = { version = "0.30", optional = true, features = [
-    "unstable-rendered-line-info",
-] }
 raw-window-handle = "0.6.2"
 resvg.workspace = true
 rstar = "0.12.2"
@@ -120,15 +114,3 @@ woothee = "0.13.0"
 
 [build-dependencies]
 cfg_aliases.workspace = true
-
-# The TUI integration test references tui-only API, so it must be skipped
-# entirely when the feature is off; `required-features` needs an explicit
-# target section.
-[[test]]
-name = "tui_integration"
-required-features = ["tui"]
-
-# Interactive manual smoke tests for the TUI backend; tui-only API.
-[[example]]
-name = "tui_file_viewer"
-required-features = ["tui"]

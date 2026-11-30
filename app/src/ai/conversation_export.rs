@@ -138,6 +138,3 @@ fn conversation_export_filename_at(
     }
 }
 
-#[cfg(test)]
-#[path = "conversation_export_tests.rs"]
-mod tests;

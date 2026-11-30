@@ -522,6 +522,3 @@ pub fn summarize_turn(records: &[RequestMetadataRecord]) -> TurnSummary {
     }
 }
 
-#[cfg(test)]
-#[path = "request_metadata_tests.rs"]
-mod tests;

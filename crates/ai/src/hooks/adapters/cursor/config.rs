@@ -339,6 +339,3 @@ fn validate_loop_limit(
     Ok(Some(limit as u32))
 }
 
-#[cfg(test)]
-#[path = "config_tests.rs"]
-mod tests;

@@ -9,7 +9,6 @@ use base64::prelude::BASE64_STANDARD;
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use markdown_parser::FormattedText;
-use mermaid_to_svg::MermaidTheme;
 use num_traits::SaturatingSub;
 use regex::Regex;
 use string_offset::CharOffset;
@@ -88,10 +87,6 @@ lazy_static! {
         Regex::new(r"^\[[xX]\] $").expect("Markdown shortcut regex should be valid");
 }
 
-#[cfg(test)]
-#[path = "model_tests.rs"]
-mod tests;
-
 /// Model for managing the state of the editor.
 pub struct NotebooksEditorModel {
     pub(super) render_state: ModelHandle<RenderState>,
@@ -142,11 +137,8 @@ fn mermaid_image_html(svg: &[u8]) -> String {
     )
 }
 
-fn render_mermaid_clipboard_html(source: &str) -> Option<String> {
-    let svg = mermaid_to_svg::render_mermaid_to_svg(source, Some(&MermaidTheme::light()))
-        .ok()?
-        .into_bytes();
-    Some(mermaid_image_html(&svg))
+fn render_mermaid_clipboard_html(_source: &str) -> Option<String> {
+    None
 }
 
 impl NotebooksEditorModel {

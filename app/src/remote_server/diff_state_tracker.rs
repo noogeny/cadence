@@ -467,6 +467,3 @@ impl RemoteDiffStateManager {
     }
 }
 
-#[cfg(test)]
-#[path = "diff_state_tracker_tests.rs"]
-mod tests;

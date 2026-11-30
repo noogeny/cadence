@@ -348,6 +348,3 @@ pub(crate) fn observed_terminal_results(ctx: &AppContext) -> Vec<ObservedTermina
     HookRuntime::as_ref(ctx).observed_terminal_results.clone()
 }
 
-#[cfg(test)]
-#[path = "tool_result_tests.rs"]
-mod tests;

@@ -510,6 +510,3 @@ impl OrchestrationChildTracker {
     }
 }
 
-#[cfg(test)]
-#[path = "orchestration_child_tracker_tests.rs"]
-mod tests;

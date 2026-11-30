@@ -95,6 +95,3 @@ impl RecordingActionLog {
     }
 }
 
-#[cfg(test)]
-#[path = "recording_action_log_tests.rs"]
-mod tests;

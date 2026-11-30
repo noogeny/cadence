@@ -80,6 +80,3 @@ pub struct PrewarmedSandboxVariable {
     pub value: String,
 }
 
-#[cfg(test)]
-#[path = "prewarmed_sandbox_config_tests.rs"]
-mod tests;

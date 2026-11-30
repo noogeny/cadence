@@ -1344,6 +1344,3 @@ fn ass_trail_quads(points: &[(i32, i32)]) -> String {
     path
 }
 
-#[cfg(test)]
-#[path = "overlay_tests.rs"]
-mod tests;

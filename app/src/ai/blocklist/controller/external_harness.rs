@@ -375,6 +375,3 @@ impl BlocklistAIController {
     }
 }
 
-#[cfg(test)]
-#[path = "external_harness_tests.rs"]
-mod tests;

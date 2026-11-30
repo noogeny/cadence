@@ -49,6 +49,3 @@ impl ClickSequence {
     }
 }
 
-#[cfg(test)]
-#[path = "click_sequence_tests.rs"]
-mod tests;

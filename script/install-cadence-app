@@ -26,10 +26,10 @@ STAGE_DIR="$(mktemp -d /tmp/cadence-bundle.XXXXXX)"
 STAGE_APP="${STAGE_DIR}/${APP_NAME}.app"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 
-echo "==> [1/5] Building Release binary (cargo build --release -p warp --bin cadence --features gui)..."
-cargo build --release -p warp --bin cadence --features "gui"
+echo "==> [1/5] Building Release binary (cargo build --profile release-cadence -p warp --bin cadence --features gui)..."
+cargo build --profile release-cadence -p warp --bin cadence --features "gui"
 
-BIN_SRC="${REPO_ROOT}/target/release/cadence"
+BIN_SRC="${REPO_ROOT}/target/release-cadence/cadence"
 if [[ ! -x "$BIN_SRC" ]]; then
   echo "Error: expected compiled binary at $BIN_SRC" >&2
   exit 1
@@ -40,12 +40,7 @@ mkdir -p "${STAGE_APP}/Contents/MacOS" "${STAGE_APP}/Contents/Resources"
 
 cp "$BIN_SRC" "${STAGE_APP}/Contents/MacOS/cadence"
 chmod +x "${STAGE_APP}/Contents/MacOS/cadence"
-# Strip local/debug symbols to keep the installed app lean while preserving runtime stability.
 strip -x "${STAGE_APP}/Contents/MacOS/cadence" 2>/dev/null || true
-
-if [[ -d "${REPO_ROOT}/resources/bundled" ]]; then
-  cp -R "${REPO_ROOT}/resources/bundled" "${STAGE_APP}/Contents/Resources/bundled"
-fi
 
 echo "==> [3/5] Generating Cadence.icns macOS app icon..."
 ICONSET_DIR="${STAGE_DIR}/Cadence.iconset"
@@ -149,5 +144,8 @@ echo "==> Installed ${INSTALL_PATH} (${APP_SIZE})"
 
 if [[ "$CLEAN_AFTER" -eq 1 ]]; then
   echo "==> Cleaning intermediate build artifacts in target/..."
-  rm -rf "${REPO_ROOT}/target/debug" "${REPO_ROOT}/target/release/deps" "${REPO_ROOT}/target/release/incremental" "${REPO_ROOT}/target/release/build" "${REPO_ROOT}/target/release/.fingerprint"
+  rm -rf \
+    "${REPO_ROOT}/target/debug" \
+    "${REPO_ROOT}/target/release/deps" "${REPO_ROOT}/target/release/incremental" "${REPO_ROOT}/target/release/build" "${REPO_ROOT}/target/release/.fingerprint" \
+    "${REPO_ROOT}/target/release-cadence/deps" "${REPO_ROOT}/target/release-cadence/incremental" "${REPO_ROOT}/target/release-cadence/build" "${REPO_ROOT}/target/release-cadence/.fingerprint"
 fi

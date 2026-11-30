@@ -8,7 +8,6 @@ use crate::cloud_object::{
 };
 use crate::drive::CloudObjectTypeAndId;
 use crate::drive::items::WarpDriveItem;
-use crate::drive::items::ai_fact::WarpDriveAIFact;
 use crate::server::ids::SyncId;
 use crate::server::sync_queue::QueueItem;
 
@@ -72,13 +71,7 @@ impl StringModel for AIFact {
         _appearance: &Appearance,
         ai_fact: &CloudAIFact,
     ) -> Option<Box<dyn WarpDriveItem>> {
-        Some(Box::new(WarpDriveAIFact::new(
-            CloudObjectTypeAndId::GenericStringObject {
-                object_type: GenericStringObjectFormat::Json(JsonObjectType::AIFact),
-                id,
-            },
-            ai_fact.clone(),
-        )))
+        None
     }
 }
 

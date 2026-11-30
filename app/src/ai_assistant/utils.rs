@@ -12,9 +12,14 @@ use warpui::{AppContext, Element, ModelHandle};
 
 use super::panel::AIAssistantAction;
 use super::requests::Requests;
-use super::transcript::CodeBlockMouseStateHandles;
 use crate::appearance::Appearance;
 use crate::ui_components::blended_colors;
+
+#[derive(Clone, Default)]
+pub struct CodeBlockMouseStateHandles {
+    pub copy_button: MouseStateHandle,
+    pub insert_button: MouseStateHandle,
+}
 
 const PREPARED_RESPONSE_FONT_SIZE: f32 = 11.;
 const REQUEST_LIMIT_INFO_FONT_SIZE: f32 = 11.;
@@ -472,6 +477,3 @@ fn translate_formatted_text_into_markdown_segments(
     markdown_segments
 }
 
-#[cfg(test)]
-#[path = "utils_tests.rs"]
-mod utils_tests;

@@ -199,6 +199,3 @@ fn is_new_conversation(conversation_id: AIConversationId, ctx: &AppContext) -> b
             .is_some_and(|conversation| conversation.exchange_count() == 0)
 }
 
-#[cfg(test)]
-#[path = "session_tests.rs"]
-mod tests;

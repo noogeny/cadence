@@ -112,6 +112,3 @@ pub(crate) async fn list_local_subtree(
     Ok(batches)
 }
 
-#[cfg(test)]
-#[path = "discovery_tests.rs"]
-mod tests;

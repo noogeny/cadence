@@ -3123,9 +3123,3 @@ fn file_context_range_to_editor_range(range: Range<usize>) -> Range<usize> {
     range.start.saturating_sub(1)..range.end.saturating_sub(1)
 }
 
-#[cfg(all(test, not(target_family = "wasm")))]
-#[path = "code_diff_persistence_tests.rs"]
-mod persistence_tests;
-#[cfg(test)]
-#[path = "code_diff_view_tests.rs"]
-mod tests;

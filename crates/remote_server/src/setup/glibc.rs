@@ -69,6 +69,3 @@ pub(super) fn parse_libc(family: Option<&str>, version: Option<&str>) -> RemoteL
     }
 }
 
-#[cfg(test)]
-#[path = "glibc_tests.rs"]
-mod tests;

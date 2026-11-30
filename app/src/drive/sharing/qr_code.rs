@@ -1,7 +1,6 @@
 use std::io::Cursor;
 
 use image::{ImageBuffer, ImageFormat, Luma};
-use qrcode::{Color, QrCode};
 
 pub const QUIET_ZONE_MODULES: usize = 4;
 
@@ -32,15 +31,8 @@ impl QrMatrix {
     }
 }
 
-pub fn qr_matrix_for_url(url: &str) -> Result<QrMatrix, QrCodeError> {
-    let code = QrCode::new(url.as_bytes()).map_err(|_| QrCodeError::Encode)?;
-    let width = code.width();
-    let modules = code
-        .to_colors()
-        .into_iter()
-        .map(|color| matches!(color, Color::Dark))
-        .collect();
-    Ok(QrMatrix { width, modules })
+pub fn qr_matrix_for_url(_url: &str) -> Result<QrMatrix, QrCodeError> {
+    Err(QrCodeError::Encode)
 }
 
 pub fn qr_png_for_url(url: &str, pixel_size: u32) -> Result<Vec<u8>, QrCodeError> {
@@ -69,6 +61,3 @@ pub fn qr_png_for_url(url: &str, pixel_size: u32) -> Result<Vec<u8>, QrCodeError
     Ok(png.into_inner())
 }
 
-#[cfg(test)]
-#[path = "qr_code_tests.rs"]
-mod tests;

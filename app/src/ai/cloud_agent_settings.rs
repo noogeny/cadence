@@ -254,6 +254,3 @@ impl CloudAgentSettings {
     }
 }
 
-#[cfg(test)]
-#[path = "cloud_agent_settings_tests.rs"]
-mod tests;

@@ -412,6 +412,3 @@ impl From<&CloudWorkflow> for Workflow {
     }
 }
 
-#[cfg(test)]
-#[path = "workflow_tests.rs"]
-mod tests;

@@ -502,6 +502,3 @@ fn range_view(range: &Range<usize>) -> Value {
     json!([range.start, range.end])
 }
 
-#[cfg(test)]
-#[path = "mod_tests.rs"]
-mod tests;

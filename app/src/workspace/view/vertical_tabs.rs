@@ -4471,6 +4471,65 @@ fn preferred_agent_tab_titles(
     (conversation_title, cli_agent_title)
 }
 
+fn is_generic_cli_agent_osc_title(cleaned: &str, working_directory: &str) -> bool {
+    if cleaned.is_empty() {
+        return true;
+    }
+    let wd = working_directory.trim().trim_end_matches('/');
+    if !wd.is_empty() {
+        if cleaned == wd {
+            return true;
+        }
+        if let Some(basename) = std::path::Path::new(wd)
+            .file_name()
+            .and_then(|name| name.to_str())
+            && cleaned.eq_ignore_ascii_case(basename)
+        {
+            return true;
+        }
+    }
+    let lower = cleaned.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "claude"
+            | "claude code"
+            | "codex"
+            | "codex cli"
+            | "agy"
+            | "antigravity"
+            | "gemini"
+            | "gemini cli"
+            | "opencode"
+            | "zsh"
+            | "bash"
+            | "fish"
+            | "sh"
+            | "tmux"
+            | "terminal"
+            | "new session"
+    )
+}
+
+fn meaningful_cli_agent_osc_title(raw_title: &str, working_directory: &str) -> Option<String> {
+    let trimmed = raw_title.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // Strip leading terminal spinner / status symbols that Claude Code & Codex prepend
+    // to OSC 0/2 window titles (e.g. Braille spinners U+2800..=U+28FF, ✳, ✦, •, etc.).
+    let stripped = trimmed
+        .trim_start_matches(|c: char| {
+            c.is_whitespace()
+                || ('\u{2800}'..='\u{28FF}').contains(&c)
+                || matches!(c, '✳' | '✴' | '✦' | '✧' | '✶' | '✻' | '✽' | '●' | '•' | '·' | '▸' | '▶' | '⏳' | '✓' | '✔')
+        })
+        .trim();
+    if is_generic_cli_agent_osc_title(stripped, working_directory) {
+        return None;
+    }
+    Some(stripped.to_owned())
+}
+
 fn terminal_agent_text(terminal_view: &TerminalView, app: &AppContext) -> TerminalAgentText {
     let cli_agent_session = CLIAgentSessionsModel::as_ref(app).session(terminal_view.id());
     let is_plugin_backed = cli_agent_session.is_some_and(|session| session.listener.is_some());
@@ -4493,18 +4552,25 @@ fn terminal_agent_text(terminal_view: &TerminalView, app: &AppContext) -> Termin
         agent_text.conversation_display_title.is_some() || agent_text.is_oz_agent;
 
     if let Some(session) = cli_agent_session {
-        agent_text.cli_agent_title = session.session_context.title_like_text().or_else(|| {
-            session.session_context.latest_user_prompt().and_then(|raw| {
-                #[cfg(not(target_family = "wasm"))]
-                {
-                    crate::terminal::cli_agent_sessions::codex_subagent_sync::condense_prompt_to_title(&raw)
-                }
-                #[cfg(target_family = "wasm")]
-                {
-                    Some(raw)
-                }
-            })
-        });
+        let osc_title = terminal_view.terminal_title_from_shell();
+        let working_directory =
+            resolved_terminal_working_directory(terminal_view, app).unwrap_or_default();
+        agent_text.cli_agent_title = session
+            .session_context
+            .title_like_text()
+            .or_else(|| meaningful_cli_agent_osc_title(&osc_title, &working_directory))
+            .or_else(|| {
+                session.session_context.latest_user_prompt().and_then(|raw| {
+                    #[cfg(not(target_family = "wasm"))]
+                    {
+                        crate::terminal::cli_agent_sessions::codex_subagent_sync::condense_prompt_to_title(&raw)
+                    }
+                    #[cfg(target_family = "wasm")]
+                    {
+                        Some(raw)
+                    }
+                })
+            });
         agent_text.cli_agent_latest_user_prompt = session.session_context.latest_user_prompt();
     }
 

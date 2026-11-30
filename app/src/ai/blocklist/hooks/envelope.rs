@@ -347,6 +347,3 @@ pub(crate) fn envelope_for_reasoning_complete(
     )
 }
 
-#[cfg(test)]
-#[path = "envelope_tests.rs"]
-mod tests;

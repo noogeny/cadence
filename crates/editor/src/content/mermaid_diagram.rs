@@ -29,11 +29,9 @@ pub fn mermaid_asset_source(source: &str) -> AssetSource {
     AssetSource::Async {
         id: AsyncAssetId::new::<MermaidDiagramAsset>(id),
         fetch: Arc::new(move || {
-            let source = fetch_source.clone();
+            let _ = &fetch_source;
             Box::pin(async move {
-                mermaid_to_svg::render_mermaid_to_svg(&source, None)
-                    .map(|svg| Bytes::from(svg.into_bytes()))
-                    .map_err(Into::into)
+                Err(anyhow::anyhow!("Mermaid SVG rendering disabled in Cadence"))
             })
         }),
     }

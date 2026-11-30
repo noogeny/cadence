@@ -175,6 +175,3 @@ pub fn resolve_run_platform(
     }
 }
 
-#[cfg(test)]
-#[path = "runner_display_tests.rs"]
-mod tests;

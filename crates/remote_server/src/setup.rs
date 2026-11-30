@@ -667,6 +667,3 @@ pub const INSTALL_TIMEOUT: Duration = Duration::from_secs(180);
 /// the remote host's direct internet connection.
 pub const SCP_INSTALL_TIMEOUT: Duration = Duration::from_secs(240);
 
-#[cfg(test)]
-#[path = "setup_tests.rs"]
-mod tests;

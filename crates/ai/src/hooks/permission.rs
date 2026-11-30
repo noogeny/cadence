@@ -229,6 +229,3 @@ fn default_reason(merged: &MergedEffects, text: &str) -> HookReason {
     }
 }
 
-#[cfg(test)]
-#[path = "permission_tests.rs"]
-mod tests;

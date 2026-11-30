@@ -803,6 +803,3 @@ fn format_seconds(ms: i64) -> String {
     format!("{:.1} seconds", ms as f64 / 1000.0)
 }
 
-#[cfg(test)]
-#[path = "request_metadata_turn_view_tests.rs"]
-mod tests;

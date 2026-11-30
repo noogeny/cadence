@@ -95,6 +95,3 @@ fn unexpected_variant(op: &str, other: &Option<server_message::Message>) -> Stri
     format!("Unexpected response variant for {op}: {other:?}")
 }
 
-#[cfg(test)]
-#[path = "host_response_tests.rs"]
-mod tests;

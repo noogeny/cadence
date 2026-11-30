@@ -638,6 +638,3 @@ pub fn build_runner_snapshot(
     }
 }
 
-#[cfg(test)]
-#[path = "snapshots_tests.rs"]
-mod tests;

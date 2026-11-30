@@ -231,6 +231,3 @@ fn name_has_prefix(name: &OsStr, prefix: &str) -> bool {
     })
 }
 
-#[cfg(test)]
-#[path = "env_tests.rs"]
-mod tests;

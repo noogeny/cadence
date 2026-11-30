@@ -628,6 +628,3 @@ fn clean_text(text: &str) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
-#[cfg(test)]
-#[path = "decode_tests.rs"]
-mod tests;

@@ -55,25 +55,79 @@ pub fn subagents_dir_for_session(cwd: &str, session_id: &str) -> Option<PathBuf>
 /// Snapshot of a Claude Code session's local title/summary and child subagents (read-only).
 #[derive(Debug, Clone, Default)]
 pub struct ClaudeSessionSnapshot {
+    pub session_id: Option<String>,
     pub title: Option<String>,
     pub subagents: Vec<CLIAgentSubagent>,
 }
 
-/// Scans a Claude Code session's local transcript title (`summary`/`custom-title`) and
-/// `subagents/` directory (strictly read-only).
+/// Scans a Claude Code session's local transcript title (`custom-title`/`ai-title`/`summary`)
+/// and `subagents/` directory (strictly read-only).
 pub fn scan_session_snapshot(
     cwd: Option<&str>,
     session_id: Option<&str>,
+    session_started_at: DateTime<Utc>,
     limit: usize,
 ) -> ClaudeSessionSnapshot {
-    let (Some(cwd), Some(session_id)) = (cwd, session_id) else {
+    let Some(cwd) = cwd else {
         return ClaudeSessionSnapshot::default();
     };
-    let title = read_claude_session_title(cwd, session_id);
-    let subagents = subagents_dir_for_session(cwd, session_id)
+    let resolved_session_id = session_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| resolve_latest_claude_session_id(cwd, session_started_at));
+    let Some(sid) = resolved_session_id else {
+        return ClaudeSessionSnapshot::default();
+    };
+    let title = read_claude_session_title(cwd, &sid);
+    let subagents = subagents_dir_for_session(cwd, &sid)
         .map(|dir| scan_subagents_in_dir(&dir, SystemTime::now(), limit))
         .unwrap_or_default();
-    ClaudeSessionSnapshot { title, subagents }
+    ClaudeSessionSnapshot {
+        session_id: Some(sid),
+        title,
+        subagents,
+    }
+}
+
+fn resolve_latest_claude_session_id(cwd: &str, session_started_at: DateTime<Utc>) -> Option<String> {
+    let home = dirs::home_dir()?;
+    let slug = claude_project_slug(cwd);
+    if slug.is_empty() {
+        return None;
+    }
+    let project_dir = home.join(".claude").join("projects").join(slug);
+    let entries = std::fs::read_dir(&project_dir).ok()?;
+    let min_mtime = SystemTime::from(session_started_at)
+        .checked_sub(Duration::from_secs(5))
+        .unwrap_or(SystemTime::UNIX_EPOCH);
+
+    let mut best: Option<(SystemTime, String)> = None;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let Some(sid) = name.strip_suffix(".jsonl") else {
+            continue;
+        };
+        if sid.is_empty() {
+            continue;
+        }
+        let Ok(mtime) = entry.metadata().and_then(|m| m.modified()) else {
+            continue;
+        };
+        if mtime < min_mtime {
+            continue;
+        }
+        if best.as_ref().is_none_or(|(best_t, _)| mtime > *best_t) {
+            best = Some((mtime, sid.to_owned()));
+        }
+    }
+    best.map(|(_, sid)| sid)
 }
 
 fn read_claude_session_title(cwd: &str, session_id: &str) -> Option<String> {
@@ -89,26 +143,62 @@ fn read_claude_session_title(cwd: &str, session_id: &str) -> Option<String> {
         .join(slug)
         .join(format!("{sid}.jsonl"));
     let content = std::fs::read_to_string(jsonl_path).ok()?;
+    parse_claude_session_title_from_jsonl(&content)
+}
 
-    // Prefer the latest explicit custom-title or summary line written by Claude Code.
+fn parse_claude_session_title_from_jsonl(content: &str) -> Option<String> {
+    let mut latest_custom_title: Option<String> = None;
+    let mut latest_ai_title: Option<String> = None;
+    let mut latest_summary: Option<String> = None;
+
+    // Scan newest-first and prefer explicit custom-title > ai-title > summary.
     for line in content.lines().rev() {
-        if !line.contains("\"summary\"") && !line.contains("\"custom-title\"") {
+        if !line.contains("\"custom-title\"")
+            && !line.contains("\"ai-title\"")
+            && !line.contains("\"summary\"")
+        {
             continue;
         }
         let Ok(val) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
         let kind = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
-        let candidate = match kind {
-            "custom-title" => val.get("customTitle").and_then(|v| v.as_str()),
-            "summary" => val.get("summary").and_then(|v| v.as_str()),
-            _ => None,
-        };
-        if let Some(title) = candidate.map(str::trim).filter(|s| !s.is_empty()) {
-            return Some(title.to_owned());
+        match kind {
+            "custom-title" if latest_custom_title.is_none() => {
+                if let Some(title) = val
+                    .get("customTitle")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    latest_custom_title = Some(title.to_owned());
+                    break;
+                }
+            }
+            "ai-title" if latest_ai_title.is_none() => {
+                if let Some(title) = val
+                    .get("aiTitle")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    latest_ai_title = Some(title.to_owned());
+                }
+            }
+            "summary" if latest_summary.is_none() => {
+                if let Some(title) = val
+                    .get("summary")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    latest_summary = Some(title.to_owned());
+                }
+            }
+            _ => {}
         }
     }
-    None
+    latest_custom_title.or(latest_ai_title).or(latest_summary)
 }
 
 /// Pure directory scanner for unit testing and production use.
@@ -234,5 +324,26 @@ mod tests {
         assert_eq!(results[1].id, "done1");
         assert!(!results[1].is_running);
         assert_eq!(results[1].name, "web-fetch");
+    }
+
+    #[test]
+    fn parses_ai_title_and_prefers_custom_title_over_ai_title_and_summary() {
+        let jsonl = concat!(
+            r#"{"type":"summary","summary":"Legacy summary"}"#, "\n",
+            r#"{"type":"ai-title","aiTitle":"三弟拉萨当前架构","sessionId":"s1"}"#, "\n",
+        );
+        assert_eq!(
+            parse_claude_session_title_from_jsonl(jsonl).as_deref(),
+            Some("三弟拉萨当前架构")
+        );
+
+        let with_custom = format!(
+            "{jsonl}{}\n",
+            r#"{"type":"custom-title","customTitle":"Cadence 架构梳理"}"#
+        );
+        assert_eq!(
+            parse_claude_session_title_from_jsonl(&with_custom).as_deref(),
+            Some("Cadence 架构梳理")
+        );
     }
 }

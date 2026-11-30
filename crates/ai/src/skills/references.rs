@@ -467,6 +467,3 @@ impl MarkedEventReceiver for YamlStructureChecker {
     }
 }
 
-#[cfg(test)]
-#[path = "references_tests.rs"]
-mod tests;

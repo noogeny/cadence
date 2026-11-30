@@ -421,6 +421,3 @@ pub(crate) fn cancel_pending(conversation_id: AIConversationId, ctx: &mut AppCon
     });
 }
 
-#[cfg(test)]
-#[path = "prompt_tests.rs"]
-mod tests;

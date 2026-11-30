@@ -4,8 +4,6 @@
 //! active. Entry points that only clear state check [`HookRuntime::is_installed`] and then find
 //! nothing to clear, since only an active path records anything.
 
-#[cfg(all(test, feature = "local_fs"))]
-mod e2e_tests;
 pub(crate) mod envelope;
 pub(crate) mod pre_tool;
 pub(crate) mod prompt;

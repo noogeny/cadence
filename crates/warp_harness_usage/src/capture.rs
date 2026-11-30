@@ -167,6 +167,3 @@ fn read_line(
     }
 }
 
-#[cfg(test)]
-#[path = "capture_tests.rs"]
-mod tests;

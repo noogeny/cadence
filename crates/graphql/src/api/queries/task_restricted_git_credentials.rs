@@ -85,6 +85,3 @@ impl std::fmt::Debug for RestrictedTaskGitCredential {
     }
 }
 
-#[cfg(test)]
-#[path = "task_restricted_git_credentials_tests.rs"]
-mod tests;

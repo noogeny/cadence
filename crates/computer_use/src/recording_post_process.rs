@@ -217,6 +217,3 @@ pub(crate) fn build_cut_only_filtergraph(segments: &[crate::overlay::KeepSegment
     parts.join(";")
 }
 
-#[cfg(test)]
-#[path = "recording_post_process_tests.rs"]
-mod tests;

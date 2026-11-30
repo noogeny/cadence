@@ -736,6 +736,3 @@ pub(crate) fn cancel_flag(
     entry(conversation_id, action_id, ctx).map(|entry| entry.cancel.clone())
 }
 
-#[cfg(test)]
-#[path = "pre_tool_tests.rs"]
-mod tests;

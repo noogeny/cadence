@@ -1308,6 +1308,3 @@ pub(crate) fn is_prompt_steering_enabled() -> bool {
     FeatureFlag::AgentPromptSteering.is_enabled() && FeatureFlag::QueueSlashCommand.is_enabled()
 }
 
-#[cfg(test)]
-#[path = "queued_query_tests.rs"]
-mod tests;

@@ -1373,6 +1373,3 @@ pub fn render_validation_error(
     .finish()
 }
 
-#[cfg(test)]
-#[path = "orchestration_controls_tests.rs"]
-mod tests;

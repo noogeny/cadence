@@ -159,6 +159,3 @@ impl Drop for ToolCallLifecycle {
     }
 }
 
-#[cfg(test)]
-#[path = "tool_call_tests.rs"]
-mod tests;

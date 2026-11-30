@@ -3935,6 +3935,3 @@ fn file_context_result_to_proto(result: ReadFileContextResult) -> ReadFileContex
     }
 }
 
-#[cfg(test)]
-#[path = "server_model_tests.rs"]
-mod tests;

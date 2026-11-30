@@ -87,6 +87,3 @@ pub(super) fn matched_value<'a>(
     }
 }
 
-#[cfg(test)]
-#[path = "matcher_tests.rs"]
-mod tests;

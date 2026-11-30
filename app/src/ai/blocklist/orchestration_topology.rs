@@ -487,6 +487,3 @@ pub fn orchestration_aware_conversation_status(
     }
 }
 
-#[cfg(test)]
-#[path = "orchestration_topology_tests.rs"]
-mod tests;

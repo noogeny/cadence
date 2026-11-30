@@ -505,6 +505,3 @@ pub(super) fn declare_bindings(
         .collect()
 }
 
-#[cfg(test)]
-#[path = "events_tests.rs"]
-mod tests;

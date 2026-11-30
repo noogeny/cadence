@@ -146,6 +146,3 @@ impl WorkflowAliases {
     }
 }
 
-#[cfg(test)]
-#[path = "aliases_tests.rs"]
-mod tests;

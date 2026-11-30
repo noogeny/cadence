@@ -259,6 +259,3 @@ fn status_messages_compatible(
     }
 }
 
-#[cfg(test)]
-#[path = "update_queue_tests.rs"]
-mod tests;

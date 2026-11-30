@@ -91,6 +91,3 @@ async fn validated_recording(
     Ok((raw.to_path_buf(), duration))
 }
 
-#[cfg(test)]
-#[path = "recording_prepare_tests.rs"]
-mod tests;

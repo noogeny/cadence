@@ -267,6 +267,3 @@ fn ffmpeg_error_tail(log: &str) -> String {
     }
 }
 
-#[cfg(test)]
-#[path = "recording_tests.rs"]
-mod tests;

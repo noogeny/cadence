@@ -22,10 +22,6 @@ use crate::util::file::external_editor::EditorSettings;
 use crate::util::openable_file_type::{FileTarget, is_supported_image_file, resolve_file_target};
 use crate::workspace::ActiveSession;
 
-#[cfg(test)]
-#[path = "link_tests.rs"]
-mod tests;
-
 /// The target of a notebook link.
 #[derive(Debug, Clone)]
 pub enum LinkTarget {

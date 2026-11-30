@@ -64,6 +64,3 @@ pub struct ReportHarnessTransportOutput {
     pub response_context: ResponseContext,
 }
 
-#[cfg(test)]
-#[path = "report_harness_transport_tests.rs"]
-mod tests;

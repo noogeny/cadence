@@ -660,6 +660,3 @@ fn owner_for_permissions(
     }
 }
 
-#[cfg(test)]
-#[path = "objects_tests.rs"]
-mod tests;

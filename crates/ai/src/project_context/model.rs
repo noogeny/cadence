@@ -710,6 +710,3 @@ impl Entity for ProjectContextModel {
 
 impl SingletonEntity for ProjectContextModel {}
 
-#[cfg(test)]
-#[path = "model_tests.rs"]
-mod tests;

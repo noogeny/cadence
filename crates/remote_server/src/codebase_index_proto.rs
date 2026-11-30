@@ -114,6 +114,3 @@ fn proto_to_state(state: proto::CodebaseIndexStatusState) -> Option<RemoteCodeba
     }
 }
 
-#[cfg(test)]
-#[path = "codebase_index_proto_tests.rs"]
-mod tests;

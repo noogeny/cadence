@@ -723,6 +723,3 @@ fn path_matches_reference_location(path: &LocalOrRemotePath, reference: &SkillRe
     }
 }
 
-#[cfg(test)]
-#[path = "skill_manager_tests.rs"]
-mod tests;

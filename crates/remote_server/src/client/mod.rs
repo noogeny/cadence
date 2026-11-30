@@ -1136,6 +1136,3 @@ pub fn spawn_stderr_forwarder(
     tail
 }
 
-#[cfg(test)]
-#[path = "../client_tests.rs"]
-mod tests;

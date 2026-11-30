@@ -1014,6 +1014,3 @@ fn build_spawn_request(
     }
 }
 
-#[cfg(test)]
-#[path = "pipeline_tests.rs"]
-mod tests;

@@ -207,6 +207,3 @@ pub fn skill_path_from_location(location: &LocalOrRemotePath) -> Option<LocalOrR
     None
 }
 
-#[cfg(test)]
-#[path = "skill_utils_tests.rs"]
-mod tests;

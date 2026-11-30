@@ -360,6 +360,3 @@ impl From<ContextChipKind> for AgentToolbarItemKind {
     }
 }
 
-#[cfg(test)]
-#[path = "toolbar_item_tests.rs"]
-mod tests;

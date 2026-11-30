@@ -280,108 +280,21 @@ cfg_if::cfg_if! {
         }
 
         fn mux_h264_to_mp4(
-            output_path: &Path,
-            h264_data: &[u8],
-            width: u32,
-            height: u32,
+            _output_path: &Path,
+            _h264_data: &[u8],
+            _width: u32,
+            _height: u32,
         ) -> anyhow::Result<()> {
-            use minimp4::Mp4Muxer;
-            use std::io::Cursor;
-
-            const TARGET_FPS: u32 = 15;
-
-            let mut mp4_buf = Cursor::new(Vec::new());
-            let mut muxer = Mp4Muxer::new(&mut mp4_buf);
-            muxer.init_video(
-                width as i32,
-                height as i32,
-                false,
-                "integration test recording",
-            );
-            muxer.write_video_with_fps(h264_data, TARGET_FPS);
-            muxer.close();
-
-            std::fs::write(output_path, mp4_buf.into_inner())?;
-            Ok(())
+            anyhow::bail!("MP4 video encoding removed in slimmed Cadence build")
         }
 
-        /// Encodes a batch of raw frames to H.264 on the calling (background)
-        /// thread. Writes results back into `SharedState` under the lock.
         fn encode_frame_batch(
-            frames: &[TimestampedFrame],
+            _frames: &[TimestampedFrame],
             inner: &Arc<Mutex<SharedState>>,
         ) {
-            use openh264::encoder::Encoder;
-            use openh264::formats::{RgbSliceU8, YUVBuffer};
-
-            const FRAME_DURATION_MS: u128 = 1000 / 15;
-
-            let mut encoder = match Encoder::new()
-                .context("CaptureRecorder: failed to create encoder on background thread")
-            {
-                Ok(e) => e,
-                Err(e) => {
-                    report_error!(e);
-                    if let Ok(mut s) = inner.lock() {
-                        s.encoding_in_progress = false;
-                    }
-                    return;
-                }
-            };
-
-            if let Some(first) = frames.first() {
-                let mut s = inner.lock().unwrap_or_else(|e| e.into_inner());
-                if s.dimensions.is_none() {
-                    s.dimensions = Some((first.frame.width, first.frame.height));
-                }
-            }
-
-            let mut prev_captured_at: Option<Instant> = None;
-            let mut batch_h264 = Vec::new();
-            let mut batch_encoded = 0u32;
-
-            for ts_frame in frames {
-                let width = ts_frame.frame.width;
-                let height = ts_frame.frame.height;
-                let rgb_data = pixel_data_to_rgb(&ts_frame.frame.data, ts_frame.frame.format);
-                let rgb_source = RgbSliceU8::new(&rgb_data, (width as usize, height as usize));
-                let yuv = YUVBuffer::from_rgb_source(rgb_source);
-
-                let repeat_count = if let Some(prev) = prev_captured_at {
-                    let gap_ms = ts_frame.captured_at.duration_since(prev).as_millis();
-                    (gap_ms / FRAME_DURATION_MS).max(1) as u32
-                } else {
-                    1
-                };
-                prev_captured_at = Some(ts_frame.captured_at);
-
-                for _ in 0..repeat_count {
-                    match encoder.encode(&yuv).context("CaptureRecorder: encode error") {
-                        Ok(bitstream) => {
-                            bitstream.write_vec(&mut batch_h264);
-                            batch_encoded += 1;
-                        }
-                        Err(e) => {
-                            report_error!(e);
-                            break;
-                        }
-                    }
-                }
-            }
-
-            {
-                let mut s = inner.lock().unwrap_or_else(|e| e.into_inner());
-                if !batch_h264.is_empty() {
-                    s.h264_buf.extend_from_slice(&batch_h264);
-                }
-                s.encoded_frame_count += batch_encoded;
+            if let Ok(mut s) = inner.lock() {
                 s.encoding_in_progress = false;
             }
-
-            log::info!(
-                "CaptureRecorder: background-encoded {batch_encoded} H.264 frames from {} raw frames",
-                frames.len()
-            );
         }
 
         fn pixel_data_to_rgb(data: &[u8], format: crate::platform::CapturedFrameFormat) -> Vec<u8> {

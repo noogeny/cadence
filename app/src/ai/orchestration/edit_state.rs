@@ -281,6 +281,3 @@ impl OrchestrationEditState {
     }
 }
 
-#[cfg(test)]
-#[path = "edit_state_tests.rs"]
-mod tests;

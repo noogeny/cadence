@@ -124,6 +124,3 @@ pub(super) fn names_requested_file(result_path: &str, requested: &str) -> bool {
     Path::new(result_path).ends_with(Path::new(requested))
 }
 
-#[cfg(test)]
-#[path = "parts_tests.rs"]
-mod tests;

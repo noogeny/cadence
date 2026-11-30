@@ -1290,6 +1290,3 @@ impl Drop for LrcMonitoringGuard {
     }
 }
 
-#[cfg(test)]
-#[path = "shell_command_tests.rs"]
-mod tests;

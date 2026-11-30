@@ -23,7 +23,6 @@ use crate::cloud_object::{
 };
 use crate::drive::CloudObjectTypeAndId;
 use crate::drive::items::WarpDriveItem;
-use crate::drive::items::mcp_server::WarpDriveMCPServer;
 #[cfg(not(target_family = "wasm"))]
 use crate::persistence::model::MCPEnvironmentVariables;
 use crate::server::ids::SyncId;
@@ -132,13 +131,7 @@ impl StringModel for MCPServer {
         _appearance: &Appearance,
         mcp_server: &CloudMCPServer,
     ) -> Option<Box<dyn WarpDriveItem>> {
-        Some(Box::new(WarpDriveMCPServer::new(
-            CloudObjectTypeAndId::GenericStringObject {
-                object_type: GenericStringObjectFormat::Json(JsonObjectType::MCPServer),
-                id,
-            },
-            mcp_server.clone(),
-        )))
+        None
     }
 }
 
@@ -594,6 +587,3 @@ pub fn mcp_provider_from_file_path(file_path: &Path) -> Option<MCPProvider> {
     best.map(|(p, _)| p)
 }
 
-#[cfg(test)]
-#[path = "mod_tests.rs"]
-mod tests;

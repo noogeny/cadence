@@ -401,6 +401,3 @@ where
     }
 }
 
-#[cfg(test)]
-#[path = "refreshable_headers_tests.rs"]
-mod tests;

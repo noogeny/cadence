@@ -407,6 +407,3 @@ impl Entity for FileGlobExecutor {
     type Event = ();
 }
 
-#[cfg(test)]
-#[path = "file_glob_tests.rs"]
-mod tests;

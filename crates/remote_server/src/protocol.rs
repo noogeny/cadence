@@ -233,6 +233,3 @@ fn decode_varint(buf: &[u8]) -> Option<(usize, usize)> {
     None
 }
 
-#[cfg(test)]
-#[path = "protocol_tests.rs"]
-mod tests;

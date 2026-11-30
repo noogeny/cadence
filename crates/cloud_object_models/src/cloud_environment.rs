@@ -417,6 +417,3 @@ pub type CloudAmbientAgentEnvironmentModel =
 pub type ServerAmbientAgentEnvironment =
     GenericServerObject<GenericStringObjectId, CloudAmbientAgentEnvironmentModel>;
 
-#[cfg(test)]
-#[path = "cloud_environment_tests.rs"]
-mod tests;

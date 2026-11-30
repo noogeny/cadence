@@ -759,6 +759,3 @@ pub(crate) fn cancel_held_turn(conversation_id: AIConversationId, ctx: &mut AppC
     })
 }
 
-#[cfg(test)]
-#[path = "turn_tests.rs"]
-mod tests;

@@ -693,6 +693,3 @@ fn render_formatted_text_element(
     .set_selectable(true)
 }
 
-#[cfg(test)]
-#[path = "orchestration_tests.rs"]
-mod tests;

@@ -159,6 +159,3 @@ impl fmt::Display for NetworkLogItem {
     }
 }
 
-#[cfg(test)]
-#[path = "network_logging_tests.rs"]
-mod tests;

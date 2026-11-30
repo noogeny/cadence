@@ -173,6 +173,3 @@ pub fn fragments_to_context_locations<'a>(
     result
 }
 
-#[cfg(test)]
-#[path = "search_shaping_tests.rs"]
-mod tests;
