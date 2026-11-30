@@ -144,6 +144,51 @@ pub struct SlashCommandModel {
 
 impl SlashCommandModel {
 
+
+    pub fn new(
+        buffer_model: &ModelHandle<InputBufferModel>,
+        ai_input_model: &ModelHandle<BlocklistAIInputModel>,
+        data_source: ModelHandle<GuiSlashCommandDataSource>,
+        ctx: &mut ModelContext<Self>,
+    ) -> Self {
+        ctx.subscribe_to_model(buffer_model, |me, _, event, ctx| {
+            me.handle_input_buffer_update(event, ctx);
+        });
+
+        if !FeatureFlag::AgentView.is_enabled() {
+            // In the old modality, slash commands are disabled in locked shell mode.
+            //
+            // In the new modality, slash commands _are_ accessible in the terminal view, which is
+            // in locked shell mode if NLD is disabled.
+            ctx.subscribe_to_model(ai_input_model, |me, _, event, ctx| match event {
+                BlocklistAIInputEvent::InputTypeChanged { config }
+                | BlocklistAIInputEvent::LockChanged { config } => {
+                    if config.is_locked {
+                        if config.is_shell() && !me.is_disabled() {
+                            let input_is_empty =
+                                me.input_buffer_model.as_ref(ctx).current_value().is_empty();
+                            me.disable_until_empty_buffer(input_is_empty, ctx);
+                        } else if !config.is_shell()
+                            && me.input_buffer_model.as_ref(ctx).current_value().is_empty()
+                        {
+                            me.lifecycle.input_changed(true, false);
+                            let old_state =
+                                std::mem::replace(&mut me.state, SlashCommandEntryState::None);
+                            ctx.emit(UpdatedSlashCommandModel { old_state });
+                        }
+                    }
+                }
+            });
+        }
+
+        Self {
+            input_buffer_model: buffer_model.clone(),
+            ai_input_model: ai_input_model.clone(),
+            data_source,
+            state: SlashCommandEntryState::None,
+            lifecycle: InputDrivenInlineMenuLifecycle::default(),
+        }
+    }
     /// Called by SlashCommandsMenu when menu is dismissed.
     /// Only `UserEscape` blocks future execution; `NoResults` allows it.
     pub fn disable(&mut self, ctx: &mut ModelContext<Self>) {

@@ -101,6 +101,21 @@ pub fn should_render_prompt_on_same_line(
     }
 }
 
+/// Returns `true` if the shell or AI prompt should be rendered using the editors
+/// `EditorDecoratorElements` API.
+///
+/// The AI prompt is unconditionally rendered above the input.
+pub fn should_render_prompt_using_editor_decorator_elements(
+    is_universal_developer_input: bool,
+    ai_input_model: &ModelHandle<BlocklistAIInputModel>,
+    model: &TerminalModel,
+    app: &AppContext,
+) -> bool {
+    should_render_prompt_on_same_line(is_universal_developer_input, model, app)
+        && (!ai_input_model.as_ref(app).is_ai_input_enabled()
+            || FeatureFlag::AgentView.is_enabled())
+}
+
 
 pub(in crate::terminal) struct PromptAndPadding {
     pub element: PromptAndPaddingElement,
@@ -180,6 +195,24 @@ impl fmt::Display for PromptSide {
 
 impl PromptRenderHelper {
 
+
+    pub(in crate::terminal) fn new(
+        sessions: ModelHandle<Sessions>,
+        prompt_view_handle: ViewHandle<PromptDisplay>,
+        prompt_selection_state_handle: SelectionHandle,
+        parent_view_id: EntityId,
+        input_render_state_model_handle: ModelHandle<InputRenderStateModel>,
+        ai_input_model: ModelHandle<BlocklistAIInputModel>,
+    ) -> Self {
+        Self {
+            sessions,
+            prompt_view: prompt_view_handle,
+            prompt_selection_state_handle,
+            prompt_parent_view_id: parent_view_id,
+            input_render_state_model_handle,
+            ai_input_model,
+        }
+    }
     pub fn prompt_view(&self) -> &ViewHandle<PromptDisplay> {
         &self.prompt_view
     }

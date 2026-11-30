@@ -53,6 +53,60 @@ pub struct InlineMenuPositioner {
 
 impl InlineMenuPositioner {
 
+
+    pub fn new(
+        suggestions_mode_model: &ModelHandle<InputSuggestionsModeModel>,
+        agent_view_controller: &ModelHandle<AgentViewController>,
+        terminal_content_position_id: String,
+        input_save_position_id: String,
+        size_info: SizeInfo,
+        window_id: WindowId,
+        ctx: &mut ModelContext<Self>,
+    ) -> Self {
+        let persisted_heights = InputSettings::as_ref(ctx)
+            .inline_menu_custom_content_heights
+            .value()
+            .clone();
+        ctx.subscribe_to_model(suggestions_mode_model, |me, _, _, ctx| {
+            let suggestions_mode_model = me.suggestions_mode_model.as_ref(ctx);
+            if suggestions_mode_model.is_inline_menu_open() {
+                if me.agent_view_controller.as_ref(ctx).is_active() {
+                    me.should_render_below_input = false;
+                } else {
+                    match *InputModeSettings::as_ref(ctx).input_mode {
+                        InputMode::PinnedToBottom => {
+                            me.should_render_below_input = false;
+                        }
+                        InputMode::PinnedToTop => me.should_render_below_input = true,
+                        InputMode::Waterfall => {
+                            let terminal_view_height = element_size_at_last_frame(
+                                &me.terminal_content_position_id,
+                                me.window_id,
+                                ctx,
+                            )
+                            .map(|size| size.y())
+                            .unwrap_or(me.size_info.pane_height_px().as_f32());
+
+                            me.should_render_below_input = terminal_view_height
+                                < me.inline_menu_height(ctx) + me.menu_frame_height(ctx);
+                        }
+                    }
+                }
+                ctx.emit(Updated::Repositioned);
+            }
+        });
+
+        Self {
+            size_info,
+            terminal_content_position_id,
+            input_save_position_id,
+            window_id,
+            suggestions_mode_model: suggestions_mode_model.clone(),
+            agent_view_controller: agent_view_controller.clone(),
+            should_render_below_input: false,
+            custom_content_heights: persisted_heights,
+        }
+    }
     /// Returns `true` if the inline menu should be rendered below the input, factoring in the
     /// current input position in the viewport and the available space above/below it.
     ///

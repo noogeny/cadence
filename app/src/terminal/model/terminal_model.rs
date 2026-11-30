@@ -1042,6 +1042,132 @@ impl TerminalModel {
         terminal_model
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn new_internal(
+        restored_blocks: Option<&[SerializedBlockListItem]>,
+        sizes: BlockSize,
+        colors: color::List,
+        event_proxy: ChannelEventListener,
+        background_executor: Arc<Background>,
+        should_show_bootstrap_block: bool,
+        should_show_in_band_command_blocks: bool,
+        should_show_memory_stats: bool,
+        honor_ps1: bool,
+        is_inverted: bool,
+        obfuscate_secrets: ObfuscateSecrets,
+        is_ai_ugc_telemetry_enabled: bool,
+        session_startup_path: Option<PathBuf>,
+        shell_state: ShellLaunchState,
+        shared_session_status: SharedSessionStatus,
+        is_dummy_cloud_mode_session: bool,
+    ) -> Self {
+        let alt_screen = AltScreen::new(
+            sizes.size,
+            0, /* max_scroll_limit */
+            event_proxy.clone(),
+            obfuscate_secrets,
+        );
+        let block_list = BlockList::new(
+            restored_blocks,
+            sizes,
+            event_proxy.clone(),
+            background_executor,
+            should_show_bootstrap_block,
+            should_show_in_band_command_blocks,
+            should_show_memory_stats,
+            honor_ps1,
+            is_inverted,
+            obfuscate_secrets,
+            is_ai_ugc_telemetry_enabled,
+        );
+
+        Self {
+            alt_screen,
+            is_input_dirty: false,
+            block_list,
+            lifecycle_coordinator: BlockLifecycleCoordinator::default(),
+            blocklist_has_been_cleared: false,
+            alt_screen_active: false,
+            title_stack: Vec::new(),
+            title: None,
+            custom_title: None,
+            colors,
+            override_colors: color::OverrideList::empty(),
+            event_proxy,
+            pending_ssh_wrapper_session: None,
+            pending_shell_launch_data: None,
+            active_shell_launch_data: None,
+            pending_session_info: None,
+            ignore_bootstrapping_messages: false,
+            session_startup_path,
+            is_receiving_in_band_command_output: IsReceivingInBandCommandOutput::No,
+            #[cfg(windows)]
+            ignore_reset_grid_after_in_band_generator: false,
+            is_receiving_completions_output: IsReceivingCompletionsOutput::No,
+            is_receiving_iterm_image_data: IsReceivingITermImageData::No,
+            is_receiving_kitty_image_data: IsReceivingKittyActionData::No,
+            did_receive_rc_file_dcs: None,
+            handled_exit: false,
+            pending_shell_recovery_status: None,
+            shell_replacement_pending: false,
+            env_var_collection_name: None,
+            shell_launch_state: shell_state,
+            obfuscate_secrets,
+            shared_session_status,
+            shared_session_source: None,
+            is_dummy_cloud_mode_session,
+            conversation_transcript_viewer_status: None,
+            ordered_terminal_events_for_shared_session_tx: None,
+            write_to_pty_events_for_shared_session_tx: None,
+            is_receiving_agent_conversation_replay: false,
+            notify_on_end_of_ssh_login: None,
+            is_receiving_hook: IsReceivingHook::No,
+            image_id_to_metadata: HashMap::new(),
+            // Start mid-way through the u32 range to avoid collisions
+            next_kitty_image_id: 2147483647,
+            registered_session_ids: HashSet::new(),
+            shell_process_info: None,
+        }
+    }
+
+    /// Creates a terminal model for a local terminal session.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        restored_blocks: Option<&[SerializedBlockListItem]>,
+        sizes: BlockSize,
+        colors: color::List,
+        event_proxy: ChannelEventListener,
+        background_executor: Arc<Background>,
+        should_show_bootstrap_block: bool,
+        should_show_in_band_command_blocks: bool,
+        should_show_memory_stats: bool,
+        honor_ps1: bool,
+        is_inverted: bool,
+        obfuscate_secrets: ObfuscateSecrets,
+        is_ai_ugc_telemetry_enabled: bool,
+        session_startup_path: Option<PathBuf>,
+        shell_state: ShellLaunchState,
+    ) -> Self {
+        Self::new_internal(
+            restored_blocks,
+            sizes,
+            colors,
+            event_proxy,
+            background_executor,
+            should_show_bootstrap_block,
+            should_show_in_band_command_blocks,
+            should_show_memory_stats,
+            honor_ps1,
+            is_inverted,
+            obfuscate_secrets,
+            is_ai_ugc_telemetry_enabled,
+            session_startup_path,
+            shell_state,
+            SharedSessionStatus::NotShared,
+            false,
+        )
+    }
+
 
 
     /// Creates a terminal model for a cloud mode pane before it has connected to a shared session.

@@ -211,6 +211,28 @@ impl AttachedReviewCommentTarget {
 impl AttachedReviewComment {
 
 
+
+    pub(crate) fn from_editor_review_comment(
+        comment: EditorReviewComment,
+        absolute_file_path: LocalOrRemotePath,
+        base: Option<DiffBase>,
+        head: Option<CurrentHead>,
+    ) -> AttachedReviewComment {
+        AttachedReviewComment {
+            id: comment.id,
+            content: comment.comment_content,
+            base,
+            head,
+            target: AttachedReviewCommentTarget::Line {
+                absolute_file_path,
+                line: comment.line,
+                content: comment.diff_content,
+            },
+            last_update_time: comment.last_update_time,
+            outdated: false,
+            origin: CommentOrigin::Native,
+        }
+    }
     pub fn origin(&self) -> &CommentOrigin {
         &self.origin
     }

@@ -73,6 +73,18 @@ pub struct InlineHistoryMenuDataSource {
 
 impl InlineHistoryMenuDataSource {
 
+
+    pub fn new(
+        terminal_view_id: EntityId,
+        active_session: ModelHandle<ActiveSession>,
+        agent_view_controller: ModelHandle<AgentViewController>,
+    ) -> Self {
+        Self {
+            terminal_view_id,
+            active_session,
+            agent_view_controller,
+        }
+    }
     fn build_agent_view_results(
         &self,
         query: &Query,

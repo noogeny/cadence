@@ -1398,6 +1398,489 @@ impl PaneGroup {
         }
     }
 
+    /// Restores the pane tree with the given snapshot. This returns the restored
+    /// pane tree structure as well as the focus state.
+    #[allow(clippy::too_many_arguments)]
+    fn restore_pane_tree(
+        root: PaneNodeSnapshot,
+        block_lists: Arc<HashMap<PaneUuid, Vec<SerializedBlockListItem>>>,
+        resources: TerminalViewResources,
+        ctx: &mut ViewContext<PaneGroup>,
+        pane_contents: &mut HashMap<PaneId, Box<dyn AnyPaneContent>>,
+        user_default_shell_unsupported_banner_model_handle: ModelHandle<BannerState>,
+        view_size: Vector2F,
+        model_event_sender: Option<SyncSender<ModelEvent>>,
+        deferred_panes: &mut Vec<(PaneId, LeafSnapshot)>,
+        pending_ambient_restorations: &mut Vec<(AmbientAgentTaskId, PaneId)>,
+    ) -> anyhow::Result<(PaneData, InitialFocus)> {
+        match root {
+            PaneNodeSnapshot::Leaf(leaf) => Self::restore_pane_leaf(
+                leaf,
+                block_lists,
+                resources,
+                ctx,
+                pane_contents,
+                user_default_shell_unsupported_banner_model_handle,
+                view_size,
+                model_event_sender,
+                deferred_panes,
+                pending_ambient_restorations,
+            ),
+            PaneNodeSnapshot::Branch(pane) => {
+                let mut len = 0;
+                let mut nodes = Vec::new();
+                let mut focus = InitialFocus::default();
+
+                let num_children = pane.children.len() as f32;
+                let total_divider_size = tree::get_divider_thickness() * (num_children - 1.);
+                let view_size = match pane.direction {
+                    app_state::SplitDirection::Vertical => vec2f(
+                        view_size.x(),
+                        (view_size.y() - total_divider_size) / num_children,
+                    ),
+                    app_state::SplitDirection::Horizontal => vec2f(
+                        (view_size.x() - total_divider_size) / num_children,
+                        view_size.y(),
+                    ),
+                };
+
+                for (flex, node) in pane.children {
+                    match PaneGroup::restore_pane_tree(
+                        node,
+                        block_lists.clone(),
+                        resources.clone(),
+                        ctx,
+                        pane_contents,
+                        user_default_shell_unsupported_banner_model_handle.clone(),
+                        view_size,
+                        model_event_sender.clone(),
+                        deferred_panes,
+                        pending_ambient_restorations,
+                    ) {
+                        Ok((child, child_focus)) => {
+                            len += child.len();
+                            nodes.push((flex.into(), child.root));
+
+                            focus.merge(child_focus);
+                        }
+                        Err(err) => {
+                            log::warn!("Unable to restore child pane: {err:#}");
+                        }
+                    }
+                }
+
+                if nodes.is_empty() {
+                    anyhow::bail!("All child panes were invalid");
+                }
+
+                let axis = pane.direction;
+                Ok((PaneData::new_branch(axis.into(), nodes, len), focus))
+            }
+        }
+    }
+
+    /// Restores a single leaf pane from a snapshot.
+    #[allow(clippy::too_many_arguments)]
+    fn restore_pane_leaf(
+        leaf: LeafSnapshot,
+        block_lists: Arc<HashMap<PaneUuid, Vec<SerializedBlockListItem>>>,
+        resources: TerminalViewResources,
+        ctx: &mut ViewContext<PaneGroup>,
+        pane_contents: &mut HashMap<PaneId, Box<dyn AnyPaneContent>>,
+        user_default_shell_unsupported_banner_model_handle: ModelHandle<BannerState>,
+        view_size: Vector2F,
+        model_event_sender: Option<SyncSender<ModelEvent>>,
+        #[cfg_attr(not(feature = "local_fs"), allow(unused_variables, clippy::ptr_arg))]
+        deferred_panes: &mut Vec<(PaneId, LeafSnapshot)>,
+        pending_ambient_restorations: &mut Vec<(AmbientAgentTaskId, PaneId)>,
+    ) -> anyhow::Result<(PaneData, InitialFocus)> {
+        let custom_vertical_tabs_title = leaf.custom_vertical_tabs_title.clone();
+        let result = match leaf.contents {
+            LeafContents::AIDocument(_) => {
+                // Defer AI document pane restoration until after terminal panes are restored.
+                // We do this because the terminal view seeds the AIDocumentModel as part of
+                // conversation restoration, and the AIDocumentView requires the data to already
+                // exist in the AIDocumentModel. In practice, this will work most of the time
+                // because the AIDocumentView is usually in the same tab as the terminal view containing
+                // the conversation data.
+                // TODO (roland): this is not ideal. If the AIDocumentView is moved to an earlier tab
+                // than the terminal view with the data, the data won't exist when the AIDocumentView is restored. Right now
+                // the AIDocumentView handles this case and renders with an empty buffer until the data is restored.
+                // But if the AIDocumentView is leftover after the terminal view containing the conversation
+                // is closed, the data would never be loaded because the conversation is never restored.
+                let pane_id = PaneId::deferred_placeholder_pane_id();
+                let is_focused = leaf.is_focused;
+                deferred_panes.push((pane_id, leaf));
+                let focus = InitialFocus {
+                    focused_pane: is_focused.then_some(pane_id),
+                    active_session: None,
+                };
+                Ok((PaneData::new(pane_id), focus))
+            }
+            LeafContents::Terminal(terminal_snapshot) => {
+                let uuid = PaneUuid(terminal_snapshot.uuid.clone());
+                let block_list = block_lists.get(&uuid);
+
+                let chosen_shell = terminal_snapshot
+                    .shell_launch_data
+                    .as_ref()
+                    .and_then(|shell| {
+                        if FeatureFlag::ShellSelector.is_enabled() {
+                            AvailableShells::as_ref(ctx).get_from_shell_launch_data(shell)
+                        } else {
+                            None
+                        }
+                    });
+
+                let startup_directory = terminal_snapshot
+                    .cwd
+                    .map(PathBuf::from)
+                    .filter(|path| path.is_dir());
+
+                // Filter conversation IDs to only include those that have task messages
+                // and are not entirely passive (ignored suggestions).
+                // This prevents showing the "Previous session" banner when there's nothing to restore
+                // and avoids restoring passive code diffs that the user never acted on.
+                let filtered_conversation_ids: Vec<AIConversationId> = terminal_snapshot
+                    .conversation_ids_to_restore
+                    .iter()
+                    .filter(|&conversation_id| {
+                        RestoredAgentConversations::handle(ctx).update(ctx, |store, _| {
+                            store
+                                .get_conversation(conversation_id)
+                                .is_some_and(|persisted_conv| {
+                                    // Filter conversations that contain no tasks.
+                                    if persisted_conv.all_tasks().next().is_none() {
+                                        return false;
+                                    }
+
+                                    // Filter conversations that are entirely passive.
+                                    !persisted_conv.is_entirely_passive()
+                                })
+                        })
+                    })
+                    .copied()
+                    .collect();
+
+                let conversation_restoration = {
+                    let conversations = RestoredAgentConversations::handle(ctx)
+                        .update(ctx, |store, _| {
+                            store.take_conversations(&filtered_conversation_ids)
+                        });
+                    vec1::Vec1::try_from_vec(conversations)
+                        .ok()
+                        .map(
+                            |conversations| ConversationRestorationInNewPaneType::Startup {
+                                conversations,
+                                active_conversation_id: terminal_snapshot.active_conversation_id,
+                            },
+                        )
+                };
+                let (terminal_view, terminal_manager) = PaneGroup::create_session(
+                    startup_directory,
+                    HashMap::new(),
+                    uuid.0.as_slice(),
+                    IsSharedSessionCreator::No,
+                    resources,
+                    block_list,
+                    conversation_restoration,
+                    user_default_shell_unsupported_banner_model_handle,
+                    view_size,
+                    model_event_sender.clone(),
+                    chosen_shell,
+                    terminal_snapshot.input_config,
+                    ctx,
+                );
+
+                let terminal_view_id = terminal_view.id();
+
+                let pane_data = TerminalPane::new(
+                    uuid.0,
+                    terminal_manager,
+                    terminal_view,
+                    model_event_sender,
+                    ctx,
+                );
+
+                let terminal_pane_id = pane_data.terminal_pane_id();
+                let pane_id = terminal_pane_id.into();
+                pane_contents.insert(pane_id, Box::new(pane_data));
+
+                if let Some(llm_override) = &terminal_snapshot.llm_model_override
+                    && let Ok(llm_id) = serde_json::from_str::<LLMId>(llm_override)
+                {
+                    log::info!("Selecting base agent model {llm_id} (from terminal snapshot)");
+                    let scope = ResolvedTeamScope::from_scope(
+                        &UserWorkspaces::as_ref(ctx).team_context_for_view(ctx),
+                    );
+                    LLMPreferences::handle(ctx).update(ctx, |llm_prefs, ctx| {
+                        llm_prefs.update_preferred_agent_mode_llm(
+                            &scope,
+                            &llm_id,
+                            terminal_view_id,
+                            ctx,
+                        );
+                    });
+                }
+
+                if let Some(profile_id) = &terminal_snapshot.active_profile_id {
+                    let profiles_model = AIExecutionProfilesModel::as_ref(ctx);
+
+                    if profiles_model.get_profile_by_id(profile_id, ctx).is_some() {
+                        AIExecutionProfilesModel::handle(ctx).update(ctx, |profiles_model, ctx| {
+                            profiles_model.set_active_profile(
+                                terminal_view_id,
+                                profile_id.clone(),
+                                ctx,
+                            );
+                        });
+                        log::info!(
+                            "Restored active profile {profile_id:?} for terminal {terminal_view_id:?}"
+                        );
+                    } else {
+                        log::warn!(
+                            "Failed to restore active profile for terminal {terminal_view_id:?}"
+                        );
+                    }
+                }
+
+                let focus = InitialFocus {
+                    focused_pane: leaf.is_focused.then_some(pane_id),
+                    active_session: terminal_snapshot.is_active.then_some(terminal_pane_id),
+                };
+
+                Ok((PaneData::new(pane_id), focus))
+            }
+            LeafContents::Notebook(snapshot) => {
+                let pane: Box<dyn AnyPaneContent + 'static> = match snapshot {
+                    NotebookPaneSnapshot::LocalFileNotebook { path } => Box::new(FilePane::new(
+                        path.map(LocalOrRemotePath::Local),
+                        None,
+                        #[cfg(feature = "local_fs")]
+                        None,
+                        ctx,
+                    )),
+                };
+
+                let pane_id = pane.as_pane().id();
+                pane_contents.insert(pane_id, pane);
+                let focus = InitialFocus {
+                    focused_pane: leaf.is_focused.then_some(pane_id),
+                    active_session: None,
+                };
+
+                Ok((PaneData::new(pane_id), focus))
+            }
+            #[cfg(feature = "local_fs")]
+            LeafContents::Code(snapshot) => {
+                let CodePaneSnapShot::Local {
+                    tabs,
+                    active_tab_index,
+                    source,
+                } = snapshot;
+
+                let Some(source) = source.filter(|s: &CodeSource| s.is_restorable()) else {
+                    return Err(anyhow::anyhow!(
+                        "Skipping code pane with non-restorable source"
+                    ));
+                };
+
+                let code_view = ctx.add_typed_action_view(move |ctx| {
+                    CodeView::restore(&tabs, active_tab_index, source, ctx)
+                });
+                let pane = CodePane::from_view(code_view, ctx);
+                let pane_id = pane.id();
+                pane_contents.insert(pane_id, Box::new(pane));
+                let focus = InitialFocus {
+                    focused_pane: leaf.is_focused.then_some(pane_id),
+                    active_session: None,
+                };
+                Ok((PaneData::new(pane_id), focus))
+            }
+            #[cfg(not(feature = "local_fs"))]
+            LeafContents::Code(_) => Err(anyhow::anyhow!(
+                "Code pane restoration not supported on this platform"
+            )),
+
+            LeafContents::Settings(snapshot) => {
+                let pane: Box<dyn AnyPaneContent + 'static> = match snapshot {
+                    SettingsPaneSnapshot::Local {
+                        current_page,
+                        search_query,
+                    } => Box::new(SettingsPane::new(
+                        current_page,
+                        search_query.as_deref(),
+                        ctx.window_id(),
+                        ctx,
+                    )),
+                };
+
+                let pane_id = pane.as_pane().id();
+                pane_contents.insert(pane_id, pane);
+                let focus = InitialFocus {
+                    focused_pane: leaf.is_focused.then_some(pane_id),
+                    active_session: None,
+                };
+                Ok((PaneData::new(pane_id), focus))
+            }
+            LeafContents::AIFact(snapshot) => {
+                if !FeatureFlag::AIRules.is_enabled() {
+                    return Err(anyhow::anyhow!("AI fact pane not enabled"));
+                }
+                let pane: Box<dyn AnyPaneContent + 'static> = match snapshot {
+                    AIFactPaneSnapshot::Personal => Box::new(AIFactPane::new(ctx)),
+                };
+                let pane_id = pane.as_pane().id();
+                pane_contents.insert(pane_id, pane);
+                let focus = InitialFocus {
+                    focused_pane: leaf.is_focused.then_some(pane_id),
+                    active_session: None,
+                };
+                Ok((PaneData::new(pane_id), focus))
+            }
+            LeafContents::AmbientAgent(snapshot) => {
+                let task_data = snapshot.task_id.map(|task_id| {
+                    let task = AgentConversationsModel::handle(ctx).update(ctx, |model, ctx| {
+                        model.get_or_async_fetch_task_data(&task_id, ctx)
+                    });
+                    (task_id, task)
+                });
+
+                let restore_kind = match &task_data {
+                    Some((task_id, Some(_))) => {
+                        match AgentConversationsModel::resolve_open_action(
+                            AgentConversationNavigationSubject::Entry(
+                                AgentConversationEntryId::AmbientRun(*task_id),
+                            ),
+                            None,
+                            ctx,
+                        ) {
+                            Some(WorkspaceAction::OpenOrAttachAmbientAgentConversation {
+                                session_id,
+                                ..
+                            }) => AmbientRestoreKind::SharedSession { session_id },
+                            // Transcript viewer and other non-session actions depend on conversation metadata from
+                            // BlocklistAIHistoryModel, which is loaded asynchronously.
+                            // Defer to the pending-restoration handler so it can retry once that metadata arrives.
+                            _ => task_data
+                                .as_ref()
+                                .map(|(tid, _)| AmbientRestoreKind::PendingRestoration {
+                                    task_id: *tid,
+                                })
+                                .unwrap_or(AmbientRestoreKind::NewCloudConversation),
+                        }
+                    }
+                    Some((task_id, None)) => {
+                        AmbientRestoreKind::PendingRestoration { task_id: *task_id }
+                    }
+                    None => AmbientRestoreKind::NewCloudConversation,
+                };
+
+                let mut pending_task: Option<AmbientAgentTaskId> = None;
+                let (terminal_view, terminal_manager) = match restore_kind {
+                    AmbientRestoreKind::SharedSession { session_id } => {
+                        Self::create_shared_session_viewer(
+                            session_id, resources, view_size,
+                            true, // enable_orchestration_polling
+                            true, // is_ambient_agent
+                            ctx,
+                        )
+                    }
+                    AmbientRestoreKind::PendingRestoration { task_id } => {
+                        let (view, manager) = Self::create_loading_terminal_manager_and_view(
+                            resources,
+                            view_size,
+                            ctx.window_id(),
+                            ctx,
+                        );
+                        pending_task = Some(task_id);
+                        (view, manager)
+                    }
+                    AmbientRestoreKind::NewCloudConversation => {
+                        Self::create_ambient_agent_terminal(resources, view_size, ctx)
+                    }
+                };
+
+                let pane_data = TerminalPane::new(
+                    snapshot.uuid,
+                    terminal_manager,
+                    terminal_view,
+                    model_event_sender,
+                    ctx,
+                );
+                let terminal_pane_id = pane_data.terminal_pane_id();
+                let pane_id = terminal_pane_id.into();
+                pane_contents.insert(pane_id, Box::new(pane_data));
+
+                if let Some(task_id) = pending_task {
+                    // Defer restoration to after the task data is loaded.
+                    pending_ambient_restorations.push((task_id, pane_id));
+                }
+
+                let focus = InitialFocus {
+                    focused_pane: leaf.is_focused.then_some(pane_id),
+                    active_session: None,
+                };
+                Ok((PaneData::new(pane_id), focus))
+            }
+            LeafContents::CodeReview(_) => {
+                Err(anyhow::anyhow!("Code review panes are no longer supported"))
+            }
+            LeafContents::ExecutionProfileEditor | LeafContents::CustomRouterEditor => {
+                // Editor panes are not restored from persistence.
+                Err(anyhow::anyhow!("Can't restore editor panes"))
+            }
+            LeafContents::NetworkLog => {
+                // Network log panes are intentionally not restored. Two
+                // reasons:
+                //
+                // 1. The in-memory log starts empty on each launch, so a
+                //    restored pane would display a blank editor anyway.
+                // 2. More importantly, persisting the pane's contents would
+                //    effectively regress back to a persisted, on-disk
+                //    network log (via the SQLite app-state database) on app
+                //    shutdown, defeating the purpose of moving the log off
+                //    disk in the first place.
+                //
+                // `save_pane_state` in `persistence/sqlite.rs` skips network
+                // log panes entirely, so reaching this arm indicates a
+                // programmer error on the persistence side. Users reopen the
+                // pane on demand via Privacy settings or the keybinding.
+                Err(anyhow::anyhow!(
+                    "Network log pane should not have been persisted, as it cannot be restored"
+                ))
+            }
+            LeafContents::GetStarted => {
+                if !FeatureFlag::GetStartedTab.is_enabled() {
+                    Err(anyhow::anyhow!("GetStarted pane not supported"))
+                } else {
+                    let pane: Box<dyn AnyPaneContent + 'static> =
+                        Box::new(GetStartedPane::new(ctx));
+                    let pane_id = pane.as_pane().id();
+                    pane_contents.insert(pane_id, pane);
+                    let focus = InitialFocus {
+                        focused_pane: leaf.is_focused.then_some(pane_id),
+                        active_session: None,
+                    };
+                    Ok((PaneData::new(pane_id), focus))
+                }
+            }
+        };
+
+        if let (Ok((pane_data, _)), Some(title)) = (&result, custom_vertical_tabs_title.as_deref())
+            && let PaneNode::Leaf(pane_id) = &pane_data.root
+            && let Some(pane) = pane_contents.get(pane_id)
+        {
+            pane.as_pane()
+                .pane_configuration()
+                .update(ctx, |configuration, ctx| {
+                    configuration.set_custom_vertical_tabs_title(title, ctx);
+                });
+        }
+
+        result
+    }
+
 
 
     #[cfg_attr(not(feature = "local_fs"), allow(unused_variables, unused_mut))]
@@ -2225,6 +2708,116 @@ impl PaneGroup {
             active_session: Some(terminal_pane_id),
         };
         (PaneData::new(pane_id), focus)
+    }
+
+    /// Constructs a new [`PaneGroup`] with a layout that adheres
+    /// to the specification of the provided [`PanesLayout`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_panes_layout(
+        tips_completed: ModelHandle<TipsCompleted>,
+        user_default_shell_unsupported_banner_model_handle: ModelHandle<BannerState>,
+        server_api: Arc<ServerApi>,
+        panes_layout: PanesLayout,
+        block_lists: Arc<HashMap<PaneUuid, Vec<SerializedBlockListItem>>>,
+        model_event_sender: Option<SyncSender<ModelEvent>>,
+        ctx: &mut ViewContext<Self>,
+    ) -> Self {
+        let unsupported_banner_model_handle =
+            user_default_shell_unsupported_banner_model_handle.clone();
+        let model_event_sender_clone = model_event_sender.clone();
+
+        // Shared container so pending ambient restorations collected inside the
+        // layout closure can be accessed after `new_internal` returns.
+        let pending_ambient = Rc::new(RefCell::new(Vec::new()));
+        let pending_ambient_for_closure = pending_ambient.clone();
+
+        let initial_layout = move |resources,
+                                   pane_contents: &mut HashMap<PaneId, Box<dyn AnyPaneContent>>,
+                                   pane_history: &mut Vec<PaneId>,
+                                   view_bounds: RectF,
+                                   ctx: &mut ViewContext<Self>| {
+            match panes_layout {
+                PanesLayout::Template(template) => Self::pane_tree_from_template(
+                    template,
+                    resources,
+                    ctx,
+                    pane_contents,
+                    true, // initialize as the leftmost pane
+                    unsupported_banner_model_handle,
+                    view_bounds.size(),
+                    model_event_sender_clone,
+                ),
+                PanesLayout::Snapshot(panes_snapshot) => {
+                    let mut deferred_panes = Vec::new();
+                    let mut pending_restorations = Vec::new();
+                    let result = Self::restore_pane_tree(
+                        *panes_snapshot,
+                        block_lists,
+                        resources.clone(),
+                        ctx,
+                        pane_contents,
+                        unsupported_banner_model_handle.clone(),
+                        view_bounds.size(),
+                        model_event_sender_clone.clone(),
+                        &mut deferred_panes,
+                        &mut pending_restorations,
+                    )
+                    .unwrap_or_else(|err| {
+                        log::warn!("Error restoring pane tree: {err:#}");
+                        Self::initial_single_terminal_pane(
+                            NewTerminalOptions::default(),
+                            resources,
+                            unsupported_banner_model_handle,
+                            view_bounds,
+                            model_event_sender_clone,
+                            pane_contents,
+                            pane_history,
+                            ctx,
+                        )
+                    });
+
+                    *pending_ambient_for_closure.borrow_mut() = pending_restorations;
+
+                    Self::process_deferred_panes(deferred_panes, result, pane_contents, ctx)
+                }
+                PanesLayout::SingleTerminal(options) => Self::initial_single_terminal_pane(
+                    *options,
+                    resources,
+                    unsupported_banner_model_handle,
+                    view_bounds,
+                    model_event_sender_clone,
+                    pane_contents,
+                    pane_history,
+                    ctx,
+                ),
+                PanesLayout::AmbientAgent => Self::initial_ambient_agent_pane(
+                    resources,
+                    view_bounds,
+                    model_event_sender_clone,
+                    pane_contents,
+                    pane_history,
+                    ctx,
+                ),
+            }
+        };
+
+        let mut pane_group = Self::new_internal(
+            tips_completed,
+            user_default_shell_unsupported_banner_model_handle,
+            server_api,
+            model_event_sender.clone(),
+            Box::new(initial_layout),
+            ctx,
+        );
+
+        // The closure has now run — register any pending ambient restorations
+        // that need to wait for task data from the server.
+        let pending = pending_ambient.take();
+        if !pending.is_empty() {
+            pane_group.register_pending_ambient_restorations(pending, ctx);
+        }
+
+        pane_group
     }
 
 
@@ -4055,6 +4648,120 @@ impl PaneGroup {
         });
     }
 
+    // Instantiate the terminal view with the given parameters. Note that the active
+    // session path here needs to be a valid os path otherwise the app will crash.
+    // Environment variables are merged into the default environment for the terminal process,
+    // and do not completely replace it.
+    #[allow(clippy::too_many_arguments, unused_variables)]
+    fn create_session(
+        startup_directory: Option<PathBuf>,
+        mut env_vars: HashMap<OsString, OsString>,
+        terminal_session_uuid: &[u8],
+        is_shared_session: IsSharedSessionCreator,
+        resources: TerminalViewResources,
+        restored_blocks: Option<&Vec<SerializedBlockListItem>>,
+        conversation_restoration: Option<ConversationRestorationInNewPaneType>,
+        user_default_shell_unsupported_banner_model_handle: ModelHandle<BannerState>,
+        initial_size: Vector2F,
+        model_event_sender: Option<SyncSender<ModelEvent>>,
+        chosen_shell: Option<AvailableShell>,
+        initial_input_config: Option<InputConfig>,
+        ctx: &mut ViewContext<Self>,
+    ) -> (
+        ViewHandle<TerminalView>,
+        ModelHandle<Box<dyn TerminalManager>>,
+    ) {
+        add_session_focus_env_vars(&mut env_vars, terminal_session_uuid);
+
+        cfg_if::cfg_if! {
+            if #[cfg(feature = "remote_tty")] {
+                let terminal_init = RemoteTtyTerminalManager::create_model(
+                    resources,
+                    initial_size,
+                    model_event_sender,
+                    ctx.window_id(),
+                    initial_input_config,
+                    ctx,
+                );
+                let terminal_manager = terminal_init.manager;
+                let terminal_view = terminal_init.view;
+            } else if #[cfg(feature = "local_tty")] {
+                let all_restored_blocks =
+                    terminal_view_restored_blocks(restored_blocks, &conversation_restoration);
+                let has_conversation_restoration = matches!(
+                    &conversation_restoration,
+                    Some(
+                        ConversationRestorationInNewPaneType::Startup { .. }
+                            | ConversationRestorationInNewPaneType::Historical { .. }
+                    )
+                );
+                let is_historical = matches!(
+                    &conversation_restoration,
+                    Some(ConversationRestorationInNewPaneType::Historical { .. })
+                );
+                let should_use_live_appearance = conversation_restoration
+                    .as_ref()
+                    .map(|restoration| restoration.should_use_live_appearance())
+                    .unwrap_or(false);
+                let has_restored_command_blocks = all_restored_blocks
+                    .as_ref()
+                    .is_some_and(|blocks| !blocks.is_empty());
+                let model_event_sender_for_surface = model_event_sender.clone();
+                let window_id = ctx.window_id();
+                let terminal_init = LocalTtyTerminalManager::<TerminalView>::create_model(
+                    startup_directory,
+                    env_vars,
+                    is_shared_session,
+                    all_restored_blocks.as_ref(),
+                    user_default_shell_unsupported_banner_model_handle,
+                    initial_size,
+                    model_event_sender,
+                    chosen_shell,
+                    ctx,
+                    |surface_init, ctx| {
+                        create_terminal_view_surface(
+                            TerminalViewSurfaceConfig {
+                                resources,
+                                model_event_sender: model_event_sender_for_surface,
+                                window_id,
+                                initial_input_config,
+                                conversation_restoration,
+                                has_conversation_restoration,
+                                is_historical,
+                                should_use_live_appearance,
+                                has_restored_command_blocks,
+                            },
+                            surface_init,
+                            ctx,
+                        )
+                    },
+                );
+                let terminal_manager = terminal_init.manager;
+                let terminal_view = terminal_init.surface;
+            } else {
+                use crate::terminal::{ShellLaunchState, shell::{ShellName, ShellType}};
+
+                let terminal_init = MockTerminalManager::create_model(
+                    ShellLaunchState::ShellSpawned {
+                        available_shell: chosen_shell,
+                        display_name: ShellName::blank(),
+                        shell_type: ShellType::Zsh
+                    },
+                    resources,
+                    None,
+                    conversation_restoration,
+                    initial_size,
+                    ctx.window_id(),
+                    ctx,
+                );
+                let terminal_manager = terminal_init.manager;
+                let terminal_view = terminal_init.view;
+            }
+        }
+
+        (terminal_view, terminal_manager)
+    }
+
 
     /// `is_ambient_agent` controls whether the resulting [`TerminalView`] is
     /// constructed with an `ambient_agent_view_model` up front. Pass `true` when
@@ -4214,6 +4921,248 @@ impl PaneGroup {
         let _ = self.add_pane(direction, base_pane_id, Box::new(pane_data), true, ctx);
 
         pane_id
+    }
+
+    /// Replaces a loading pane with a real terminal pane that has a conversation restored.
+    /// Returns true if replacement was successful.
+    pub fn replace_loading_pane_with_terminal(
+        &mut self,
+        loading_pane_id: PaneId,
+        cloud_conversation: CloudConversationData,
+        ctx: &mut ViewContext<Self>,
+    ) -> bool {
+        if FeatureFlag::HandoffCloudCloud.is_enabled()
+            && let Some(task_id) = Self::ambient_agent_task_id(&cloud_conversation)
+        {
+            return self.replace_loading_pane_with_restored_ambient_cloud_mode_pane(
+                loading_pane_id,
+                cloud_conversation,
+                task_id,
+                ctx,
+            );
+        }
+        let restoration = match cloud_conversation {
+            CloudConversationData::Oz(conversation) => {
+                ConversationRestorationInNewPaneType::Historical {
+                    conversation: *conversation,
+                    should_use_live_appearance: true,
+                    ambient_agent_task_id: None,
+                }
+            }
+            CloudConversationData::CLIAgent(cli_conversation) => {
+                if !FeatureFlag::AgentHarness.is_enabled() {
+                    log::warn!("AgentHarness flag is disabled; ignoring CLI agent conversation");
+                    return false;
+                }
+                ConversationRestorationInNewPaneType::HistoricalCLIAgent {
+                    conversation: *cli_conversation,
+                    should_use_live_appearance: true,
+                }
+            }
+        };
+
+        // Get the initial working directory from the restored conversation.
+        let startup_directory = restoration
+            .initial_working_directory()
+            .map(PathBuf::from)
+            .filter(|path| path.is_dir());
+
+        let uuid = Uuid::new_v4();
+        let resources = TerminalViewResources {
+            tips_completed: self.tips_completed.clone(),
+            server_api: self.server_api.clone(),
+            model_event_sender: self.model_event_sender.clone(),
+        };
+
+        let view_bounds = Self::estimated_view_bounds(ctx);
+        let (view, terminal_manager) = PaneGroup::create_session(
+            startup_directory,
+            HashMap::new(),
+            uuid.as_bytes(),
+            IsSharedSessionCreator::No,
+            resources,
+            None,
+            Some(restoration),
+            self.user_default_shell_unsupported_banner_model_handle
+                .clone(),
+            view_bounds.size(),
+            self.model_event_sender.clone(),
+            None, // chosen_shell
+            None, // initial_input_config
+            ctx,
+        );
+
+        let pane_data = TerminalPane::new(
+            uuid.as_bytes().to_vec(),
+            terminal_manager,
+            view,
+            self.model_event_sender.clone(),
+            ctx,
+        );
+
+        // Use replace_pane to swap loading pane with new terminal pane
+        self.replace_pane(loading_pane_id, pane_data, false, ctx)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_session(
+        &mut self,
+        direction: Direction,
+        base_pane_id_for_split: Option<PaneId>,
+        base_pane_id_for_context: Option<TerminalPaneId>,
+        chosen_shell: Option<AvailableShell>,
+        conversation_restoration: Option<ConversationRestorationInNewPaneType>,
+        ctx: &mut ViewContext<Self>,
+    ) -> TerminalPaneId {
+        self.add_session_with_default_session_mode_behavior(
+            direction,
+            base_pane_id_for_split,
+            base_pane_id_for_context,
+            chosen_shell,
+            conversation_restoration,
+            DefaultSessionModeBehavior::Apply,
+            ctx,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn add_session_with_default_session_mode_behavior(
+        &mut self,
+        direction: Direction,
+        base_pane_id_for_split: Option<PaneId>,
+        base_pane_id_for_context: Option<TerminalPaneId>,
+        chosen_shell: Option<AvailableShell>,
+        conversation_restoration: Option<ConversationRestorationInNewPaneType>,
+        default_session_mode_behavior: DefaultSessionModeBehavior,
+        ctx: &mut ViewContext<Self>,
+    ) -> TerminalPaneId {
+        // If restoring a conversation, use its startup working directory if it exists.
+        // For forks this is the conversation's latest working directory so the
+        // fork continues where the source conversation left off.
+        let startup_directory_from_conversation = conversation_restoration
+            .as_ref()
+            .and_then(|restoration| restoration.startup_working_directory())
+            .map(PathBuf::from)
+            .filter(|path| path.is_dir());
+
+        let startup_directory = startup_directory_from_conversation.or_else(|| {
+            let ignore_custom_startup_directory =
+                self.should_ignore_custom_startup_directory(&chosen_shell, ctx);
+
+            let initial_directory_from_current_session =
+                self.startup_path_for_new_session(base_pane_id_for_context, ctx);
+
+            SessionSettings::handle(ctx).read(ctx, |settings, _ctx| {
+                settings
+                    .working_directory_config
+                    .initial_directory_for_new_session(
+                        NewSessionSource::SplitPane,
+                        initial_directory_from_current_session,
+                        ignore_custom_startup_directory,
+                    )
+            })
+        });
+        self.add_session_in_directory(
+            direction,
+            base_pane_id_for_split,
+            chosen_shell,
+            startup_directory,
+            conversation_restoration,
+            default_session_mode_behavior,
+            ctx,
+        )
+    }
+
+    /// Creates a new terminal session and wraps it in a `TerminalPane`.
+    /// This is the shared session-creation boilerplate used by both
+    /// `add_session_in_directory` and `insert_terminal_pane_hidden_for_child_agent`.
+    #[allow(clippy::too_many_arguments)]
+    fn create_terminal_pane_data(
+        &self,
+        startup_directory: Option<PathBuf>,
+        env_vars: HashMap<OsString, OsString>,
+        is_shared_session_creator: IsSharedSessionCreator,
+        chosen_shell: Option<AvailableShell>,
+        conversation_restoration: Option<ConversationRestorationInNewPaneType>,
+        ctx: &mut ViewContext<Self>,
+    ) -> (TerminalPane, ViewHandle<TerminalView>) {
+        let uuid = Uuid::new_v4();
+        let resources = TerminalViewResources {
+            tips_completed: self.tips_completed.clone(),
+            server_api: self.server_api.clone(),
+            model_event_sender: self.model_event_sender.clone(),
+        };
+
+        let view_bounds = Self::estimated_view_bounds(ctx);
+        let (view, terminal_manager) = PaneGroup::create_session(
+            startup_directory,
+            env_vars,
+            uuid.as_bytes(),
+            is_shared_session_creator,
+            resources,
+            None,
+            conversation_restoration,
+            self.user_default_shell_unsupported_banner_model_handle
+                .clone(),
+            view_bounds.size(),
+            self.model_event_sender.clone(),
+            chosen_shell,
+            None,
+            ctx,
+        );
+
+        let pane_data = TerminalPane::new(
+            uuid.as_bytes().to_vec(),
+            terminal_manager,
+            view.clone(),
+            self.model_event_sender.clone(),
+            ctx,
+        );
+
+        (pane_data, view)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn add_session_in_directory(
+        &mut self,
+        direction: Direction,
+        base_pane_id: Option<PaneId>,
+        chosen_shell: Option<AvailableShell>,
+        startup_directory: Option<PathBuf>,
+        conversation_restoration: Option<ConversationRestorationInNewPaneType>,
+        default_session_mode_behavior: DefaultSessionModeBehavior,
+        ctx: &mut ViewContext<Self>,
+    ) -> TerminalPaneId {
+        let should_immediately_enter_agent_view = matches!(
+            default_session_mode_behavior,
+            DefaultSessionModeBehavior::Apply
+        ) && conversation_restoration.is_none()
+            && AISettings::as_ref(ctx).default_session_mode(ctx) == DefaultSessionMode::Agent;
+
+        let (pane_data, view) = self.create_terminal_pane_data(
+            startup_directory,
+            HashMap::new(),
+            IsSharedSessionCreator::No,
+            chosen_shell,
+            conversation_restoration,
+            ctx,
+        );
+        let new_pane_id = pane_data.terminal_pane_id();
+
+        let _ = self.add_pane(direction, base_pane_id, Box::new(pane_data), true, ctx);
+
+        // Enter agent view if default session mode is Agent and AI is enabled
+        if should_immediately_enter_agent_view {
+            view.update(ctx, |terminal_view, ctx| {
+                terminal_view.enter_agent_view_for_new_conversation(
+                    None,
+                    AgentViewEntryOrigin::DefaultSessionMode,
+                    ctx,
+                );
+            });
+        }
+
+        new_pane_id
     }
 
 

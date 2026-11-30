@@ -435,6 +435,71 @@ pub struct ServerApi {
 impl ServerApi {
 
 
+
+    fn new(
+        auth_state: Arc<AuthState>,
+        event_sender: async_channel::Sender<AuthEvent>,
+        agent_source: Option<ai::AgentSource>,
+        iap_state: Option<Arc<IapState>>,
+        ctx: &mut ModelContext<ServerApiProvider>,
+    ) -> Self {
+        let mut client = http_client::Client::new();
+        let mut external_client = http_client::Client::new_external();
+        let iap_token_provider = iap_state.map(|state| {
+            client.set_iap_token_provider(state.clone());
+            state as Arc<dyn http_client::iap::IapTokenProvider>
+        });
+        let telemetry_api = TelemetryApi::new();
+        if ContextFlag::NetworkLogConsole.is_enabled() {
+            NetworkLogModel::handle(ctx).update(ctx, |model, model_ctx| {
+                model.install_on_clients([&mut client, &mut external_client], model_ctx);
+            });
+        }
+        Self::new_with_parts(
+            Arc::new(client),
+            Arc::new(external_client),
+            auth_state,
+            event_sender,
+            agent_source,
+            iap_token_provider,
+            telemetry_api,
+        )
+    }
+
+    fn new_with_parts(
+        client: Arc<http_client::Client>,
+        external_client: Arc<http_client::Client>,
+        auth_state: Arc<AuthState>,
+        event_sender: async_channel::Sender<AuthEvent>,
+        agent_source: Option<ai::AgentSource>,
+        iap_token_provider: Option<Arc<dyn http_client::iap::IapTokenProvider>>,
+        telemetry_api: TelemetryApi,
+    ) -> Self {
+        let graphql_routing = GraphqlRoutingConfig {
+            #[cfg(feature = "agent_mode_evals")]
+            path_prefix: Some("/agent-mode-evals".to_string()),
+            #[cfg(not(feature = "agent_mode_evals"))]
+            path_prefix: None,
+        };
+        let authenticated_graphql = AuthenticatedGraphqlConfig::default();
+        let base_client = Arc::new(BaseClient::new(
+            client,
+            external_client,
+            auth_state,
+            event_sender,
+            agent_source.map(|source| source.as_str().to_string()),
+            graphql_routing,
+            authenticated_graphql,
+            iap_token_provider,
+        ));
+
+        Self {
+            base_client,
+            telemetry_api,
+            last_server_time: Arc::new(Mutex::new(None)),
+            session_message_task: Mutex::new(None),
+        }
+    }
     #[cfg(any(test, all(feature = "tui", feature = "test-util")))]
     fn new_for_test() -> Self {
         let (tx, _) = async_channel::unbounded();
@@ -1121,6 +1186,64 @@ pub struct ServerApiProvider {
 
 impl ServerApiProvider {
 
+
+    /// Constructs a new ServerApiProvider.
+    #[cfg_attr(target_family = "wasm", allow(unused_variables))]
+    pub fn new(
+        auth_state: Arc<AuthState>,
+        agent_source: Option<ai::AgentSource>,
+        iap_state: Option<Arc<IapState>>,
+        ctx: &mut ModelContext<Self>,
+    ) -> Self {
+        let (event_sender, event_receiver) = async_channel::bounded(10);
+
+        let server_api = ServerApi::new(
+            auth_state.clone(),
+            event_sender,
+            agent_source,
+            iap_state,
+            ctx,
+        );
+
+        ctx.spawn_stream_local(
+            event_receiver,
+            move |_, event, ctx| {
+                match event {
+                    AuthEvent::UserAccountDisabled => {
+                        // We dispatch a global action here because the log out code requires
+                        // `server_api`, causing a circular model reference panic when it calls
+                        // `ServerApiProvider` to get access.
+                        // TODO: We should remove this pattern where `ServerApiProvider` responds
+                        // to events; it's prone to these sorts of circular reference issues.
+                        ctx.dispatch_global_action("app:log_out", ());
+                    }
+                    AuthEvent::NeedsReauth => {
+                        // AuthManager depends on a reference to ServerApi, so ServerApi can't easily
+                        // hold a ref to AuthManager. To get around this, we emit an event on ServerApi
+                        // and handle calling the AuthManager here instead.
+                        AuthManager::handle(ctx).update(ctx, |auth_manager, ctx| {
+                            auth_manager.set_needs_reauth(true, ctx);
+                        });
+                    }
+                    AuthEvent::IapChallengeReceived => {
+                        IapManager::handle(ctx)
+                            .update(ctx, |manager, ctx| manager.handle_challenge(ctx));
+                    }
+                    // Re-emit the event for subscribers.
+                    // TODO: we probably want a different type for the event emitted to subscribers
+                    // from the one that's used for the async channel.
+                    _ => ctx.emit(event),
+                }
+            },
+            |_, _| {},
+        );
+        let server_api = Arc::new(server_api);
+        let auth_client = Arc::new(AuthClientImpl::new(server_api.base_client.clone()));
+        Self {
+            server_api,
+            auth_client,
+        }
+    }
     /// Constructs a new SeverApiProvider for tests.
     #[cfg(any(test, all(feature = "tui", feature = "test-util")))]
     pub fn new_for_test() -> Self {

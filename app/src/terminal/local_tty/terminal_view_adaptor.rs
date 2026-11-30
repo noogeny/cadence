@@ -169,6 +169,32 @@ pub(crate) struct TerminalViewSurfaceConfig {
 }
 
 
+
+/// Resolves the block list used by the GUI `TerminalView` surface.
+pub(crate) fn terminal_view_restored_blocks(
+    restored_blocks: Option<&Vec<SerializedBlockListItem>>,
+    conversation_restoration: &Option<ConversationRestorationInNewPaneType>,
+) -> Option<Vec<SerializedBlockListItem>> {
+    restored_blocks
+        .filter(|blocks| !blocks.is_empty())
+        .cloned()
+        .or_else(|| match conversation_restoration {
+            Some(ConversationRestorationInNewPaneType::Historical { conversation, .. })
+            | Some(ConversationRestorationInNewPaneType::Forked { conversation, .. }) => {
+                Some(conversation.to_serialized_blocklist_items())
+            }
+            Some(ConversationRestorationInNewPaneType::Startup { conversations, .. }) => {
+                let mut items: Vec<_> = conversations
+                    .iter()
+                    .flat_map(|c| c.to_serialized_blocklist_items())
+                    .collect();
+                // Because there are multiple conversations that may have interleaved timestamps, we need to sort by start_ts
+                items.sort_by_key(|item| item.start_ts());
+                if items.is_empty() { None } else { Some(items) }
+            }
+            _ => None,
+        })
+}
 /// Creates the GUI terminal surface and its manager-owned post-wiring closure.
 pub(crate) fn create_terminal_view_surface(
     config: TerminalViewSurfaceConfig,

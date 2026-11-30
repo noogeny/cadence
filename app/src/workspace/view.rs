@@ -4275,6 +4275,32 @@ impl Workspace {
         });
     }
 
+    /// Notifies the agent views model and notifications model that a terminal view gained focus.
+    fn notify_terminal_focus_change(
+        &self,
+        focused_terminal_view_id: Option<EntityId>,
+        ambient_agent_task_id: Option<AmbientAgentTaskId>,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let window_id = ctx.window_id();
+        ActiveAgentViewsModel::handle(ctx).update(ctx, |model, ctx| {
+            model.handle_pane_focus_change(
+                window_id,
+                focused_terminal_view_id,
+                ambient_agent_task_id,
+                ctx,
+            );
+        });
+        if let Some(terminal_view_id) = focused_terminal_view_id {
+            let is_active_window = ctx.windows().active_window() == Some(ctx.window_id());
+            if is_active_window {
+                AgentNotificationsModel::handle(ctx).update(ctx, |model, ctx| {
+                    model.mark_items_from_terminal_view_read(terminal_view_id, ctx);
+                });
+            }
+        }
+    }
+
 
 
     /// Change the active tab index. This must be used instead of setting `self.active_tab_index`
@@ -10595,6 +10621,109 @@ impl Workspace {
         ctx.notify();
     }
 
+    fn add_new_session_tab_with_default_mode(
+        &mut self,
+        new_session_source: NewSessionSource,
+        previous_session_window_id: Option<WindowId>,
+        chosen_shell: Option<AvailableShell>,
+        conversation_restoration: Option<ConversationRestorationInNewPaneType>,
+        hide_homepage: bool,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        self.add_new_session_tab_internal_with_default_session_mode_behavior(
+            new_session_source,
+            previous_session_window_id,
+            chosen_shell,
+            conversation_restoration,
+            hide_homepage,
+            DefaultSessionModeBehavior::Apply,
+            ctx,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn add_new_session_tab_internal_with_default_session_mode_behavior(
+        &mut self,
+        new_session_source: NewSessionSource,
+        previous_session_window_id: Option<WindowId>,
+        chosen_shell: Option<AvailableShell>,
+        conversation_restoration: Option<ConversationRestorationInNewPaneType>,
+        hide_homepage: bool,
+        default_session_mode_behavior: DefaultSessionModeBehavior,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        // Check if we should default to agent mode (only for new sessions, not restorations)
+        let should_enter_agent_view = matches!(
+            default_session_mode_behavior,
+            DefaultSessionModeBehavior::Apply
+        ) && conversation_restoration.is_none()
+            && AISettings::as_ref(ctx).default_session_mode(ctx) == DefaultSessionMode::Agent;
+        #[cfg(feature = "local_tty")]
+        let is_docker_sandbox = chosen_shell
+            .as_ref()
+            .is_some_and(AvailableShell::is_docker_sandbox);
+        #[cfg(not(feature = "local_tty"))]
+        let is_docker_sandbox = {
+            let _ = chosen_shell.as_ref();
+            false
+        };
+
+        // If restoring a conversation, use its startup working directory if it exists.
+        // For forks this is the conversation's latest working directory so the
+        // fork continues where the source conversation left off.
+        let startup_directory_from_conversation = conversation_restoration
+            .as_ref()
+            .and_then(|restoration| restoration.startup_working_directory())
+            .map(PathBuf::from)
+            .filter(|path| path.is_dir());
+
+        let startup_directory = startup_directory_from_conversation.or_else(|| {
+            self.get_new_tab_startup_directory(
+                new_session_source,
+                previous_session_window_id,
+                chosen_shell.as_ref(),
+                ctx,
+            )
+        });
+
+        self.add_tab_with_pane_layout(
+            PanesLayout::SingleTerminal(Box::new(NewTerminalOptions {
+                shell: chosen_shell,
+                initial_directory: startup_directory,
+                conversation_restoration,
+                hide_homepage,
+                ..Default::default()
+            })),
+            Arc::new(HashMap::new()),
+            None, /*custom_tab_title*/
+            ctx,
+        );
+
+        #[cfg(all(feature = "local_tty", not(target_family = "wasm")))]
+        if is_docker_sandbox {
+            match self
+                .active_tab_pane_group()
+                .as_ref(ctx)
+                .active_session_view(ctx)
+            {
+                Some(terminal_view) => {
+                    TerminalView::initialize_docker_sandbox_environment(&terminal_view, ctx);
+                }
+                _ => {
+                    log::warn!(
+                        "Could not find docker sandbox terminal view after creating new tab"
+                    );
+                }
+            }
+        }
+        #[cfg(not(all(feature = "local_tty", not(target_family = "wasm"))))]
+        let _ = is_docker_sandbox;
+        // If the default session mode is Agent and AI is enabled, enter agent view
+        if should_enter_agent_view {
+            self.enter_agent_view_on_active_tab(ctx);
+        }
+    }
+
 
 
     /// Enters agent view with a new conversation on the active tab's terminal.
@@ -10640,6 +10769,105 @@ impl Workspace {
                 };
                 (insert_idx, active_group_id)
             }
+        }
+    }
+
+    pub fn add_tab_with_pane_layout(
+        &mut self,
+        panes_layout: PanesLayout,
+        block_lists: Arc<HashMap<PaneUuid, Vec<SerializedBlockListItem>>>,
+        custom_tab_title: Option<String>,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        // Remember whether the left panel was open on the current active pane group
+        // before creating a new active pane group.
+        let left_panel_was_open = if self.tabs.is_empty() {
+            false
+        } else {
+            self.active_tab_pane_group().as_ref(ctx).left_panel_open
+        };
+
+        // Capture the active tab's colors before creating the new tab.
+        let active_tab = self.tabs.get(self.active_tab_index);
+        let active_tab_selected_color = active_tab.map(|tab| tab.selected_color);
+        let active_tab_default_color = active_tab.and_then(|tab| tab.default_directory_color);
+
+        let is_new_terminal = matches!(panes_layout, PanesLayout::SingleTerminal(_));
+        let is_restoration = matches!(panes_layout, PanesLayout::Snapshot(_));
+        let new_pane_group = ctx.add_typed_action_view(|ctx| {
+            let mut pane_group = PaneGroup::new_with_panes_layout(
+                self.tips_completed.clone(),
+                self.user_default_shell_unsupported_banner_model_handle
+                    .clone(),
+                self.server_api.clone(),
+                panes_layout,
+                block_lists,
+                self.model_event_sender.clone(),
+                ctx,
+            );
+            if let Some(title) = custom_tab_title {
+                pane_group.set_title(&title, ctx);
+            }
+            pane_group
+        });
+
+        ctx.subscribe_to_view(&new_pane_group, move |me, pane_group, event, ctx| {
+            me.handle_file_tree_event(pane_group, event, ctx)
+        });
+
+        // Compute where the new tab goes and whether it inherits a group, then
+        // insert it. An empty workspace has no active tab to key off of, so it
+        // takes index 0 with no group; otherwise position and group membership
+        // follow the `NewTabPlacement` setting.
+        let (insert_idx, inherited_group_id) = if self.tab_count() == 0 {
+            (0, None)
+        } else {
+            self.new_tab_index_and_group(ctx)
+        };
+        self.tabs.insert(insert_idx, TabData::new(new_pane_group));
+        self.tab_mru_order
+            .push(self.tabs[insert_idx].pane_group.id());
+        self.activate_tab_internal(insert_idx, ctx);
+
+        // Inherit the active tab's group membership (skipped for top-level tabs).
+        if let Some(group_id) = inherited_group_id {
+            let new_idx = self.active_tab_index;
+            if let Some(new_tab) = self.tabs.get_mut(new_idx) {
+                new_tab.group_id = Some(group_id);
+            }
+            self.expand_tab_group(group_id, ctx);
+        }
+
+        if !is_restoration {
+            if *TabSettings::as_ref(ctx).preserve_active_tab_color.value()
+                && let Some(SelectedTabColor::Color(color)) = active_tab_selected_color
+            {
+                self.tabs[self.active_tab_index].selected_color = SelectedTabColor::Color(color);
+            }
+
+            // preserve the current tab's default directory color when the new tab inherits the working directory
+            // (otherwise the new tab's color flashes from no-color to default color during bootstrapping).
+            if FeatureFlag::DirectoryTabColors.is_enabled() && is_new_terminal {
+                let wd_config = &SessionSettings::as_ref(ctx).working_directory_config;
+                let inherits_cwd = wd_config.config_for_source(NewSessionSource::Tab).mode
+                    == WorkingDirectoryMode::PreviousDir
+                    || wd_config.config_for_source(NewSessionSource::Window).mode
+                        == WorkingDirectoryMode::PreviousDir;
+                if inherits_cwd && let Some(color) = active_tab_default_color {
+                    self.tabs[self.active_tab_index].default_directory_color = Some(color);
+                }
+            }
+        }
+
+        // If the previous tab's left panel was open, maintain that state with the new tab
+        // (unless we're restoring the tab from a persisted snapshot).
+        if FeatureFlag::AgentViewConversationListView.is_enabled()
+            && !is_restoration
+            && left_panel_was_open
+        {
+            self.active_tab_pane_group().update(ctx, |pg, ctx| {
+                pg.set_left_panel_open(true, ctx);
+            });
         }
     }
 

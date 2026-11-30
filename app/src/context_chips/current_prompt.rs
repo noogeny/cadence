@@ -277,6 +277,69 @@ impl CurrentPrompt {
         }
     }
 
+    /// This is used to subscribe to an editor view (i.e. in the input) whose buffer
+    /// we'd like to use to update chip state.
+    pub fn subscribe_to_input_editor(
+        &mut self,
+        editor: ViewHandle<EditorView>,
+        agent_view_controller: ModelHandle<AgentViewController>,
+        terminal_view_id: EntityId,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        self.agent_view_controller = Some(agent_view_controller.downgrade());
+        self.terminal_view_id = Some(terminal_view_id);
+
+        ctx.subscribe_to_model(&agent_view_controller, |me, _, _, ctx| {
+            me.update_states_with_new_context(ctx);
+        });
+
+        ctx.subscribe_to_model(
+            &CLIAgentSessionsModel::handle(ctx),
+            move |me, _, event, ctx| {
+                if event.terminal_view_id() == terminal_view_id {
+                    me.update_states_with_new_context(ctx);
+                }
+            },
+        );
+        ctx.subscribe_to_model(&AISettings::handle(ctx), |me, _, event, ctx| {
+            if matches!(
+                event,
+                AISettingsChangedEvent::ShouldRenderCLIAgentToolbar { .. }
+            ) {
+                me.update_states_with_new_context(ctx);
+            }
+        });
+        // A WeakViewHandle is used here to avoid leaking the terminal model
+        let weak_editor_handle = editor.downgrade();
+        ctx.subscribe_to_view(&editor, move |me, _, _, ctx| {
+            if !me.active(ctx) {
+                return;
+            }
+            let Some(editor) = weak_editor_handle.upgrade(ctx) else {
+                return;
+            };
+
+            let latest_context = me.latest_context.clone();
+            if let Some(context) = latest_context
+                && let Some(session_id) = context.active_block_metadata.session_id()
+            {
+                let session = me
+                    .sessions
+                    .update(ctx, |sessions, _| sessions.get(session_id));
+
+                if let Some(session) = session {
+                    let buffer_text = editor.as_ref(ctx).buffer_text(ctx);
+                    for (kind, state) in me.states.iter_mut() {
+                        state.should_render = kind.should_render(&buffer_text, session.aliases());
+                    }
+                    ctx.notify();
+                }
+            }
+        });
+
+        self.update_states_with_new_context(ctx);
+    }
+
 
     pub fn snapshot(&self) -> HashMap<ContextChipKind, Option<ChipValue>> {
         self.states

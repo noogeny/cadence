@@ -74,6 +74,27 @@ pub struct SkillSelectorDataSource {
 impl SkillSelectorDataSource {
 
 
+
+    pub fn new(
+        active_session: ModelHandle<ActiveSession>,
+        terminal_view_id: EntityId,
+        ambient_agent_view_model: Option<ModelHandle<AmbientAgentViewModel>>,
+        ctx: &mut ModelContext<Self>,
+    ) -> Self {
+        ctx.subscribe_to_model(&active_session, |_, _, event, ctx| match event {
+            // Emit event so the mixer can re-run its query with the new pwd
+            ActiveSessionEvent::UpdatedPwd | ActiveSessionEvent::Bootstrapped => {
+                ctx.emit(UpdatedAvailableSkills);
+            }
+        });
+
+        Self {
+            active_session,
+            terminal_view_id,
+            include_bundled: false,
+            ambient_agent_view_model,
+        }
+    }
     /// True when the pane is a cloud agent pane (viewer, disconnected follow-up, or read-only
     /// tombstone). Skills invoke locally and must be hidden for any cloud pane since running a
     /// skill locally is disconnected from the remote session.

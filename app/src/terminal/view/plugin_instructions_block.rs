@@ -79,6 +79,92 @@ impl PluginInstructionsBlock {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn render_step(
+        &self,
+        index: usize,
+        description: &str,
+        command: &str,
+        executable: bool,
+        link: Option<&str>,
+        handles: CodeSnippetButtonHandles,
+        app: &AppContext,
+    ) -> Box<dyn Element> {
+        let appearance = Appearance::handle(app).as_ref(app);
+        let theme = appearance.theme();
+
+        let step_number = render_step_number(index + 1, appearance);
+
+        let desc_element: Box<dyn Element> = if let Some(url) = link {
+            let fragments = vec![
+                FormattedTextFragment::plain_text(format!("{description} ")),
+                FormattedTextFragment::hyperlink("Learn more", url),
+            ];
+            let formatted = FormattedText::new(vec![FormattedTextLine::Line(fragments)]);
+            FormattedTextElement::new(
+                formatted,
+                14.,
+                appearance.ui_font_family(),
+                appearance.monospace_font_family(),
+                theme.nonactive_ui_text_color().into_solid(),
+                Default::default(),
+            )
+            .with_hyperlink_font_color(theme.accent().into())
+            .register_default_click_handlers_with_action_support(|hyperlink, _evt, app| {
+                if let HyperlinkLens::Url(url) = hyperlink {
+                    app.open_url(url);
+                }
+            })
+            .finish()
+        } else {
+            Text::new(description.to_owned(), appearance.ui_font_family(), 14.)
+                .with_color(theme.nonactive_ui_text_color().into_solid())
+                .finish()
+        };
+
+        let title_row = Flex::row()
+            .with_spacing(12.)
+            .with_cross_axis_alignment(CrossAxisAlignment::Start)
+            .with_child(step_number)
+            .with_child(Expanded::new(1., desc_element).finish())
+            .finish();
+
+        let mut column = Flex::column().with_spacing(8.);
+        column.add_child(title_row);
+
+        if !command.is_empty() {
+            let code_block = render_code_block_plain(
+                command,
+                Box::new(iter::empty()),
+                CodeBlockOptions {
+                    on_open: None,
+                    on_execute: if executable {
+                        Some(Box::new(move |code, ctx| {
+                            ctx.dispatch_typed_action(WorkspaceAction::RunCommand(code));
+                        }))
+                    } else {
+                        None
+                    },
+                    on_copy: Some(Box::new(move |_code, ctx| {
+                        ctx.dispatch_typed_action(PluginInstructionsBlockAction::CopyCommand(
+                            index,
+                        ));
+                    })),
+                    on_insert: None,
+                    footer_element: None,
+                    mouse_handles: Some(handles),
+                    file_path: None,
+                },
+                true,
+                app,
+                None,
+            );
+            column.add_child(Container::new(code_block).with_padding_left(40.).finish());
+        }
+
+        column.finish()
+    }
+
 }
 
 impl Entity for PluginInstructionsBlock {

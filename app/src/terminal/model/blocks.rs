@@ -94,6 +94,21 @@ pub struct RichContentItem {
 impl RichContentItem {
 
 
+
+    pub fn new(
+        content_type: Option<RichContentType>,
+        view_id: EntityId,
+        agent_view_conversation_id: Option<AIConversationId>,
+        should_hide: bool,
+    ) -> Self {
+        Self::new_with_agent_transcript_user_query(
+            content_type,
+            view_id,
+            agent_view_conversation_id,
+            should_hide,
+            false,
+        )
+    }
     #[cfg(test)]
     pub fn new_for_test(
         content_type: Option<RichContentType>,
@@ -578,6 +593,36 @@ impl<'a> SharedSessionScrollbackBlocks<'a> {
 
 impl BlockList {
 
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        restored_blocks: Option<&[SerializedBlockListItem]>,
+        sizes: BlockSize,
+        event_proxy: ChannelEventListener,
+        background_executor: Arc<Background>,
+        show_warp_bootstrap_input: bool,
+        show_in_band_command_blocks: bool,
+        show_memory_stats: bool,
+        honor_ps1: bool,
+        is_inverted: bool,
+        obfuscate_secrets: ObfuscateSecrets,
+        is_ai_ugc_telemetry_enabled: bool,
+    ) -> Self {
+        let mut block_list = Self::new_internal(
+            sizes,
+            event_proxy,
+            background_executor,
+            show_warp_bootstrap_input,
+            show_in_band_command_blocks,
+            show_memory_stats,
+            honor_ps1,
+            is_inverted,
+            obfuscate_secrets,
+            is_ai_ugc_telemetry_enabled,
+        );
+        block_list.initialize(restored_blocks);
+        block_list
+    }
     /// Creates a `BlockList` ready to add restored blocks.
     /// Note that at this point, there is no default block yet.
     ///
@@ -652,6 +697,41 @@ impl BlockList {
             pinned_to_bottom: None,
             is_executing_oz_environment_startup_commands: false,
         }
+    }
+
+    /// Must be called before the model is used. Even if no blocks are to be restored,
+    /// this is necessary in the BlockList lifecycle.
+    fn initialize(&mut self, restored_blocks: Option<&[SerializedBlockListItem]>) {
+        if let Some(restored_blocks) = restored_blocks {
+            self.is_restored_session = true;
+
+            let mut processor = Processor::new();
+
+            self.restored_session_ts = restored_blocks.last().and_then(|item| match item {
+                SerializedBlockListItem::Command { block } => block.completed_ts,
+            });
+
+            for block in restored_blocks {
+                match block {
+                    SerializedBlockListItem::Command { block } => {
+                        // For session-restoration, we only want to restore blocks
+                        // that were completed.
+                        if block.start_ts.is_some() && block.completed_ts.is_some() {
+                            self.restore_block(
+                                block,
+                                BootstrapStage::RestoreBlocks,
+                                &mut processor,
+                            );
+                        } else {
+                            log::warn!(
+                                "Tried to restore a block that was either not started or not completed"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        self.create_warp_input_block();
     }
 
 

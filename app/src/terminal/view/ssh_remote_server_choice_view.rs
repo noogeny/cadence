@@ -82,6 +82,10 @@ impl SshRemoteServerChoiceView {
         self.session_id
     }
 
+    pub fn buttons(&self) -> &ViewHandle<KeyboardNavigableButtons> {
+        &self.buttons
+    }
+
 
     fn render_header(&self, app: &AppContext) -> Box<dyn Element> {
         // Match the Figma design: a plain title row, no icon / chevron /

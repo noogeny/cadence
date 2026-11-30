@@ -70,6 +70,29 @@ pub struct RichContent {
 
 impl RichContent {
 
+
+    /// Create a new `RichContent` using a ViewHandle. The RichContent type will continue to own
+    /// the ViewHandle for its lifetime, ensuring that the underlying View remains active.
+    ///
+    /// `ai_conversation_id` should be the active agent view conversation ID if this content is
+    /// being created within an agent view, or `None` if created in terminal mode.
+    pub fn new<V: View>(
+        handle: ViewHandle<V>,
+        agent_view_conversation_id: Option<AIConversationId>,
+    ) -> Self {
+        let view_id = handle.id();
+        // By `move`ing the handle into the closure, the closure will own the handle and keep it
+        // alive for the duration. This also allows us to generate any number of necessary
+        // `ChildView` instances
+        let element_builder = Box::new(move || ChildView::new(&handle).finish());
+
+        Self {
+            view_id,
+            element_builder,
+            metadata: None,
+            agent_view_conversation_id,
+        }
+    }
     pub fn with_metadata(mut self, metadata: RichContentMetadata) -> Self {
         self.metadata = Some(metadata);
         self

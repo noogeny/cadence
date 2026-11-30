@@ -88,6 +88,22 @@ pub struct SlashCommandDataSourceState {
     team_context_resolver: TeamContextResolver,
 }
 impl SlashCommandDataSourceState {
+
+    pub(super) fn new(
+        active_session: ModelHandle<ActiveSession>,
+        cli_subagent_controller: ModelHandle<CLISubagentController>,
+        terminal_view_id: EntityId,
+        team_context_resolver: TeamContextResolver,
+    ) -> Self {
+        Self {
+            active_session,
+            cli_subagent_controller,
+            terminal_view_id,
+            active_commands_by_id: HashMap::new(),
+            active_repo_root: None,
+            team_context_resolver,
+        }
+    }
 }
 
 /// Surface-neutral slash command behavior shared by GUI and TUI data sources.

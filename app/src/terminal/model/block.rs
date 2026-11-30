@@ -796,12 +796,118 @@ fn calculate_optimal_row_counts(
 
 impl Block {
 
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        id: BlockId,
+        sizes: BlockSize,
+        event_proxy: ChannelEventListener,
+        background_executor: Arc<Background>,
+        bootstrap_stage: BootstrapStage,
+        show_warp_bootstrap_input: bool,
+        show_in_band_command_blocks: bool,
+        show_memory_stats: bool,
+        block_index: BlockIndex,
+        honor_ps1: bool,
+        should_scan_for_secrets: ObfuscateSecrets,
+        is_ai_ugc_telemetry_enabled: bool,
+        conversation_id: Option<AIConversationId>,
+    ) -> Self {
+        let perform_reset_grid_checks = if cfg!(windows) && bootstrap_stage.is_done() {
+            PerformResetGridChecks::Yes
+        } else {
+            PerformResetGridChecks::No
+        };
+        let header_grid = HeaderGrid::new(
+            sizes.clone(),
+            event_proxy.clone(),
+            should_scan_for_secrets,
+            honor_ps1,
+            perform_reset_grid_checks,
+        );
+        let rprompt_grid = BlockGrid::new(
+            sizes.size,
+            // Even though prompt is most likely only 1-2 lines, we allow for the bigger
+            // max_scroll_limit, to account for resizing the window/pane.
+            sizes.max_block_scroll_limit,
+            event_proxy.clone(),
+            should_scan_for_secrets,
+            PerformResetGridChecks::No,
+        );
+        let output_grid = BlockGrid::new(
+            sizes.size,
+            sizes.max_block_scroll_limit,
+            event_proxy.clone(),
+            should_scan_for_secrets,
+            perform_reset_grid_checks,
+        );
+
+        Block {
+            id,
+            size: sizes.size,
+            header_grid,
+            rprompt_grid,
+            output_grid,
+            padding: sizes.block_padding,
+            render_delay_complete: Arc::new(AtomicBool::new(false)),
+            was_long_running: AtomicBool::new(false),
+            state: BlockState::BeforeExecution,
+            precmd_state: PrecmdState::BeforePrecmd,
+            exit_code: ExitCode::from(0),
+            session_id: None,
+            pwd: None,
+            git_branch: None,
+            git_branch_name: None,
+            virtual_env: None,
+            conda_env: None,
+            node_version: None,
+            rprompt: None,
+            background_executor,
+            event_proxy,
+            bootstrap_stage,
+            show_bootstrap_block: show_warp_bootstrap_input,
+            show_in_band_command_blocks,
+            show_memory_stats,
+            creation_ts: Local::now(),
+            start_ts: None,
+            completed_ts: None,
+            block_index,
+            shell_host: None,
+            is_for_in_band_command: false,
+            env_var_metadata: None,
+            interaction_mode: InteractionMode::default(),
+            block_banner: None,
+            ignore_next_rprompt: false,
+            prompt_snapshot: None,
+            home_dir: None,
+            filter_query: None,
+            last_painted_at: None.into(),
+            has_received_user_input: false,
+            hidden: false,
+            should_hide_output_grid: false,
+            should_hide_command_grid: false,
+            leading_linefeeds_ignored: 0,
+            is_ai_ugc_telemetry_enabled,
+            restored_block_was_local: None,
+            agent_view_visibility: match conversation_id {
+                Some(id) => AgentViewVisibility::new_from_conversation(id),
+                None => AgentViewVisibility::new_from_terminal(),
+            },
+            nld_overridden: false,
+            is_oz_environment_startup_command: false,
+            visible_bootstrap_block_event_sent: false,
+        }
+    }
     pub fn id(&self) -> &BlockId {
         &self.id
     }
 
     pub fn size(&self) -> SizeInfo {
         self.size
+    }
+
+    pub fn interaction_mode(&self) -> &InteractionMode {
+        &self.interaction_mode
     }
 
 

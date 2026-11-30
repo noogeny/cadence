@@ -3593,6 +3593,108 @@ impl Input {
         ctx.notify();
     }
 
+    /// Executes a skill command.
+    ///
+    /// This enters AI mode, resolves the skill from SkillManager, and submits it.
+    ///
+    /// When `queued_query_id` is `Some`, this is the first send of a previously queued prompt:
+    /// the input buffer is left alone (the user may have typed new input while the agent was
+    /// busy) and the emitted `SentRequest` event is tagged as a queued-prompt submission so
+    /// other UI subscribers also skip their user-submission side effects.
+    ///
+    /// Returns `true` if execution was handled.
+    fn execute_skill_command(
+        &mut self,
+        reference: SkillReference,
+        user_query: Option<String>,
+        queued_query_id: Option<QueuedQueryId>,
+        // The conversation a fired queued skill was queued on, used to route the send and resolve
+        // the row's attachments instead of re-deriving from the current UI selection. `None` for
+        // direct (non-queued) skill invocations.
+        conversation_id_override: Option<AIConversationId>,
+        ctx: &mut ViewContext<Self>,
+    ) -> bool {
+        // The skills menu should be hiding skills that are not available in the remote context.
+        // This is a safety net to prevent invoking skills locally when follow ups are not supposed to run locally, in case some skills are showing up in the menu.
+        // Currently skills are populated by the local machine's state and are always run locally below.
+        // TODO: consider populating the skills menu with skills in the remote machine, and forward to the remote machine.
+        let ai_query_routing = resolve_ai_query_routing(
+            self.terminal_view_id,
+            self.ambient_agent_view_model(),
+            &self.model.lock(),
+            ctx,
+        );
+        if !ai_query_routing.is_local() {
+            let window_id = ctx.window_id();
+            ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
+                toast_stack.add_ephemeral_toast(
+                    DismissibleToast::default(
+                        LOCAL_SKILLS_REMOTE_EXECUTION_ERROR_MESSAGE.to_owned(),
+                    ),
+                    window_id,
+                    ctx,
+                );
+            });
+            return true;
+        }
+
+        let is_queued_prompt = queued_query_id.is_some();
+        let skill = match self
+            .ai_controller
+            .as_ref(ctx)
+            .resolve_skill_for_invocation(&reference, ctx)
+        {
+            Ok(skill) => skill,
+            Err(error) => {
+                // Show error toast if skill not found
+                let window_id = ctx.window_id();
+                ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
+                    toast_stack.add_ephemeral_toast(
+                        DismissibleToast::error(error.to_string()),
+                        window_id,
+                        ctx,
+                    );
+                });
+                return true;
+            }
+        };
+
+        // Clear the buffer (unless this is a queued-prompt auto-send, in which case
+        // the buffer may contain new input the user has started typing).
+        if !is_queued_prompt {
+            self.editor.update(ctx, |editor, ctx| {
+                editor.clear_buffer(ctx);
+            });
+        }
+
+        // Enter agent view if not already active
+        if FeatureFlag::AgentView.is_enabled()
+            && !self.agent_view_controller.as_ref(ctx).is_active()
+        {
+            self.agent_view_controller.update(ctx, |controller, ctx| {
+                let _ = controller.try_enter_agent_view(
+                    None,
+                    AgentViewEntryOrigin::SlashCommand {
+                        trigger: SlashCommandTrigger::input(),
+                    },
+                    ctx,
+                );
+            });
+        }
+
+        self.ai_controller.update(ctx, move |controller, ctx| {
+            controller.send_resolved_skill_invocation(
+                skill,
+                user_query,
+                queued_query_id,
+                conversation_id_override,
+                ctx,
+            );
+        });
+
+        true
+    }
+
 
     #[cfg(not(target_family = "wasm"))]
     fn export_conversation_to_file(

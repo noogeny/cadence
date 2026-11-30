@@ -48,6 +48,46 @@ pub enum TerminalInputMessageBarAction {
 }
 
 impl TerminalInputMessageBar {
+
+    pub fn new(
+        terminal_model: Arc<FairMutex<TerminalModel>>,
+        ai_input_model: ModelHandle<BlocklistAIInputModel>,
+        input_buffer_model: ModelHandle<InputBufferModel>,
+        context_model: ModelHandle<BlocklistAIContextModel>,
+        suggestions_mode_model: ModelHandle<InputSuggestionsModeModel>,
+        inline_history_model: ModelHandle<InlineMenuModel<AcceptHistoryItem, HistoryTab>>,
+        ctx: &mut ViewContext<Self>,
+    ) -> Self {
+        ctx.subscribe_to_model(&ai_input_model, |_, _, _, ctx| {
+            ctx.notify();
+        });
+        ctx.subscribe_to_model(&input_buffer_model, |_, _, _, ctx| {
+            ctx.notify();
+        });
+        ctx.subscribe_to_model(&context_model, |_, _, event, ctx| {
+            if let BlocklistAIContextEvent::UpdatedPendingContext { .. } = event {
+                ctx.notify();
+            }
+        });
+        ctx.subscribe_to_model(&suggestions_mode_model, |_, _, event, ctx| {
+            let InputSuggestionsModeEvent::ModeChanged { .. } = event;
+            ctx.notify();
+        });
+        ctx.subscribe_to_model(&inline_history_model, |_, _, event, ctx| {
+            if let InlineMenuModelEvent::UpdatedSelectedItem = event {
+                ctx.notify();
+            }
+        });
+        Self {
+            terminal_model,
+            ai_input_model,
+            input_buffer_model,
+            context_model,
+            suggestions_mode_model,
+            inline_history_model,
+            promotion_close_mouse_state: MouseStateHandle::default(),
+        }
+    }
 }
 
 impl View for TerminalInputMessageBar {
