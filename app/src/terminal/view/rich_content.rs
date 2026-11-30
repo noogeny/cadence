@@ -1,7 +1,7 @@
 use warpui::prelude::ChildView;
 use warpui::{Element, EntityId, View, ViewContext, ViewHandle};
 
-use super::{InitStepBlock, InitStepKind};
+
 
 
 
@@ -42,20 +42,16 @@ pub enum RichContentInsertionPosition {
 /// Metadata for an AI block rich content.
 #[derive(Clone, Debug)]
 pub struct AIBlockMetadata {
-    /// The ID corresponding to the `AIAgentExchange` represented in this block.
-    pub exchange_id: AIAgentExchangeId,
-    /// The ID of the conversation to which this block belongs.
-    pub conversation_id: AIConversationId,
-    /// The ViewHandle for the AI block.
-    pub ai_block_handle: ViewHandle<AIBlock>,
+
+
+
 }
 
 /// Metadata for an agent view entry rich content.
 #[derive(Clone, Debug)]
 pub struct AgentViewEntryMetadata {
-    pub conversation_id: AIConversationId,
-    /// The origin when this block was created (not the current session origin).
-    pub origin: AgentViewEntryOrigin,
+
+
 }
 
 /// Wrapper type to hold rich content views and allow generating typed `ChildView` instances
@@ -69,62 +65,18 @@ pub struct RichContent {
     /// rendering.
     metadata: Option<RichContentMetadata>,
 
-    /// The conversation ID of the active agent view when this rich content was created, if any.
-    /// This is used to determine visibility when switching between agent view conversations.
-    /// Rich content created within an agent view should only be visible when that conversation
-    /// is active.
-    agent_view_conversation_id: Option<AIConversationId>,
+
 }
 
 impl RichContent {
-    /// Create a new `RichContent` using a ViewHandle. The RichContent type will continue to own
-    /// the ViewHandle for its lifetime, ensuring that the underlying View remains active.
-    ///
-    /// `ai_conversation_id` should be the active agent view conversation ID if this content is
-    /// being created within an agent view, or `None` if created in terminal mode.
-    pub fn new<V: View>(
-        handle: ViewHandle<V>,
-        agent_view_conversation_id: Option<AIConversationId>,
-    ) -> Self {
-        let view_id = handle.id();
-        // By `move`ing the handle into the closure, the closure will own the handle and keep it
-        // alive for the duration. This also allows us to generate any number of necessary
-        // `ChildView` instances
-        let element_builder = Box::new(move || ChildView::new(&handle).finish());
-
-        Self {
-            view_id,
-            element_builder,
-            metadata: None,
-            agent_view_conversation_id,
-        }
-    }
 
     pub fn with_metadata(mut self, metadata: RichContentMetadata) -> Self {
         self.metadata = Some(metadata);
         self
     }
 
-    /// Returns the conversation ID of the agent view this content was created in, if any.
-    pub fn agent_view_conversation_id(&self) -> Option<AIConversationId> {
-        self.agent_view_conversation_id
-    }
 
-    /// Updates the associated agent view conversation id with this rich content item.
-    pub fn update_agent_view_conversation_id(
-        &mut self,
-        new_agent_view_conversation_id: AIConversationId,
-    ) {
-        self.agent_view_conversation_id = Some(new_agent_view_conversation_id);
-    }
 
-    /// Sets the associated agent view conversation id for this rich content item.
-    pub fn set_agent_view_conversation_id(
-        &mut self,
-        agent_view_conversation_id: Option<AIConversationId>,
-    ) {
-        self.agent_view_conversation_id = agent_view_conversation_id;
-    }
 
     /// Build a new `ChildView` element for this rich content
     fn element(&self) -> Box<dyn Element> {
@@ -225,8 +177,7 @@ impl RichContent {
 pub enum RichContentMetadata {
     AIBlock(AIBlockMetadata),
     AIOnboardingBlock {
-        /// The ID corresponding to the `AIAgentExchange` represented in this block.
-        exchange_id: AIAgentExchangeId,
+        
     },
     UsageFooter,
     InitStep {
@@ -250,18 +201,18 @@ pub enum RichContentMetadata {
         bootstrap_success_block_handle: ViewHandle<WarpifySuccessBlock>,
     },
     TelemetryBanner {
-        telemetry_banner_handle: ViewHandle<TelemetryBanner>,
+        
     },
     AgentViewEntry(AgentViewEntryMetadata),
     AmbientAgentBlock {
-        block_handle: ViewHandle<AmbientAgentEntryBlock>,
+        
     },
     InlineAgentViewHeader,
     AgentViewZeroState,
     TerminalViewZeroState,
     PluginInstructionsBlock,
     PendingUserQuery {
-        pending_user_query_block_handle: ViewHandle<PendingUserQueryBlock>,
+        
     },
     HarnessSessionHeader,
 }

@@ -119,7 +119,7 @@ use crate::terminal::cli_agent::{
     build_selection_line_range_prompt, build_selection_substring_prompt,
 };
 use crate::terminal::input::MenuPositioning;
-use crate::terminal::view::{CliAgentRouting, InitProjectModel, TerminalAction, TerminalView};
+use crate::terminal::view::{CliAgentRouting, TerminalAction, TerminalView};
 use crate::themes::theme::WarpTheme;
 use crate::ui_components::blended_colors::{neutral_2, neutral_3};
 use crate::ui_components::buttons::icon_button_with_color;
@@ -435,7 +435,7 @@ pub enum CodeReviewViewEvent {
     /// Emitted when review comments are ready to be submitted.
     /// A higher-level view (RightPanelView) handles routing to an available terminal.
     SubmitReviewComments {
-        comments: AgentReviewCommentBatch,
+        
         repo_path: LocalOrRemotePath,
     },
     /// Request to open a file in a new tab (e.g. goto-definition).
@@ -4160,10 +4160,6 @@ impl CodeReviewView {
 
         let active_batch = ReviewCommentBatch::from_comments(active_comments);
         let diff_set = self.collect_diff_set(&active_batch);
-        let agent_comment_batch = AgentReviewCommentBatch {
-            comments: active_batch.comments,
-            diff_set,
-        };
 
         ctx.emit(CodeReviewViewEvent::SubmitReviewComments {
             comments: agent_comment_batch,
@@ -4205,66 +4201,6 @@ impl CodeReviewView {
         }
     }
 
-    /// TODO(CODE-1649): de-duplicate entries in the diff set.
-    fn collect_diff_set(
-        &self,
-        review_comments: &ReviewCommentBatch,
-    ) -> HashMap<String, Vec<DiffSetHunk>> {
-        let mut diff_set: HashMap<String, Vec<DiffSetHunk>> = HashMap::new();
-        let repo_path = self.repo_path();
-
-        for comment in &review_comments.comments {
-            match &comment.target {
-                AttachedReviewCommentTarget::Line {
-                    absolute_file_path,
-                    line,
-                    content,
-                } => {
-                    if let Some(line_number) = line.line_number() {
-                        let hunk = DiffSetHunk {
-                            line_range: line_number..line_number + 1,
-                            diff_content: content.content.clone(),
-                            lines_added: content.lines_added.as_u32(),
-                            lines_removed: content.lines_removed.as_u32(),
-                        };
-
-                        // Build a host-aware repo-relative key when possible;
-                        // fall back to the display path for cross-host or
-                        // out-of-repo edge cases.
-                        let file_key = repo_path
-                            .and_then(|repo_path| repo_path.strip_repo_prefix(absolute_file_path))
-                            .unwrap_or_else(|| absolute_file_path.display_path());
-
-                        diff_set.entry(file_key).or_default().push(hunk);
-                    }
-                }
-                AttachedReviewCommentTarget::File { absolute_file_path } => {
-                    if let (Some(repo_path), CodeReviewViewState::Loaded(loaded_state)) =
-                        (repo_path, self.state())
-                    {
-                        let file_diffs = loaded_state
-                            .file_states
-                            .values()
-                            .filter(|fs| {
-                                let editor_file = repo_path.join(&fs.file_diff.file_path);
-                                absolute_file_path == &editor_file
-                            })
-                            .map(|fs| &fs.file_diff);
-                        let hunks = convert_file_diffs_to_diffset_hunks(file_diffs);
-                        diff_set.extend(hunks);
-                    }
-                }
-                AttachedReviewCommentTarget::General => {
-                    if let CodeReviewViewState::Loaded(loaded_state) = self.state() {
-                        let file_diffs = loaded_state.file_states.values().map(|fs| &fs.file_diff);
-                        let hunks = convert_file_diffs_to_diffset_hunks(file_diffs);
-                        diff_set.extend(hunks);
-                    }
-                }
-            }
-        }
-        diff_set
-    }
 
     /// Renders additions and deletions counts
     pub fn render_additions_and_deletions(
@@ -5816,11 +5752,6 @@ impl CodeReviewView {
                             .as_ref(ctx)
                             .is_active()
                     {
-                        terminal_view.enter_agent_view_for_new_conversation(
-                            None,
-                            AgentViewEntryOrigin::CodeReviewContext,
-                            ctx,
-                        );
                     }
                 });
             }
@@ -5832,26 +5763,7 @@ impl CodeReviewView {
         report_error!("insert_diff_as_context is not supported without the local_fs feature");
     }
 
-    fn get_current_head(&self, ctx: &ViewContext<Self>) -> Option<CurrentHead> {
-        self.diff_state_model
-            .as_ref(ctx)
-            .get_current_branch_name(ctx)
-            .map(CurrentHead::BranchName)
-    }
 
-    fn get_diff_base(&self, ctx: &ViewContext<Self>) -> anyhow::Result<DiffBase> {
-        match self.diff_state_model.as_ref(ctx).diff_mode(ctx) {
-            DiffMode::Head => Ok(DiffBase::UncommittedChanges),
-            DiffMode::MainBranch => {
-                let main_branch_name = self.diff_state_model.as_ref(ctx).get_main_branch_name(ctx);
-                match main_branch_name {
-                    Some(name) => Ok(DiffBase::BranchName(name)),
-                    None => Err(anyhow::anyhow!("unable to determine main branch name")),
-                }
-            }
-            DiffMode::OtherBranch(branch_name) => Ok(DiffBase::BranchName(branch_name)),
-        }
-    }
 
     /// Configures the code review view to display and scroll to a specific imported comment.
     /// Sets the diff base, expands the comment list, and queues a jump to the comment location.
@@ -5977,16 +5889,6 @@ impl CodeReviewView {
                     DiffMode::OtherBranch(branch_name) => DiffBase::BranchName(branch_name),
                 };
 
-                // Create the DiffHunk attachment
-                let attachment = AIAgentAttachment::DiffHunk {
-                    file_path: filename.clone(),
-                    line_range: line_range.clone(),
-                    diff_content,
-                    lines_added,
-                    lines_removed,
-                    current: None, // We don't have current branch info here
-                    base: diff_base,
-                };
 
                 // Register the attachment with the terminal's AI controller using the new key format
                 terminal_view.update(ctx, |terminal_view, ctx| {
@@ -6003,11 +5905,6 @@ impl CodeReviewView {
                             .as_ref(ctx)
                             .is_active()
                     {
-                        terminal_view.enter_agent_view_for_new_conversation(
-                            None,
-                            AgentViewEntryOrigin::CodeReviewContext,
-                            ctx,
-                        );
                     }
                 });
             }

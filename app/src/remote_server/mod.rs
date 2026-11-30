@@ -33,7 +33,6 @@ pub mod unix;
 fn current_codebase_index_limits(
     ctx: &warpui::AppContext,
 ) -> remote_server::proto::CodebaseIndexLimits {
-    let limits = AIRequestUsageModel::as_ref(ctx).codebase_context_limits();
     remote_server::proto::CodebaseIndexLimits {
         max_indices_allowed: limits.max_indices_allowed.map(|limit| limit as u64),
         max_files_per_repo: limits.max_files_per_repo as u64,
@@ -89,18 +88,5 @@ pub fn wire_auth_token_rotation(ctx: &mut warpui::AppContext) {
         }
     });
 
-    let request_usage = AIRequestUsageModel::handle(ctx);
     let manager = RemoteServerManager::handle(ctx);
-    ctx.subscribe_to_model(&request_usage, move |_, event, ctx| {
-        if matches!(event, AIRequestUsageModelEvent::RequestUsageUpdated) {
-            let codebase_index_limits = current_codebase_index_limits(ctx);
-            let crash_reporting_enabled = PrivacySettings::as_ref(ctx).is_crash_reporting_enabled;
-            manager.update(ctx, |manager, _| {
-                manager.update_codebase_index_limits(Some(codebase_index_limits));
-                for client in manager.all_connected_clients() {
-                    client.update_preferences(crash_reporting_enabled, Some(codebase_index_limits));
-                }
-            });
-        }
-    });
 }

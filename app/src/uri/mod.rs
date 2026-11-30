@@ -175,9 +175,6 @@ impl UriHost {
                     });
             }
             UriHost::ChatGPTLink => {
-                ChatGPTSubscriptionModel::handle(ctx).update(ctx, |model, ctx| {
-                    model.handle_link_redirect(url, ctx);
-                });
                 if let Some(window_id) = primary_window_id {
                     ctx.windows().show_window_and_focus_app(window_id);
                 }
@@ -272,14 +269,6 @@ impl UriHost {
                 }
             }
             UriHost::Conversation => {
-                // We expect the uri to have the conversation ID as the last segment.
-                // e.g. warp://conversation/{conversation_id}
-                let conversation_id: Option<ServerConversationToken> = url
-                    .path_segments()
-                    .into_iter()
-                    .flatten()
-                    .last()
-                    .map(|s| ServerConversationToken::new(s.to_owned()));
 
                 if let Some(conversation_id) = conversation_id {
                     // If there's an existing window, open the conversation in a new tab. Otherwise, open a new window.
@@ -332,10 +321,6 @@ impl UriHost {
                 match settings_sub_page.as_deref() {
                     Some("teams") => {}
                     Some("environments") => {
-                        // Notify that GitHub auth completed so views can refresh
-                        GitHubAuthNotifier::handle(ctx).update(ctx, |notifier, ctx| {
-                            notifier.notify_auth_completed(ctx);
-                        });
 
                         // Open settings page unless auth was initiated from cloud setup
                         // (cloud setup users should stay on their current page)
@@ -432,8 +417,6 @@ impl UriHost {
             UriHost::Mcp => {
                 #[cfg(not(target_family = "wasm"))]
                 {
-                    let result = crate::ai::mcp::TemplatableMCPServerManager::handle(ctx)
-                        .update(ctx, |manager, _ctx| manager.handle_oauth_callback(url));
                     if let Err(e) = result {
                         report_error!(e.context("Failed to handle MCP OAuth callback"));
                     }
@@ -1077,17 +1060,11 @@ impl Action {
                 }
             }
             Action::FocusCloudMode => {
-                let active_agent_views = ActiveAgentViewsModel::as_ref(ctx);
                 let focused_conversation = primary_window_id
                     .and_then(|wid| active_agent_views.get_focused_conversation(wid));
                 let mut terminal_view_id = match focused_conversation {
-                    Some(ConversationOrTaskId::TaskId(task_id)) => {
-                        active_agent_views.get_terminal_view_id_for_ambient_task(task_id)
-                    }
-                    Some(ConversationOrTaskId::ConversationId(conversation_id)) => {
-                        active_agent_views
-                            .get_terminal_view_id_for_conversation(conversation_id, ctx)
-                    }
+                    
+                    
                     None => None,
                 };
                 if terminal_view_id.is_none() {
@@ -1112,16 +1089,9 @@ impl Action {
                             ctx,
                         );
                     });
-                    // Notify after focusing so Cloud Mode panes can retry in the selected pane.
-                    GitHubAuthNotifier::handle(ctx).update(ctx, |notifier, ctx| {
-                        notifier.notify_auth_completed(ctx);
-                    });
                     return;
                 }
 
-                GitHubAuthNotifier::handle(ctx).update(ctx, |notifier, ctx| {
-                    notifier.notify_auth_completed(ctx);
-                });
                 dispatch_action_in_new_or_existing_window(
                     primary_window_id,
                     "root_view:open_settings_page_in_existing_window",
@@ -1131,7 +1101,6 @@ impl Action {
                 );
             }
             Action::AutoHandoffToCloud { trigger } => {
-                trigger_auto_handoff_to_cloud(*trigger, ctx);
             }
         }
     }

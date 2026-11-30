@@ -93,28 +93,6 @@ impl SearchItem for InlineItem {
         };
 
         let name_element = if let Some(keystroke) = keystroke {
-            let mut row = Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_child(name_text.finish())
-                .with_child(
-                    Text::new(
-                        " or ",
-                        appearance.ui_font_family(),
-                        inline_styles::font_size(appearance),
-                    )
-                    .with_color(secondary_color.into_solid())
-                    .finish(),
-                )
-                .with_child(
-                    Container::new(render_keystroke_with_color_overrides(
-                        &keystroke,
-                        None,
-                        Some(theme.surface_overlay_3().into_solid()),
-                        app,
-                    ))
-                    .with_margin_left(4.)
-                    .finish(),
-                );
             if !self.compact_layout {
                 row = row.with_child(Shrinkable::new(1., Empty::new().finish()).finish());
             }

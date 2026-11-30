@@ -39,7 +39,7 @@ use super::keybindings::KeybindingsView;
 use super::scripting_page::ScriptingSettingsPageView;
 use super::warpify_page::WarpifyPageView;
 use crate::appearance::Appearance;
-use crate::settings::CloudPreferencesSettings;
+
 use crate::themes::theme::Fill;
 use crate::ui_components::blended_colors;
 use crate::ui_components::icons::Icon;
@@ -104,7 +104,7 @@ pub enum SettingsPageViewHandle {
     Warpify(ViewHandle<WarpifyPageView>),
     Scripting(ViewHandle<ScriptingSettingsPageView>),
     CLIAgents(ViewHandle<CLIAgentsPageView>),
-    MCPServers(ViewHandle<MCPServersSettingsPageView>),
+
 }
 
 impl SettingsPageViewHandle {
@@ -124,11 +124,6 @@ impl SettingsPageViewHandle {
     }
 }
 
-impl From<ViewHandle<MCPServersSettingsPageView>> for SettingsPageViewHandle {
-    fn from(view_handle: ViewHandle<MCPServersSettingsPageView>) -> Self {
-        SettingsPageViewHandle::MCPServers(view_handle)
-    }
-}
 
 impl SettingsPage {
     pub fn new<V>(view_handle: ViewHandle<V>) -> Self

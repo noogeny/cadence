@@ -32,7 +32,7 @@ use warpui::image_cache::ImageType;
 use super::super::{AltScreen, BlockList};
 use super::ansi::{BootstrappedValue, FinishUpdateValue, InputBufferValue, Mode, PendingHook};
 use super::block::{
-    AgentInteractionMetadata, Block, BlockId, BlockMetadata, BlockSize, BlockState,
+    Block, BlockId, BlockMetadata, BlockSize, BlockState,
     BlocklistEnvVarMetadata, SerializedBlock,
 };
 use super::blockgrid::BlockGrid;
@@ -100,8 +100,7 @@ pub enum ConversationTranscriptViewerStatus {
     Loading,
     /// Viewing a local conversation (not from ambient agent).
     ViewingLocalConversation,
-    /// Viewing an ambient agent conversation with the associated task ID.
-    ViewingAmbientConversation(AmbientAgentTaskId),
+
 }
 
 #[derive(Debug, Clone, Default)]
@@ -483,11 +482,9 @@ pub struct TerminalModel {
     /// Whether or not to respect secrets that are obfuscated, respecting the Safe Mode/Secret Redaction setting.
     obfuscate_secrets: ObfuscateSecrets,
 
-    shared_session_status: SharedSessionStatus,
 
-    /// `SessionSourceType` paired with `source_task_id`, or `None` when
-    /// this is not a shared session.
-    shared_session_source: Option<SharedSessionSource>,
+
+
 
     /// Whether this terminal model was created as a cloud mode dummy session
     /// (no local shell process, deferred shared-session viewer backing).
@@ -1045,131 +1042,7 @@ impl TerminalModel {
         terminal_model
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn new_internal(
-        restored_blocks: Option<&[SerializedBlockListItem]>,
-        sizes: BlockSize,
-        colors: color::List,
-        event_proxy: ChannelEventListener,
-        background_executor: Arc<Background>,
-        should_show_bootstrap_block: bool,
-        should_show_in_band_command_blocks: bool,
-        should_show_memory_stats: bool,
-        honor_ps1: bool,
-        is_inverted: bool,
-        obfuscate_secrets: ObfuscateSecrets,
-        is_ai_ugc_telemetry_enabled: bool,
-        session_startup_path: Option<PathBuf>,
-        shell_state: ShellLaunchState,
-        shared_session_status: SharedSessionStatus,
-        is_dummy_cloud_mode_session: bool,
-    ) -> Self {
-        let alt_screen = AltScreen::new(
-            sizes.size,
-            0, /* max_scroll_limit */
-            event_proxy.clone(),
-            obfuscate_secrets,
-        );
-        let block_list = BlockList::new(
-            restored_blocks,
-            sizes,
-            event_proxy.clone(),
-            background_executor,
-            should_show_bootstrap_block,
-            should_show_in_band_command_blocks,
-            should_show_memory_stats,
-            honor_ps1,
-            is_inverted,
-            obfuscate_secrets,
-            is_ai_ugc_telemetry_enabled,
-        );
 
-        Self {
-            alt_screen,
-            is_input_dirty: false,
-            block_list,
-            lifecycle_coordinator: BlockLifecycleCoordinator::default(),
-            blocklist_has_been_cleared: false,
-            alt_screen_active: false,
-            title_stack: Vec::new(),
-            title: None,
-            custom_title: None,
-            colors,
-            override_colors: color::OverrideList::empty(),
-            event_proxy,
-            pending_ssh_wrapper_session: None,
-            pending_shell_launch_data: None,
-            active_shell_launch_data: None,
-            pending_session_info: None,
-            ignore_bootstrapping_messages: false,
-            session_startup_path,
-            is_receiving_in_band_command_output: IsReceivingInBandCommandOutput::No,
-            #[cfg(windows)]
-            ignore_reset_grid_after_in_band_generator: false,
-            is_receiving_completions_output: IsReceivingCompletionsOutput::No,
-            is_receiving_iterm_image_data: IsReceivingITermImageData::No,
-            is_receiving_kitty_image_data: IsReceivingKittyActionData::No,
-            did_receive_rc_file_dcs: None,
-            handled_exit: false,
-            pending_shell_recovery_status: None,
-            shell_replacement_pending: false,
-            env_var_collection_name: None,
-            shell_launch_state: shell_state,
-            obfuscate_secrets,
-            shared_session_status,
-            shared_session_source: None,
-            is_dummy_cloud_mode_session,
-            conversation_transcript_viewer_status: None,
-            ordered_terminal_events_for_shared_session_tx: None,
-            write_to_pty_events_for_shared_session_tx: None,
-            is_receiving_agent_conversation_replay: false,
-            notify_on_end_of_ssh_login: None,
-            is_receiving_hook: IsReceivingHook::No,
-            image_id_to_metadata: HashMap::new(),
-            // Start mid-way through the u32 range to avoid collisions
-            next_kitty_image_id: 2147483647,
-            registered_session_ids: HashSet::new(),
-            shell_process_info: None,
-        }
-    }
-
-    /// Creates a terminal model for a local terminal session.
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        restored_blocks: Option<&[SerializedBlockListItem]>,
-        sizes: BlockSize,
-        colors: color::List,
-        event_proxy: ChannelEventListener,
-        background_executor: Arc<Background>,
-        should_show_bootstrap_block: bool,
-        should_show_in_band_command_blocks: bool,
-        should_show_memory_stats: bool,
-        honor_ps1: bool,
-        is_inverted: bool,
-        obfuscate_secrets: ObfuscateSecrets,
-        is_ai_ugc_telemetry_enabled: bool,
-        session_startup_path: Option<PathBuf>,
-        shell_state: ShellLaunchState,
-    ) -> Self {
-        Self::new_internal(
-            restored_blocks,
-            sizes,
-            colors,
-            event_proxy,
-            background_executor,
-            should_show_bootstrap_block,
-            should_show_in_band_command_blocks,
-            should_show_memory_stats,
-            honor_ps1,
-            is_inverted,
-            obfuscate_secrets,
-            is_ai_ugc_telemetry_enabled,
-            session_startup_path,
-            shell_state,
-            SharedSessionStatus::NotShared,
-            false,
-        )
-    }
 
     /// Creates a terminal model for a cloud mode pane before it has connected to a shared session.
     #[allow(clippy::too_many_arguments)]
@@ -1333,7 +1206,6 @@ impl TerminalModel {
 
         if self.shared_session_status().is_sharer() {
             if let Some(tx) = &self.ordered_terminal_events_for_shared_session_tx {
-                let encoded = encode_agent_response_event(response);
                 if let Err(e) = tx.try_send(OrderedTerminalEventType::AgentResponseEvent {
                     response_initiator,
                     response_event: encoded,
@@ -1393,13 +1265,7 @@ impl TerminalModel {
         self.is_receiving_agent_conversation_replay = value;
     }
 
-    pub fn set_shared_session_source(&mut self, source: SharedSessionSource) {
-        self.shared_session_source = Some(source);
-    }
 
-    pub fn shared_session_source(&self) -> Option<&SharedSessionSource> {
-        self.shared_session_source.as_ref()
-    }
 
     pub fn shared_session_source_type(&self) -> Option<SessionSourceType> {
         self.shared_session_source
@@ -1429,17 +1295,6 @@ impl TerminalModel {
         )
     }
 
-    pub fn ambient_agent_task_id(&self) -> Option<AmbientAgentTaskId> {
-        if let Some(ConversationTranscriptViewerStatus::ViewingAmbientConversation(task_id)) =
-            &self.conversation_transcript_viewer_status
-        {
-            return Some(*task_id);
-        }
-        self.shared_session_source
-            .as_ref()
-            .and_then(|s| s.orchestrator_task_id())
-            .and_then(|s| s.parse().ok())
-    }
 
     /// Model-only portion of the "is this a cloud agent conversation?" check used for display
     /// purposes (e.g. the cloud agent icon). Callers holding a [`TerminalView`] should use
@@ -2139,13 +1994,7 @@ impl TerminalModel {
         }
     }
 
-    pub fn shared_session_status(&self) -> &SharedSessionStatus {
-        &self.shared_session_status
-    }
 
-    pub fn set_shared_session_status(&mut self, shared_session_status: SharedSessionStatus) {
-        self.shared_session_status = shared_session_status;
-    }
 
     /// Returns whether this terminal is viewing a shared session.
     pub fn is_shared_session_viewer(&self) -> bool {

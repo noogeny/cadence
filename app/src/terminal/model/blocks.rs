@@ -49,7 +49,7 @@ use crate::terminal::model::ansi::{
     PromptMetadata, StandardCharset, TabulationClearMode,
 };
 use crate::terminal::model::block::{
-    AgentViewVisibility, Block, InteractionMode, SerializedBlock, TranscriptScope,
+    AgentViewVisibility, Block, SerializedBlock, TranscriptScope,
 };
 use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::model::bootstrap::BootstrapStage;
@@ -72,7 +72,7 @@ pub(super) enum ActiveBlockCompletion {
 
 #[derive(Clone, Copy, Debug)]
 struct ActiveConversationContext {
-    conversation_id: AIConversationId,
+
     is_cloud: bool,
 }
 
@@ -83,8 +83,7 @@ pub struct RichContentItem {
     pub content_type: Option<RichContentType>,
     pub view_id: EntityId,
     pub last_laid_out_height: BlockHeight,
-    /// The conversation ID of the active agent view when this rich content was created, if any.
-    pub agent_view_conversation_id: Option<AIConversationId>,
+
     pub should_hide: bool,
     /// Whether this AI rich-content item is a navigable user-query/prompt segment for
     /// agent-view Cmd-Up/Cmd-Down. Agent-reply / tool-result AI blocks mount as separate
@@ -93,37 +92,7 @@ pub struct RichContentItem {
 }
 
 impl RichContentItem {
-    pub fn new(
-        content_type: Option<RichContentType>,
-        view_id: EntityId,
-        agent_view_conversation_id: Option<AIConversationId>,
-        should_hide: bool,
-    ) -> Self {
-        Self::new_with_agent_transcript_user_query(
-            content_type,
-            view_id,
-            agent_view_conversation_id,
-            should_hide,
-            false,
-        )
-    }
 
-    pub fn new_with_agent_transcript_user_query(
-        content_type: Option<RichContentType>,
-        view_id: EntityId,
-        agent_view_conversation_id: Option<AIConversationId>,
-        should_hide: bool,
-        is_agent_transcript_user_query: bool,
-    ) -> Self {
-        Self {
-            content_type,
-            view_id,
-            last_laid_out_height: BlockHeight::from(1.0),
-            agent_view_conversation_id,
-            should_hide,
-            is_agent_transcript_user_query,
-        }
-    }
 
     #[cfg(test)]
     pub fn new_for_test(
@@ -610,35 +579,6 @@ impl<'a> SharedSessionScrollbackBlocks<'a> {
 }
 
 impl BlockList {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        restored_blocks: Option<&[SerializedBlockListItem]>,
-        sizes: BlockSize,
-        event_proxy: ChannelEventListener,
-        background_executor: Arc<Background>,
-        show_warp_bootstrap_input: bool,
-        show_in_band_command_blocks: bool,
-        show_memory_stats: bool,
-        honor_ps1: bool,
-        is_inverted: bool,
-        obfuscate_secrets: ObfuscateSecrets,
-        is_ai_ugc_telemetry_enabled: bool,
-    ) -> Self {
-        let mut block_list = Self::new_internal(
-            sizes,
-            event_proxy,
-            background_executor,
-            show_warp_bootstrap_input,
-            show_in_band_command_blocks,
-            show_memory_stats,
-            honor_ps1,
-            is_inverted,
-            obfuscate_secrets,
-            is_ai_ugc_telemetry_enabled,
-        );
-        block_list.initialize(restored_blocks);
-        block_list
-    }
 
     /// Creates a `BlockList` ready to add restored blocks.
     /// Note that at this point, there is no default block yet.
@@ -716,40 +656,6 @@ impl BlockList {
         }
     }
 
-    /// Must be called before the model is used. Even if no blocks are to be restored,
-    /// this is necessary in the BlockList lifecycle.
-    fn initialize(&mut self, restored_blocks: Option<&[SerializedBlockListItem]>) {
-        if let Some(restored_blocks) = restored_blocks {
-            self.is_restored_session = true;
-
-            let mut processor = Processor::new();
-
-            self.restored_session_ts = restored_blocks.last().and_then(|item| match item {
-                SerializedBlockListItem::Command { block } => block.completed_ts,
-            });
-
-            for block in restored_blocks {
-                match block {
-                    SerializedBlockListItem::Command { block } => {
-                        // For session-restoration, we only want to restore blocks
-                        // that were completed.
-                        if block.start_ts.is_some() && block.completed_ts.is_some() {
-                            self.restore_block(
-                                block,
-                                BootstrapStage::RestoreBlocks,
-                                &mut processor,
-                            );
-                        } else {
-                            log::warn!(
-                                "Tried to restore a block that was either not started or not completed"
-                            );
-                        }
-                    }
-                }
-            }
-        }
-        self.create_warp_input_block();
-    }
 
     pub(super) fn load_shared_session_scrollback(&mut self, scrollback: &[SerializedBlock]) {
         let scrollback_blocks = SharedSessionScrollbackBlocks::new(scrollback);
@@ -1201,43 +1107,6 @@ impl BlockList {
         }
     }
 
-    pub fn update_agent_view_conversation_id_for_rich_content(
-        &mut self,
-        rich_content_view_id: EntityId,
-        agent_view_conversation_id: Option<AIConversationId>,
-    ) {
-        let Some(&index) = self
-            .removable_blocklist_item_positions
-            .get(&RemovableBlocklistItem::RichContent(rich_content_view_id))
-        else {
-            return;
-        };
-
-        let transcript_scope = &self.transcript_scope;
-        self.block_heights = {
-            let mut cursor = self.block_heights.cursor::<TotalIndex, ()>();
-            let mut new_tree = cursor.slice(&index, SeekBias::Right);
-
-            if let Some(BlockHeightItem::RichContent(item)) = cursor.item() {
-                let should_hide = RichContentItem {
-                    agent_view_conversation_id,
-                    ..*item
-                }
-                .should_hide_for_transcript_scope(transcript_scope);
-                new_tree.push(BlockHeightItem::RichContent(RichContentItem {
-                    agent_view_conversation_id,
-                    should_hide,
-                    ..*item
-                }));
-                cursor.next();
-            }
-
-            new_tree.push_tree(cursor.suffix());
-            new_tree
-        };
-
-        self.event_proxy.send_wakeup_event();
-    }
 
     /// Marks the rich content item with the given view ID as needing its height
     /// to be remeasured on the next layout.
@@ -1453,26 +1322,6 @@ impl BlockList {
         }
     }
 
-    pub fn finish_oz_environment_startup_commands_at_block(
-        &mut self,
-        block_id: &BlockId,
-        conversation_id: Option<AIConversationId>,
-    ) {
-        self.is_executing_oz_environment_startup_commands = false;
-        if let Some(block_index) = self.block_index_for_id(block_id) {
-            for block in self.blocks.iter_mut().skip(block_index.0) {
-                if block.is_background() || block.is_static() {
-                    continue;
-                }
-                block.unhide();
-                block.set_is_oz_environment_startup_command(false);
-                if let Some(conversation_id) = conversation_id {
-                    block.add_attached_conversation_id(conversation_id);
-                }
-            }
-        }
-        self.update_blocks_and_sumtree(None, None, |_| {}, |_| {});
-    }
 
     /// Resets the internal block object's index to its actual index in the block list.
     /// This does not move the block, but is necessary to be called after a move (inserting or removing blocks).
@@ -1546,49 +1395,6 @@ impl BlockList {
         Some(block)
     }
 
-    pub fn clear_user_executed_command_blocks_for_conversation(
-        &mut self,
-        conversation_id: AIConversationId,
-    ) {
-        let active_block_index = self.active_block_index();
-
-        let mut indices_to_remove = Vec::new();
-        for (i, block) in self.blocks.iter().enumerate() {
-            let index: BlockIndex = i.into();
-            if index == active_block_index {
-                continue;
-            }
-
-            // Only clear blocks that were created inside this agent view conversation. Blocks
-            // created in the top-level terminal (even if later attached as context) should not be
-            // removed by a conversation-scoped clear.
-            match block.agent_view_visibility() {
-                AgentViewVisibility::Agent {
-                    origin_conversation_id: block_conversation_id,
-                    ..
-                } => {
-                    if block_conversation_id != &conversation_id {
-                        continue;
-                    }
-                }
-                AgentViewVisibility::Terminal { .. } => continue,
-            }
-
-            // Skip agent-requested command blocks.
-            if block.requested_command_action_id().is_some() {
-                continue;
-            }
-
-            // Only clear blocks that are currently visible in the agent view.
-            if block.is_empty(&self.transcript_scope) {
-                continue;
-            }
-
-            indices_to_remove.push(index);
-        }
-
-        self.remove_command_blocks_at_indices(indices_to_remove);
-    }
 
     /// Removes command blocks at stable pre-removal indices.
     fn remove_command_blocks_at_indices(&mut self, indices_to_remove: Vec<BlockIndex>) {
@@ -1609,28 +1415,6 @@ impl BlockList {
         self.event_proxy.send_wakeup_event();
     }
 
-    pub fn remove_command_blocks_for_conversation(&mut self, conversation_id: AIConversationId) {
-        let active_block_index = self.active_block_index();
-
-        let mut indices_to_remove = Vec::new();
-        for (i, block) in self.blocks.iter().enumerate() {
-            let index: BlockIndex = i.into();
-            if index == active_block_index {
-                continue;
-            }
-
-            if matches!(
-                block.agent_view_visibility(),
-                AgentViewVisibility::Agent {
-                    origin_conversation_id,
-                    ..
-                } if *origin_conversation_id == conversation_id
-            ) {
-                indices_to_remove.push(index);
-            }
-        }
-        self.remove_command_blocks_at_indices(indices_to_remove);
-    }
 
     /// Gets the active background block, if one exists.
     pub(super) fn background_block_mut(&mut self) -> Option<&mut Block> {
@@ -1696,11 +1480,6 @@ impl BlockList {
         &self.transcript_scope
     }
 
-    /// Returns the conversation associated with newly created command blocks.
-    pub fn active_conversation_id(&self) -> Option<AIConversationId> {
-        self.active_conversation_context
-            .map(|context| context.conversation_id)
-    }
 
     /// Returns whether the active conversation executes in a cloud context.
     pub fn is_cloud_conversation_context(&self) -> bool {
@@ -1718,26 +1497,6 @@ impl BlockList {
         self.update_blocks_and_sumtree(None, None, |_| {}, |_| {});
     }
 
-    /// Associates subsequent command blocks with an active conversation.
-    pub fn set_active_conversation_context(
-        &mut self,
-        conversation_id: AIConversationId,
-        is_cloud: bool,
-        attach_to_terminal: bool,
-    ) {
-        self.active_conversation_context = Some(ActiveConversationContext {
-            conversation_id,
-            is_cloud,
-        });
-        if !self.active_block().finished() {
-            if attach_to_terminal {
-                self.active_block_mut()
-                    .add_attached_conversation_id(conversation_id);
-            } else {
-                self.active_block_mut().set_conversation_id(conversation_id);
-            }
-        }
-    }
 
     /// Clears the active conversation association without changing transcript scope.
     pub fn clear_active_conversation_context(&mut self) {
@@ -1752,21 +1511,6 @@ impl BlockList {
         }
     }
 
-    /// Associates command blocks with a GUI conversation and updates its transcript scope.
-    pub fn enter_conversation_context(
-        &mut self,
-        conversation_id: AIConversationId,
-        is_inline: bool,
-        is_cloud: bool,
-    ) {
-        self.set_active_conversation_context(conversation_id, is_cloud, is_inline);
-        let scope = if is_inline {
-            TranscriptScope::Terminal
-        } else {
-            TranscriptScope::Conversation(conversation_id)
-        };
-        self.set_transcript_scope(scope);
-    }
 
     /// Clears the active conversation association and returns to terminal scope.
     pub fn exit_conversation_context(&mut self) {
@@ -1807,86 +1551,9 @@ impl BlockList {
 
     pub fn refresh_block_heights_for_passive_code_diff(&mut self) {}
 
-    /// Associates the given blocks with a conversation, making them visible in that conversation's agent view.
-    /// Returns a Vec of (block_id, visibility) for blocks that were found.
-    pub fn associate_blocks_with_conversation<'a>(
-        &mut self,
-        block_ids: impl Iterator<Item = &'a BlockId>,
-        conversation_id: AIConversationId,
-    ) -> Vec<(BlockId, AgentViewVisibility)> {
-        let mut modified_blocks = Vec::new();
-        for block_id in block_ids {
-            if let Some(block) = self.mut_block_from_id(block_id) {
-                if let AgentViewVisibility::Agent {
-                    origin_conversation_id,
-                    ..
-                } = block.agent_view_visibility()
-                    && *origin_conversation_id == conversation_id
-                {
-                    continue;
-                }
-                block.add_pending_conversation_id(conversation_id);
-                modified_blocks.push((block_id.clone(), block.agent_view_visibility().clone()));
-            }
-        }
-        modified_blocks
-    }
 
-    /// Attaches every non-oz-startup block in the list to `conversation_id` so each block is
-    /// visible while that conversation is the active one in agent view. Skips blocks flagged
-    /// as `is_oz_environment_startup_command` since those are hidden by their own mechanism.
-    pub fn attach_non_startup_blocks_to_conversation(&mut self, conversation_id: AIConversationId) {
-        for block in &mut self.blocks {
-            if block.is_oz_environment_startup_command() {
-                continue;
-            }
-            if let AgentViewVisibility::Agent {
-                origin_conversation_id,
-                ..
-            } = block.agent_view_visibility()
-                && *origin_conversation_id == conversation_id
-            {
-                continue;
-            }
-            block.add_attached_conversation_id(conversation_id);
-        }
 
-        self.mark_agent_view_rich_content_dirty();
-        self.update_blocks_and_sumtree(None, None, |_| {}, |_| {});
-    }
 
-    /// Removes the conversation association from the given blocks, making them disappear from that conversation's agent view.
-    /// Returns a Vec of (block_id, visibility) for blocks that were modified.
-    pub fn remove_pending_context_assocation_for_blocks<'a>(
-        &mut self,
-        block_ids: impl Iterator<Item = &'a BlockId>,
-        conversation_id: AIConversationId,
-    ) -> Vec<(BlockId, AgentViewVisibility)> {
-        let mut modified_blocks = Vec::new();
-        for block_id in block_ids {
-            if let Some(block) = self.mut_block_from_id(block_id)
-                && block.remove_pending_conversation_id(conversation_id)
-            {
-                modified_blocks.push((block_id.clone(), block.agent_view_visibility().clone()));
-            }
-        }
-        modified_blocks
-    }
-
-    /// Promotes all blocks that are pending for the given conversation to attached.
-    /// Returns a Vec of (block_id, visibility) for blocks that were modified.
-    pub fn promote_blocks_to_attached_from_conversation(
-        &mut self,
-        conversation_id: AIConversationId,
-    ) -> Vec<(BlockId, AgentViewVisibility)> {
-        let mut modified_blocks = Vec::new();
-        for block in &mut self.blocks {
-            if block.promote_pending_to_attached(conversation_id) {
-                modified_blocks.push((block.id().clone(), block.agent_view_visibility().clone()));
-            }
-        }
-        modified_blocks
-    }
 
     /// Update the height of an active block in the block heights SumTree. In general,
     /// blocks are immutable once finished. Only the active block and the most
@@ -2040,15 +1707,6 @@ impl BlockList {
         self.block_id_to_block_index.get(id).copied()
     }
 
-    pub fn block_for_ai_action_id(&self, id: &AIAgentActionId) -> Option<&Block> {
-        self.blocks.iter().find(|block| {
-            block.agent_interaction_metadata().is_some_and(|metadata| {
-                metadata
-                    .requested_command_action_id()
-                    .is_some_and(|action_id| action_id == id)
-            })
-        })
-    }
 
     /// Scans the block at `block_index` for secrets.
     pub fn scan_block_for_secrets(&mut self, block_index: BlockIndex) {
@@ -2061,34 +1719,6 @@ impl BlockList {
         &self.block_heights
     }
 
-    pub fn is_requested_command_block_immediately_after_ai_block(
-        &self,
-        ai_block_id: EntityId,
-        block_requested_command_action_id: &AIAgentActionId,
-    ) -> bool {
-        let Some(ai_block_total_idx) = self
-            .removable_blocklist_item_positions
-            .get(&RemovableBlocklistItem::RichContent(ai_block_id))
-        else {
-            return false;
-        };
-        let mut cursor = self
-            .block_heights
-            .cursor::<TotalIndex, BlockHeightSummary>();
-        cursor.seek(ai_block_total_idx, SeekBias::Right);
-        cursor.next();
-        let Some(BlockHeightItem::Block(..)) = cursor.item() else {
-            return false;
-        };
-        let block_idx = cursor.start().block_count;
-        self.block_at(block_idx.into()).is_some_and(|block| {
-            block.agent_interaction_metadata().is_some_and(|metadata| {
-                metadata
-                    .requested_command_action_id()
-                    .is_some_and(|action_id| action_id == block_requested_command_action_id)
-            })
-        })
-    }
 
     /// Finds the first block out of the given indices that matches the filter.
     /// This function respects the blocklist ordering, regardless of whether it renders as inverted.
@@ -2476,26 +2106,6 @@ impl BlockList {
         );
     }
 
-    pub fn set_visibility_of_block_for_ai_action(
-        &mut self,
-        id: &AIAgentActionId,
-        is_visible: bool,
-    ) {
-        let id = id.clone();
-        self.update_blocks_and_sumtree(
-            None,
-            None,
-            move |block| {
-                if block
-                    .requested_command_action_id()
-                    .is_some_and(|action_id| *action_id == id)
-                {
-                    block.set_should_hide(!is_visible);
-                }
-            },
-            |_| {},
-        );
-    }
 
     pub fn toggle_visibility_of_block_for_env_var(&mut self, block_id: &str) {
         let block_id = block_id.to_owned();
@@ -3677,14 +3287,6 @@ impl BlockList {
         active_block.clear_marked_text();
     }
 
-    pub fn last_non_hidden_ai_block_handle(&self, app: &AppContext) -> Option<ViewHandle<AIBlock>> {
-        let rich_content_view_id = self
-            .last_non_hidden_rich_content_block_after_block(None)?
-            .1
-            .view_id;
-        let active_window_id = app.windows().active_window()?;
-        app.view_with_id::<AIBlock>(active_window_id, rich_content_view_id)
-    }
 
     pub fn has_active_ai_block(&self, app: &AppContext) -> bool {
         self.last_non_hidden_ai_block_handle(app)

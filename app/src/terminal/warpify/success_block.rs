@@ -48,7 +48,7 @@ struct AutoWarpifySnippet {
 
     shell_type: ShellType,
     description: Cow<'static, str>,
-    code_snippet_handles: CodeSnippetButtonHandles,
+
     can_write_to_rc: bool,
 }
 
@@ -233,7 +233,6 @@ impl WarpifySuccessBlock {
             return None;
         }
 
-        let shell_language = ProgrammingLanguage::Shell(auto_warpify_snippet.shell_type);
         let runnable_command = render_runnable_code_snippet(
             &auto_warpify_snippet.output_grid,
             if auto_warpify_snippet.can_write_to_rc {

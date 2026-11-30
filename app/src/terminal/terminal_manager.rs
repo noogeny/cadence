@@ -126,54 +126,6 @@ pub(super) fn compute_block_size(
     }
 }
 
-/// Creates a [`TerminalModel`], the source of truth for the session's state.
-///
-/// `block_spacing` is the frontend's spacing baked into block heights;
-/// the GUI's settings-driven frontends derive it via [`BlockSpacing::for_gui`].
-#[allow(clippy::too_many_arguments)]
-pub(super) fn create_terminal_model(
-    startup_directory: Option<PathBuf>,
-    restored_blocks: Option<&Vec<SerializedBlockListItem>>,
-    initial_size: Vector2F,
-    channel_event_proxy: ChannelEventListener,
-    shell_state: ShellLaunchState,
-    block_spacing: BlockSpacing,
-    ctx: &mut AppContext,
-) -> TerminalModel {
-    let (should_show_bootstrap_block, should_show_in_band_command_blocks) = {
-        let settings = BlockVisibilitySettings::as_ref(ctx);
-        (
-            *settings.should_show_bootstrap_block.value(),
-            *settings.should_show_in_band_command_blocks.value(),
-        )
-    };
-    let honor_ps1 = *SessionSettings::as_ref(ctx).honor_ps1;
-    let input_mode = *InputModeSettings::as_ref(ctx).input_mode.value();
-    let is_inverted = input_mode.is_inverted_blocklist();
-
-    let sizes = compute_block_size(initial_size, &block_spacing, ctx);
-
-    let obfuscate_secrets = get_secret_obfuscation_mode(ctx);
-    let is_ai_ugc_telemetry_enabled =
-        should_collect_ai_ugc_telemetry(ctx, PrivacySettings::as_ref(ctx).is_telemetry_enabled);
-
-    TerminalModel::new(
-        restored_blocks.map(|v| v.as_slice()),
-        sizes,
-        terminal_colors_list(ctx),
-        channel_event_proxy,
-        ctx.background_executor().clone(),
-        should_show_bootstrap_block,
-        should_show_in_band_command_blocks,
-        block_spacing.show_memory_stats,
-        honor_ps1,
-        is_inverted,
-        obfuscate_secrets,
-        is_ai_ugc_telemetry_enabled,
-        startup_directory,
-        shell_state,
-    )
-}
 
 pub(super) fn terminal_colors_list(ctx: &AppContext) -> color::List {
     let appearance = Appearance::as_ref(ctx);

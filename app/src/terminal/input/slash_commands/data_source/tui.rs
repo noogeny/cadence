@@ -22,12 +22,12 @@ use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::terminal::TerminalModel;
 use crate::terminal::input::slash_commands::AcceptSlashCommandOrSavedPrompt;
 use crate::terminal::model::session::active_session::ActiveSession;
-use crate::terminal::view::resolve_ai_query_routing;
+
 use crate::workspaces::user_workspaces::{TeamContextResolver, UserWorkspaces};
 
 pub struct TuiDataSourceArgs {
     pub active_session: ModelHandle<ActiveSession>,
-    pub cli_subagent_controller: ModelHandle<CLISubagentController>,
+
     pub terminal_view_id: EntityId,
     pub terminal_model: Arc<FairMutex<TerminalModel>>,
     /// Resolves this data source's terminal surface's window's team context. Minted by the

@@ -108,21 +108,6 @@ pub enum HeadlessTeamScope {
 
 #[cfg(not(target_family = "wasm"))]
 impl HeadlessTeamScope {
-    pub(crate) fn from_task_scope(scope: &TaskScope) -> Self {
-        if !scope.is_team() {
-            return Self::Personal;
-        }
-        match ServerId::try_from(scope.uid.as_str()) {
-            Ok(team_uid) => Self::Team(team_uid),
-            Err(err) => {
-                log::warn!(
-                    "Task reported an invalid team scope uid '{}': {err}",
-                    scope.uid
-                );
-                Self::Personal
-            }
-        }
-    }
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -367,36 +352,7 @@ impl UserWorkspaces {
                 .is_some_and(|team_byo| team_byo.endpoints_enabled && team_byo.allow_user_endpoints)
     }
 
-    /// Whether `scope`'s team provides a managed endpoint serving `llm_id`.
-    pub fn has_team_byo_endpoint<S: TeamScope + ?Sized>(&self, scope: &S, llm_id: &LLMId) -> bool {
-        self.is_managed_byok_byoe_enabled()
-            && self.team_byo_for_scope(scope).is_some_and(|team_byo| {
-                team_byo.endpoints_enabled
-                    && team_byo.endpoints.iter().any(|endpoint| {
-                        endpoint.enabled
-                            && endpoint
-                                .models
-                                .iter()
-                                .any(|model| model.enabled && model.config_key == llm_id.as_str())
-                    })
-            })
-    }
 
-    /// Whether a first-party key for `provider` has been configured for `scope`.
-    pub fn has_team_first_party_key<S: TeamScope + ?Sized>(
-        &self,
-        scope: &S,
-        provider: LLMProvider,
-    ) -> bool {
-        self.is_managed_byok_byoe_enabled()
-            && self.team_byo_for_scope(scope).is_some_and(|team_byo| {
-                team_byo.first_party_enabled
-                    && team_byo
-                        .first_party_keys
-                        .iter()
-                        .any(|key| key.provider == provider)
-            })
-    }
 
     /// [`Self::are_member_byo_endpoints_allowed`] across every team at once, for callers with no
     /// window: id resolution and preference reconciliation act on state that follows the user
@@ -545,13 +501,6 @@ impl UserWorkspaces {
         )
     }
 
-    fn host_settings_for_scope<S: TeamScope + ?Sized>(
-        &self,
-        scope: &S,
-        host: LLMModelHost,
-    ) -> Option<&LlmHostSettings> {
-        self.llm_settings_for_scope(scope)?.host_configs.get(&host)
-    }
 
     pub(crate) fn aws_bedrock_host_settings<S: TeamScope + ?Sized>(
         &self,
@@ -695,27 +644,6 @@ impl UserWorkspaces {
         Box::new(teams.map(|team| (Some(team), &team.settings.llm_settings)))
     }
 
-    /// Did the admin turn `host` on, with its credentials resolved against `user_setting_enabled`?
-    #[cfg(not(target_family = "wasm"))]
-    fn host_credentials_enabled(
-        llm_settings: &LlmSettings,
-        host: &LLMModelHost,
-        user_setting_enabled: impl FnOnce() -> bool,
-    ) -> bool {
-        if !llm_settings.enabled {
-            return false;
-        }
-        let Some(host_settings) = llm_settings.host_configs.get(host) else {
-            return false;
-        };
-        if !host_settings.enabled {
-            return false;
-        }
-        match host_settings.enablement_setting {
-            HostEnablementSetting::Enforce => true,
-            HostEnablementSetting::RespectUserSetting => user_setting_enabled(),
-        }
-    }
 
     /// What background, windowless Gemini Enterprise credential minting should mint from.
     #[cfg(not(target_family = "wasm"))]
@@ -730,26 +658,6 @@ impl UserWorkspaces {
         {
             return GeminiEnterpriseBackgroundHost::NoneEnabled;
         }
-        let enabling: Vec<(Option<&Team>, &LlmHostSettings)> = self
-            .every_applicable_team_and_llm_settings()
-            .filter(|(_, llm_settings)| {
-                Self::host_credentials_enabled(
-                    llm_settings,
-                    &LLMModelHost::GeminiEnterprise,
-                    || {
-                        *AISettings::as_ref(app)
-                            .gemini_enterprise_credentials_enabled
-                            .value()
-                    },
-                )
-            })
-            .filter_map(|(team, llm_settings)| {
-                llm_settings
-                    .host_configs
-                    .get(&LLMModelHost::GeminiEnterprise)
-                    .map(|settings| (team, settings))
-            })
-            .collect();
 
         let Some((_, first)) = enabling.first().copied() else {
             return GeminiEnterpriseBackgroundHost::NoneEnabled;
@@ -784,47 +692,8 @@ impl UserWorkspaces {
         )
     }
 
-    pub(crate) fn feature_model_choice_for_scope<S: TeamScope + ?Sized>(
-        &self,
-        scope: &S,
-    ) -> &ModelsByFeature {
-        static DEFAULT: OnceLock<ModelsByFeature> = OnceLock::new();
-        self.scoped_or_workspace_setting(
-            scope,
-            |team| &team.feature_model_choice,
-            |workspace| &workspace.feature_model_choice,
-            self.workspaceless_models_by_feature
-                .as_ref()
-                .unwrap_or_else(|| DEFAULT.get_or_init(ModelsByFeature::default)),
-        )
-    }
 
-    pub(crate) fn feature_model_choice_for_team_uid(
-        &self,
-        team_uid: Option<ServerId>,
-    ) -> &ModelsByFeature {
-        self.feature_model_choice_for_scope(&TeamContextForOperation { team_uid })
-    }
 
-    pub(crate) fn set_feature_model_choice_for_team_uid(
-        &mut self,
-        team_uid: Option<ServerId>,
-        models: ModelsByFeature,
-    ) {
-        match team_uid {
-            Some(team_uid) => {
-                if let Some(workspace) = self.current_workspace_mut()
-                    && let Some(team) = workspace.teams.iter_mut().find(|t| t.uid == team_uid)
-                {
-                    team.feature_model_choice = models;
-                }
-            }
-            None => match self.current_workspace_mut() {
-                Some(workspace) => workspace.feature_model_choice = models,
-                None => self.set_workspaceless_models_by_feature(models),
-            },
-        }
-    }
 
     #[cfg(any(test, feature = "test-util"))]
     pub(crate) fn add_agent_mode_model_for_test_for_team_uid(

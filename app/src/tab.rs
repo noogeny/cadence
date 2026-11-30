@@ -30,7 +30,7 @@ use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::ui_components::text_input::TextInput;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity, ViewHandle};
 
-use crate::BlocklistAIHistoryModel;
+
 
 
 use crate::appearance::Appearance;
@@ -548,25 +548,6 @@ impl TabData {
                 .clone()
         });
 
-        if focused_session_status
-            .as_ref()
-            .is_some_and(SharedSessionStatus::is_sharer_or_viewer)
-        {
-            let has_session_link = focused_session_view
-                .as_ref()
-                .zip(focused_session_status.as_ref())
-                .is_some_and(|(view, status)| {
-                    Manager::as_ref(ctx).has_session_link(&view.id(), status)
-                });
-            menu_items.push(
-                MenuItemFields::new("Copy link")
-                    .with_on_select_action(WorkspaceAction::CopySharedSessionLinkFromTab {
-                        tab_index: index,
-                    })
-                    .with_disabled(!has_session_link)
-                    .into_item(),
-            );
-        }
 
         menu_items
     }
@@ -1135,7 +1116,6 @@ impl TabStyles {
         let active_tab_bar_color: Option<ThemeFill> =
             tab_color.map(|color| color.to_ansi_color(&theme.terminal_colors().normal).into());
         let error_color = theme.ui_error_color();
-        let sharing_color = shared_session_indicator_color(appearance);
         let background = active_tab_bar_color.map(|color| {
             ThemeFill::VerticalGradient(VerticalGradient::new(
                 theme.background().into(),

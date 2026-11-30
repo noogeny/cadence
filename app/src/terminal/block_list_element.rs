@@ -714,7 +714,7 @@ pub struct BlockListElement {
     rich_content_metadata: HashMap<EntityId, RichContentMetadata>,
 
     shared_session_banner_state: SharedSessionBanners,
-    presence_manager: Option<ModelHandle<PresenceManager>>,
+
     presence_avatars: HashMap<ParticipantId, Box<dyn Element>>,
 
     horizontal_clipped_scroll_state: ClippedScrollStateHandle,
@@ -1191,15 +1191,6 @@ impl BlockListElement {
         self
     }
 
-    pub fn with_shared_session_presence(
-        mut self,
-        presence_avatars: HashMap<ParticipantId, Box<dyn Element>>,
-        presence_manager: ModelHandle<PresenceManager>,
-    ) -> Self {
-        self.presence_avatars = presence_avatars;
-        self.presence_manager = Some(presence_manager);
-        self
-    }
 
     /// We only want to process control characters here and return `false` for everything else.
     /// That way, we'll receive a `warpui::Event::TypedCharacters` event for printable characters.
@@ -2150,14 +2141,6 @@ impl BlockListElement {
                     } else {
                         SelectionCursorRenderLocation::End
                     };
-                    self.render_selection(
-                        &range,
-                        origin,
-                        block_list,
-                        text_selection_color(participant_color),
-                        selection_cursor_render_location,
-                        ctx,
-                    );
                 } else {
                     // The start is always before the end from the participant's perspective before it's sent to the server.
                     // If the start is after the end for us, it means our blocklist is inverted relative to the participant's.
@@ -2230,14 +2213,6 @@ impl BlockListElement {
         } else {
             SelectionCursorRenderLocation::End
         };
-        self.render_selection(
-            &range,
-            origin,
-            block_list,
-            text_selection_color(participant_color),
-            selection_cursor_render_location,
-            ctx,
-        );
 
         // Any intermediate blocks between start and end points are fully selected.
         // 3.  [X][X][X][X][X]
@@ -2281,14 +2256,6 @@ impl BlockListElement {
                 BlockListPoint::from_within_block_point(&intermediate_start, block_list),
                 BlockListPoint::from_within_block_point(&intermediate_end, block_list),
             );
-            self.render_selection(
-                &range,
-                origin,
-                block_list,
-                text_selection_color(participant_color),
-                SelectionCursorRenderLocation::None,
-                ctx,
-            );
         }
 
         // Render a selection from the start point to the end of the block that the start point is in.
@@ -2306,14 +2273,6 @@ impl BlockListElement {
         } else {
             SelectionCursorRenderLocation::None
         };
-        self.render_selection(
-            &range,
-            origin,
-            block_list,
-            text_selection_color(participant_color),
-            selection_cursor_render_location,
-            ctx,
-        );
         Some(())
     }
 
@@ -3904,26 +3863,12 @@ impl Element for BlockListElement {
                             is_current_block_selected_by_anyone = true;
                         }
                     }
-                    // Render their avatar in the top right of the block.
-                    let mut avatar_origin = vec2f(
-                        header_origin.x()
-                            + self.size_info.pane_width_px().as_f32()
-                            + self.horizontal_clipped_scroll_state.scroll_start().as_f32()
-                            - SELECTED_BLOCK_AVATAR_EDGE_OFFSET
-                            - SHARED_SESSION_AVATAR_DIAMETER,
-                        header_origin.y() - SHARED_SESSION_AVATAR_DIAMETER / 2.,
-                    );
                     // participant_ids_for_avatar_render is already sorted in reverse order,
                     // so the ordering will be consistent with the pane header as we go right to left.
                     for participant_id in participant_ids_for_avatar_render {
                         if let Some(avatar_element) = self.presence_avatars.get_mut(&participant_id)
                         {
                             avatar_element.paint(avatar_origin, ctx, app);
-                            avatar_origin.set_x(
-                                avatar_origin.x()
-                                    - SHARED_SESSION_AVATAR_DIAMETER
-                                    - SPACE_BETWEEN_SELECTED_BLOCK_AVATARS,
-                            );
                         } else {
                             log::warn!(
                                 "Should show avatar for shared session participant at selected block but avatar element was not found"

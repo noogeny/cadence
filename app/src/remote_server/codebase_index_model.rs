@@ -217,63 +217,8 @@ impl RemoteCodebaseIndexModel {
         statuses_moved
     }
 
-    pub fn active_repo_availability(
-        &self,
-        session_context: &SessionContext,
-        explicit_repo_path: Option<&str>,
-    ) -> RemoteCodebaseSearchAvailability {
-        let Some(host_id) = session_context.host_id() else {
-            return RemoteCodebaseSearchAvailability::NoConnectedHost;
-        };
 
-        self.availability_for_remote(
-            host_id,
-            session_context.current_working_directory().as_deref(),
-            explicit_repo_path,
-        )
-    }
 
-    pub fn active_repo_path(
-        &self,
-        session_context: &SessionContext,
-        explicit_repo_path: Option<&str>,
-    ) -> Option<String> {
-        self.active_repo_availability(session_context, explicit_repo_path)
-            .repo_path()
-            .map(ToOwned::to_owned)
-    }
-
-    pub fn request_active_repo_index(
-        &self,
-        session_context: &SessionContext,
-        explicit_repo_path: Option<&str>,
-        ctx: &mut ModelContext<Self>,
-    ) -> bool {
-        if !should_use_codebase_indexing(CodebaseAutoIndexingSurface::Remote, ctx) {
-            return false;
-        }
-        let Some(host_id) = session_context.host_id() else {
-            return false;
-        };
-        let Some(remote_path) = self.resolve_remote_repo_path(
-            host_id,
-            session_context.current_working_directory().as_deref(),
-            explicit_repo_path,
-        ) else {
-            return false;
-        };
-
-        RemoteServerManager::handle(ctx).update(ctx, |manager, ctx| {
-            manager.ensure_codebase_indexed(
-                remote_path,
-                RemoteCodebaseIndexUpdateOperation::IndexNewRepo {
-                    is_auto_index: false,
-                },
-                ctx,
-            );
-        });
-        true
-    }
 
     pub fn codebases_for_agent_context(&self, host_id: &HostId) -> Vec<RemoteCodebaseContextEntry> {
         let host_label = self.host_label_for_host(host_id);
@@ -301,9 +246,6 @@ impl RemoteCodebaseIndexModel {
     }
 
     pub fn request_index(&self, remote_path: RemotePath, ctx: &mut ModelContext<Self>) {
-        if !should_use_codebase_indexing(CodebaseAutoIndexingSurface::Remote, ctx) {
-            return;
-        }
         RemoteServerManager::handle(ctx).update(ctx, |manager, ctx| {
             manager.ensure_codebase_indexed(
                 remote_path,
@@ -316,9 +258,6 @@ impl RemoteCodebaseIndexModel {
     }
 
     pub fn resync_index(&self, remote_path: RemotePath, ctx: &mut ModelContext<Self>) {
-        if !should_use_codebase_indexing(CodebaseAutoIndexingSurface::Remote, ctx) {
-            return;
-        }
         RemoteServerManager::handle(ctx).update(ctx, |manager, ctx| {
             manager.resync_codebase(remote_path, ctx);
         });
@@ -354,9 +293,6 @@ impl RemoteCodebaseIndexModel {
     ) {
         match event {
             RemoteServerManagerEvent::CodebaseIndexStatusesSnapshot { host_id, statuses } => {
-                if !should_use_codebase_indexing(CodebaseAutoIndexingSurface::Remote, ctx) {
-                    return;
-                }
                 let (changed, telemetry_updates) =
                     self.apply_statuses_snapshot_with_telemetry(host_id, statuses);
                 for update in telemetry_updates {
@@ -377,9 +313,6 @@ impl RemoteCodebaseIndexModel {
                 mutation_kind,
                 session_id: _,
             } => {
-                if !should_use_codebase_indexing(CodebaseAutoIndexingSurface::Remote, ctx) {
-                    return;
-                }
                 if let Some(update) =
                     self.apply_status_update_with_telemetry(remote_path.clone(), status.clone())
                 {
@@ -475,25 +408,8 @@ impl RemoteCodebaseIndexModel {
     }
 
     fn handle_codebase_context_enablement_changed(&mut self, ctx: &mut ModelContext<Self>) {
-        if !should_use_codebase_indexing(CodebaseAutoIndexingSurface::Remote, ctx) {
-            let remote_paths = self.clear_remote_codebase_indexing_state();
-            if !remote_paths.is_empty() {
-                ctx.emit(RemoteCodebaseIndexModelEvent::SettingsEntriesChanged);
-            }
-            for remote_path in remote_paths {
-                RemoteServerManager::handle(ctx).update(ctx, |manager, ctx| {
-                    manager.drop_codebase_index(remote_path, ctx);
-                });
-            }
-            return;
-        }
 
         let remote_paths = self.active_git_repo_paths_needing_auto_index();
-        if remote_paths.is_empty()
-            || !should_auto_index_codebase(CodebaseAutoIndexingSurface::Remote, ctx)
-        {
-            return;
-        }
 
         emit_auto_index_requested_telemetry(
             RemoteCodebaseAutoIndexTrigger::CodebaseContextEnablementChanged,

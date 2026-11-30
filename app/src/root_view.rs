@@ -107,12 +107,6 @@ fn refresh_onboarding_account_state(ctx: &mut ViewContext<RootView>) {
     let scope = ResolvedTeamScope::from_scope(
         &UserWorkspaces::as_ref(ctx).team_context(&ctx.handle(), ctx),
     );
-    AIRequestUsageModel::handle(ctx).update(ctx, |usage, ctx| {
-        usage.request_availability_refresh(ctx);
-    });
-    LLMPreferences::handle(ctx).update(ctx, |prefs, ctx| {
-        prefs.refresh_available_models(&scope, ctx);
-    });
     TeamUpdateManager::handle(ctx).update(ctx, |manager, ctx| {
         drop(manager.refresh_workspace_metadata(ctx));
     });
@@ -859,18 +853,6 @@ fn open_shared_session_as_viewer(session_id: &SessionId, ctx: &mut AppContext) {
     );
 }
 
-/// Opens a new window to view a persisted view-only cloud conversation.
-/// The conversation data is loaded via GraphQL API.
-fn open_conversation_viewer(conversation_id: &ServerConversationToken, ctx: &mut AppContext) {
-    // Trigger the workspace loading mechanism by dispatching the LoadConversationData event
-    // This will open a new window with a loading state, fetch data via GraphQL, and display it
-    open_new_with_workspace_source(
-        NewWorkspaceSource::FromCloudConversationId {
-            conversation_id: conversation_id.clone(),
-        },
-        ctx,
-    );
-}
 
 /// Opens a new window and starts the guided `/create-environment` setup flow.
 fn create_environment(arg: &CreateEnvironmentArg, ctx: &mut AppContext) {
@@ -993,11 +975,6 @@ fn open_mcp_settings_in_new_window(args: &OpenMCPSettingsArgs, ctx: &mut AppCont
             &root_view.auth_onboarding_state
         {
             workspace_view_handle.update(ctx, |workspace, ctx| {
-                workspace.open_mcp_servers_page(
-                    MCPServersSettingsPage::List,
-                    autoinstall.as_deref(),
-                    ctx,
-                );
             });
         }
     });
@@ -1418,7 +1395,7 @@ pub enum NewWorkspaceSource {
     },
     Restored {
         window_snapshot: WindowSnapshot,
-        block_lists: Arc<HashMap<PaneUuid, Vec<SerializedBlockListItem>>>,
+        
     },
     Session {
         options: Box<NewTerminalOptions>,
@@ -1428,7 +1405,7 @@ pub enum NewWorkspaceSource {
         session_id: SessionId,
     },
     FromCloudConversationId {
-        conversation_id: ServerConversationToken,
+        
     },
     NotebookFromFilePath {
         file_path: Option<PathBuf>,
@@ -1735,27 +1712,6 @@ impl RootView {
         true
     }
 
-    /// Opens a cloud conversation in an existing window.
-    /// If the user owns the conversation, restores or navigates to it directly.
-    /// Otherwise, opens a read-only transcript viewer.
-    pub fn open_cloud_conversation_in_existing_window(
-        &mut self,
-        conversation_id: &ServerConversationToken,
-        ctx: &mut ViewContext<Self>,
-    ) -> bool {
-        if let AuthOnboardingState::Terminal(handle) = &self.auth_onboarding_state {
-            handle.update(ctx, |workspace, ctx| {
-                workspace.open_cloud_conversation_from_server_token(conversation_id.clone(), ctx);
-            });
-            let window_id = ctx.window_id();
-            ctx.windows().show_window_and_focus_app(window_id);
-            ctx.notify();
-            true
-        } else {
-            log::warn!("Auth not complete before trying to open conversation viewer");
-            false
-        }
-    }
 
     /// Adds a tab and starts the guided `/create-environment` setup flow.
     fn create_environment_in_existing_window(
@@ -1953,11 +1909,6 @@ impl RootView {
         if let AuthOnboardingState::Terminal(handle) = &self.auth_onboarding_state {
             let autoinstall = args.autoinstall.clone();
             handle.update(ctx, |workspace, ctx| {
-                workspace.open_mcp_servers_page(
-                    MCPServersSettingsPage::List,
-                    autoinstall.as_deref(),
-                    ctx,
-                );
             });
             let window_id = ctx.window_id();
             ctx.windows().show_window_and_focus_app(window_id);

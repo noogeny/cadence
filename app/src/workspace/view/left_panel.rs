@@ -118,7 +118,7 @@ pub enum LeftPanelEvent {
     },
     NewConversationInNewTab,
     ShowDeleteConfirmationDialog {
-        conversation_id: AIConversationId,
+        
         conversation_title: String,
         terminal_view_id: Option<warpui::EntityId>,
     },
@@ -195,7 +195,7 @@ pub struct LeftPanelView {
     mouse_state_handles: MouseStateHandles,
     close_button_mouse_state: MouseStateHandle,
 
-    conversation_list_view: ViewHandle<ConversationListView>,
+
     active_view: active_view_state::ActiveViewState,
     toolbelt_buttons: Vec<ToolbeltButtonConfig>,
     active_pane_group: Option<WeakViewHandle<PaneGroup>>,
@@ -308,23 +308,10 @@ impl LeftPanelView {
                 resizable_state_handle(600.0)
             }
         };
-        let conversation_list_view = ctx.add_typed_action_view(ConversationListView::new);
 
         ctx.subscribe_to_view(&conversation_list_view, |_me, _, event, ctx| match event {
-            ConversationListViewEvent::NewConversationInNewTab => {
-                ctx.emit(LeftPanelEvent::NewConversationInNewTab);
-            }
-            ConversationListViewEvent::ShowDeleteConfirmationDialog {
-                conversation_id,
-                conversation_title,
-                terminal_view_id,
-            } => {
-                ctx.emit(LeftPanelEvent::ShowDeleteConfirmationDialog {
-                    conversation_id: *conversation_id,
-                    conversation_title: conversation_title.clone(),
-                    terminal_view_id: *terminal_view_id,
-                });
-            }
+            
+            
         });
 
         let active_view = views

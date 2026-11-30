@@ -55,12 +55,6 @@ impl BlockClient for ServerApi {
         Ok(Vec::new())
     }
 
-    async fn generate_shared_block_title(
-        &self,
-        _request: GenerateBlockTitleRequest,
-    ) -> Result<GenerateBlockTitleResponse, anyhow::Error> {
-        Err(anyhow!(LOCAL_ONLY_ERR))
-    }
 }
 
 impl TryFrom<GqlBlock> for Block {

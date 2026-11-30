@@ -113,7 +113,7 @@ pub enum CodeSource {
         range_end: Option<LineAndColumnArg>,
     },
     /// Opened from an active AI agent conversation.
-    AIAction { id: AIAgentActionId },
+    AIAction { },
     /// Opened from project rules (WARP.md) file.
     ProjectRules { location: LocalOrRemotePath },
     /// Opened from file tree (local or remote).
@@ -268,7 +268,7 @@ struct CodePaneData {
 // Allow dead_code here for wasm compilation
 #[allow(dead_code)]
 pub enum CodeManagerEvent {
-    EditCompleted { action_id: AIAgentActionId },
+    EditCompleted { },
 }
 
 /// Singleton model for managing the state of open code panes. It is responsible for

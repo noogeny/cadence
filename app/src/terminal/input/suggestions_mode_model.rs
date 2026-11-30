@@ -1,6 +1,6 @@
 use warpui::{Entity, ModelContext, ModelHandle};
 
-use super::{BufferState, DynamicEnumSuggestionStatus, InputConfig, InputSuggestionsMode};
+use super::{BufferState, DynamicEnumSuggestionStatus, InputSuggestionsMode};
 
 use crate::terminal::input::buffer_model::InputBufferModel;
 use crate::terminal::input::inline_menu::InlineMenuType;
@@ -176,27 +176,7 @@ impl InputSuggestionsModeModel {
         )
     }
 
-    /// Returns the conversation_id if the current mode is UserQueryMenu (ForkFrom).
-    pub fn user_query_conversation_id(&self) -> Option<AIConversationId> {
-        match &self.mode {
-            InputSuggestionsMode::UserQueryMenu {
-                action: super::UserQueryMenuAction::ForkFrom,
-                conversation_id,
-            } => Some(*conversation_id),
-            _ => None,
-        }
-    }
 
-    /// Returns the conversation_id if the current mode is RewindMenu.
-    pub fn rewind_conversation_id(&self) -> Option<AIConversationId> {
-        match &self.mode {
-            InputSuggestionsMode::UserQueryMenu {
-                action: super::UserQueryMenuAction::Rewind,
-                conversation_id,
-            } => Some(*conversation_id),
-            _ => None,
-        }
-    }
 
     pub fn is_inline_history_menu(&self) -> bool {
         matches!(self.mode, InputSuggestionsMode::InlineHistoryMenu { .. })
@@ -210,13 +190,6 @@ impl InputSuggestionsModeModel {
         matches!(self.mode, InputSuggestionsMode::PlanMenu { .. })
     }
 
-    /// Returns the conversation_id if the current mode is PlanMenu.
-    pub fn plan_menu_conversation_id(&self) -> Option<AIConversationId> {
-        match &self.mode {
-            InputSuggestionsMode::PlanMenu { conversation_id } => Some(*conversation_id),
-            _ => None,
-        }
-    }
 
     pub fn inline_menu_type(&self) -> Option<InlineMenuType> {
         InlineMenuType::from_suggestions_mode(&self.mode)

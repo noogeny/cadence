@@ -48,7 +48,7 @@ use crate::terminal::input::{
 };
 #[cfg(feature = "local_fs")]
 use crate::terminal::model::session::Session;
-use crate::terminal::view::{AIQueryRouting, TerminalAction, resolve_ai_query_routing};
+use crate::terminal::view::{TerminalAction};
 use crate::ui_components::color_dot;
 use crate::view_components::DismissibleToast;
 use crate::workspace::{ForkedConversationDestination, ToastStack, WorkspaceAction};
@@ -302,7 +302,6 @@ impl Input {
                 if detected_command.command.auto_enter_ai_mode
                     || !FeatureFlag::AgentView.is_enabled()
                 {
-                    self.enter_ai_mode(Some(InputTypeAutoDetectionSource::SlashCommand), ctx);
                 }
 
                 if detected_command.command.kind == SlashCommandKind::Edit
@@ -328,8 +327,6 @@ impl Input {
                     self.close_slash_commands_menu(ctx);
                 }
 
-                // Skill commands always require AI mode
-                self.enter_ai_mode(Some(InputTypeAutoDetectionSource::SlashCommand), ctx);
             }
         }
     }
@@ -465,13 +462,6 @@ impl Input {
                             "cannot start new conversation while terminal command is running",
                         )
                         .with_text_color(appearance.theme().ansi_fg_red());
-                        model.show_ephemeral_message(
-                            EphemeralMessage::new(
-                                message,
-                                DismissalStrategy::Timer(ENTER_OR_EXIT_CONFIRMATION_WINDOW),
-                            ),
-                            ctx,
-                        );
                     });
                     return true;
                 }
@@ -503,7 +493,7 @@ impl Input {
                 ctx.emit(Event::EnterAgentView {
                     initial_prompt: prompt,
                     conversation_id: None,
-                    origin: AgentViewEntryOrigin::SlashCommand { trigger },
+                    
                 });
             }
             SlashCommandKind::CloudAgent => {
@@ -568,7 +558,6 @@ impl Input {
                     );
                     return true;
                 };
-                rename_conversation(conversation_id, argument.cloned().unwrap_or_default(), ctx);
             }
             SlashCommandKind::SetTabColor => {
                 let supported_options = || {
@@ -729,7 +718,6 @@ impl Input {
                 }
             }
             SlashCommandKind::ExportToClipboard => {
-                let history = BlocklistAIHistoryModel::handle(ctx);
                 let Some(conversation) = history
                     .as_ref(ctx)
                     .active_conversation(self.terminal_view_id)
@@ -758,12 +746,6 @@ impl Input {
                     .ai_context_model
                     .as_ref(ctx)
                     .selected_conversation_id(ctx);
-                let debugging_payload = conversation_id
-                    .and_then(|conversation_id| {
-                        BlocklistAIHistoryModel::as_ref(ctx).conversation(&conversation_id)
-                    })
-                    .and_then(|conversation| conversation.debugging_server_conversation_token())
-                    .map(|token| token.debugging_payload(None));
                 match debugging_payload {
                     Some(debugging_payload) => {
                         ctx.clipboard()
@@ -849,7 +831,6 @@ impl Input {
                     return false;
                 }
                 if self.is_cloud_mode_input_v2_composing(ctx) {
-                    self.apply_v2_slash_section_filter(CloudModeV2Section::Skills, ctx);
                     return true;
                 }
                 // Open the skill selector menu for invocation - skill command will be inserted into buffer
@@ -908,13 +889,6 @@ impl Input {
                     });
                     return true;
                 } else if trigger.is_keybinding() {
-                    // A keybinding may carry a pre-existing prompt in the buffer; open
-                    // like the model chip so the prompt is parked for search and
-                    // restored when a model is selected (or the selector is dismissed).
-                    self.open_model_selector_and_snapshot_prompt(
-                        InlineModelSelectorTab::BaseAgent,
-                        ctx,
-                    );
                 } else {
                     // Typed `/model`: the buffer holds the consumable command text.
                     // Just switch into the model selector; `set_mode` snapshots the
@@ -956,7 +930,6 @@ impl Input {
                 ctx.emit(Event::StartRemoteControl);
             }
             SlashCommandKind::Cost => {
-                let history = BlocklistAIHistoryModel::handle(ctx);
                 let conversation = history
                     .as_ref(ctx)
                     .active_conversation(self.terminal_view_id);
@@ -994,15 +967,11 @@ impl Input {
                 if let Some(prompt) = prompt {
                     // `/handoff query` auto-submits, same as `& query`.
                     let attachments = self.collect_cloud_launch_attachments(ctx);
-                    let launch = PendingCloudLaunch {
-                        prompt,
-                        attachments,
-                    };
                     ctx.dispatch_typed_action_deferred(
                         WorkspaceAction::OpenLocalToCloudHandoffPane {
                             launch: Some(launch),
                             environment_id: None,
-                            entry_point: HandoffEntryPoint::SlashCommand,
+                            
                         },
                     );
                 } else if self.source_conversation_has_content(ctx) {
@@ -1014,7 +983,7 @@ impl Input {
                         WorkspaceAction::OpenLocalToCloudHandoffPane {
                             launch: None,
                             environment_id: None,
-                            entry_point: HandoffEntryPoint::SlashCommand,
+                            
                         },
                     );
                 } else {
@@ -1187,7 +1156,6 @@ impl Input {
                     return true;
                 };
 
-                let history = BlocklistAIHistoryModel::handle(ctx);
                 // An empty conversation defaults to `InProgress` even though nothing is
                 // running, so exclude it here to auto-send rather than queue.
                 let should_queue = history
@@ -1200,17 +1168,6 @@ impl Input {
                 if should_queue {
                     let attachments = self.ai_context_model.update(ctx, |context_model, ctx| {
                         context_model.take_pending_attachments(ctx)
-                    });
-                    QueuedQueryModel::handle(ctx).update(ctx, |model, ctx| {
-                        model.append(
-                            conversation_id,
-                            QueuedQuery::new_with_attachments(
-                                prompt,
-                                QueuedQueryOrigin::QueueSlashCommand,
-                                attachments,
-                            ),
-                            ctx,
-                        );
                     });
                 } else {
                     // Not in progress: submit immediately as a regular (non-queued) user query so
@@ -1275,13 +1232,6 @@ impl Input {
             && !self.agent_view_controller.as_ref(ctx).is_active()
         {
             self.agent_view_controller.update(ctx, |controller, ctx| {
-                let _ = controller.try_enter_agent_view(
-                    None,
-                    AgentViewEntryOrigin::SlashCommand {
-                        trigger: SlashCommandTrigger::input(),
-                    },
-                    ctx,
-                );
             });
         }
 
@@ -1349,20 +1299,6 @@ impl Input {
         }
     }
 
-    fn apply_v2_slash_section_filter(
-        &mut self,
-        section: CloudModeV2Section,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.editor.update(ctx, |editor, ctx| {
-            editor.set_buffer_text("/", ctx);
-        });
-        if let Some(view) = self.cloud_mode_v2_slash_commands_view.clone() {
-            view.update(ctx, |v, ctx| {
-                v.set_section_filter(Some(section), ctx);
-            });
-        }
-    }
 
     pub(super) fn maybe_clear_v2_slash_section_filter(
         &mut self,
@@ -1448,58 +1384,7 @@ impl Input {
         }
     }
 
-    /// Drains pending attachments from the input's context model, but only when `argument`
-    /// contains a non-empty prompt. Forked conversations drop attachments when there is no
-    /// initial prompt to send, so draining them unconditionally would silently discard them;
-    /// leaving them staged in the source input instead loses nothing.
-    fn maybe_take_attachments_for_initial_prompt(
-        &mut self,
-        argument: Option<&String>,
-        ctx: &mut ViewContext<Self>,
-    ) -> Vec<PendingAttachment> {
-        if argument.is_none_or(|argument| argument.trim().is_empty()) {
-            return Vec::new();
-        }
-        self.ai_context_model.update(ctx, |context_model, ctx| {
-            context_model.take_pending_attachments(ctx)
-        })
-    }
 
-    /// Sends a queued `/compact-and` summary and stores its follow-up on the original conversation.
-    pub(super) fn execute_queued_compact_and(
-        &mut self,
-        conversation_id: AIConversationId,
-        queued_query_id: QueuedQueryId,
-        initial_prompt: Option<String>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let followup_attachments = QueuedQueryModel::as_ref(ctx)
-            .attachments_for(conversation_id, queued_query_id)
-            .to_vec();
-        self.ai_controller.update(ctx, move |controller, ctx| {
-            controller.send_queued_slash_command_request(
-                SlashCommandRequest::Summarize { prompt: None },
-                queued_query_id,
-                Some(conversation_id),
-                ctx,
-            );
-        });
-
-        let Some(initial_prompt) = initial_prompt.filter(|prompt| !prompt.trim().is_empty()) else {
-            return;
-        };
-        QueuedQueryModel::handle(ctx).update(ctx, |model, ctx| {
-            model.append(
-                conversation_id,
-                QueuedQuery::new_with_attachments(
-                    initial_prompt,
-                    QueuedQueryOrigin::CompactAndSlashCommand,
-                    followup_attachments,
-                ),
-                ctx,
-            )
-        });
-    }
 }
 
 /// Whether executing the static slash `command` submits its text to the conversation as an AI
@@ -1519,37 +1404,6 @@ pub fn slash_command_is_submitted_as_prompt(command: &StaticCommand) -> bool {
     )
 }
 
-/// Returns true when the conversation with `conversation_id` is associated with an Oz
-/// `AmbientAgentTask`. Callers deciding between `/fork` and `/continue-locally` should also
-/// check the same `CLOUD_AGENT` context that gates `/continue-locally`.
-#[cfg(not(target_family = "wasm"))]
-pub(crate) fn conversation_is_cloud_oz_for_slash_command(
-    conversation_id: AIConversationId,
-    ctx: &AppContext,
-) -> bool {
-    let history = BlocklistAIHistoryModel::as_ref(ctx);
-    let Some(conversation) = history.conversation(&conversation_id) else {
-        return false;
-    };
-    let Some(task_id) = conversation.task_id() else {
-        return false;
-    };
-
-    let Some(task) = AgentConversationsModel::as_ref(ctx).get_task_data(&task_id) else {
-        // Permissive: not yet fetched. Matches the data-source default so the command isn't
-        // wrongly blocked while the task fetch is in flight.
-        return true;
-    };
-
-    match task
-        .agent_config_snapshot
-        .as_ref()
-        .and_then(|s| s.harness.as_ref())
-    {
-        Some(config) => config.harness_type == Harness::Oz,
-        None => true,
-    }
-}
 
 /// Tooltip and slash command name for the fork button, returned as a unit so
 /// callers rendering the button and callers inserting the command always agree.
@@ -1559,29 +1413,6 @@ pub(crate) struct ForkButtonAction {
     pub command_name: &'static str,
 }
 
-/// Returns the tooltip and slash command for the fork button given an optional
-/// conversation ID. Uses `/continue-locally` for Oz conversations when `/fork`
-/// is unavailable in the current cloud-agent context, and `/fork` otherwise.
-#[cfg(not(target_family = "wasm"))]
-pub(crate) fn fork_button_action(
-    conversation_id: Option<AIConversationId>,
-    is_cloud_agent_context: bool,
-    ctx: &AppContext,
-) -> ForkButtonAction {
-    if is_cloud_agent_context
-        && conversation_id.is_some_and(|id| conversation_is_cloud_oz_for_slash_command(id, ctx))
-    {
-        ForkButtonAction {
-            tooltip: "Continue locally",
-            command_name: commands::CONTINUE_LOCALLY.name,
-        }
-    } else {
-        ForkButtonAction {
-            tooltip: "Fork conversation",
-            command_name: commands::FORK.name,
-        }
-    }
-}
 
 #[cfg(test)]
 #[path = "mod_tests.rs"]

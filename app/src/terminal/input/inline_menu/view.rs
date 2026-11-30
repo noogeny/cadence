@@ -320,7 +320,7 @@ pub struct InlineMenuView<A: InlineMenuAction, T: 'static + Send + Sync = ()> {
     weak_handle: WeakViewHandle<Self>,
     positioner: ModelHandle<InlineMenuPositioner>,
     message_bar: ViewHandle<InlineMenuMessageBar<A, T>>,
-    agent_view_controller: ModelHandle<AgentViewController>,
+
     header_config: InlineMenuHeaderConfig,
     banner_fn: Option<BannerFn>,
     resize_handle: DragResizeHandle,
@@ -330,198 +330,12 @@ pub struct InlineMenuView<A: InlineMenuAction, T: 'static + Send + Sync = ()> {
 }
 
 impl<A: InlineMenuAction> InlineMenuView<A> {
-    /// Create a new InlineMenuView with the given mixer, positioner, and styles.
-    ///
-    /// The view subscribes to mixer events and updates result_renderers automatically.
-    /// It also manages its own `InlineMenuModel<A>`, updating it when selection changes
-    /// and clearing it when the menu is closed.
-    pub fn new(
-        mixer: ModelHandle<SearchMixer<A>>,
-        positioner: ModelHandle<InlineMenuPositioner>,
-        input_suggestions_model: &ModelHandle<InputSuggestionsModeModel>,
-        agent_view_controller: ModelHandle<AgentViewController>,
-        ctx: &mut ViewContext<Self>,
-    ) -> Self {
-        let inline_menu_model = ctx.add_model(|_| InlineMenuModel::new());
-        Self::new_inner(
-            mixer,
-            positioner,
-            input_suggestions_model,
-            agent_view_controller,
-            inline_menu_model,
-            ctx,
-        )
-    }
 }
 
 impl<A: InlineMenuAction, T: 'static + Send + Sync + Clone + PartialEq> InlineMenuView<A, T> {
-    pub fn new_with_tabs(
-        mixer: ModelHandle<SearchMixer<A>>,
-        positioner: ModelHandle<InlineMenuPositioner>,
-        input_suggestions_model: &ModelHandle<InputSuggestionsModeModel>,
-        agent_view_controller: ModelHandle<AgentViewController>,
-        tab_configs: Vec<InlineMenuTabConfig<T>>,
-        initial_tab: Option<T>,
-        ctx: &mut ViewContext<Self>,
-    ) -> Self {
-        let inline_menu_model =
-            ctx.add_model(|_| InlineMenuModel::new_with_tabs(tab_configs, initial_tab));
-        Self::new_inner(
-            mixer,
-            positioner,
-            input_suggestions_model,
-            agent_view_controller,
-            inline_menu_model,
-            ctx,
-        )
-    }
 }
 
 impl<A: InlineMenuAction, T: 'static + Send + Sync> InlineMenuView<A, T> {
-    fn new_inner(
-        mixer: ModelHandle<SearchMixer<A>>,
-        positioner: ModelHandle<InlineMenuPositioner>,
-        input_suggestions_model: &ModelHandle<InputSuggestionsModeModel>,
-        agent_view_controller: ModelHandle<AgentViewController>,
-        inline_menu_model: ModelHandle<InlineMenuModel<A, T>>,
-        ctx: &mut ViewContext<Self>,
-    ) -> Self {
-        let menu_bar_args = InlineMenuMessageBarArgs {
-            inline_menu_model: inline_menu_model.clone(),
-            agent_view_controller: agent_view_controller.clone(),
-            positioner: positioner.clone(),
-        };
-        let message_bar = ctx.add_view(|ctx| InlineMenuMessageBar::new(menu_bar_args, ctx));
-
-        ctx.subscribe_to_model(&agent_view_controller, |_, _, event, ctx| match event {
-            AgentViewControllerEvent::EnteredAgentView { .. }
-            | AgentViewControllerEvent::ExitedAgentView { .. } => ctx.notify(),
-            _ => (),
-        });
-
-        ctx.subscribe_to_model(
-            input_suggestions_model,
-            |me, suggestions_model, event, ctx| {
-                let InputSuggestionsModeEvent::ModeChanged { .. } = event;
-                if suggestions_model.as_ref(ctx).is_closed() {
-                    me.selection.clear();
-                    me.hovered_idx = None;
-                    me.details_pane_target = DetailsPaneTarget::default();
-                    me.model.update(ctx, |model, ctx| {
-                        model.clear_selected_item(ctx);
-                    });
-                }
-            },
-        );
-
-        ctx.subscribe_to_model(&mixer, |me, _, event, ctx| match event {
-            SearchMixerEvent::ResultsChanged => {
-                let results_update = {
-                    let mixer = me.mixer.as_ref(ctx);
-                    me.selection.reconcile_results(
-                        mixer.is_loading(),
-                        mixer.results().len(),
-                        |idx| !mixer.results()[idx].is_disabled(),
-                    )
-                };
-                let selected_idx = match results_update {
-                    InlineMenuResultsUpdate::Loading => {
-                        // Keep stale results visible while async sources are pending to avoid
-                        // flicker.
-                        return;
-                    }
-                    InlineMenuResultsUpdate::Empty => {
-                        me.result_renderers.clear();
-                        me.hovered_idx = None;
-                        me.details_pane_target = DetailsPaneTarget::default();
-                        me.model.update(ctx, |model, ctx| {
-                            model.clear_selected_item(ctx);
-                        });
-                        ctx.emit(InlineMenuEvent::NoResults);
-                        ctx.notify();
-                        return;
-                    }
-                    InlineMenuResultsUpdate::Ready { selected_index } => selected_index,
-                };
-
-                let results = me.mixer.as_ref(ctx).results();
-
-                let dismiss_on_row_click = me.dismiss_on_row_click;
-                me.result_renderers = results
-                    .clone()
-                    .into_iter()
-                    .enumerate()
-                    .map(|(idx, result)| {
-                        QueryResultRenderer::new(
-                            result,
-                            format!("inline_menu_view:{idx}"),
-                            move |result_index, item, ctx| {
-                                let action = match item.click_behavior() {
-                                    InlineMenuClickBehavior::AcceptOnClick => {
-                                        InlineMenuRowAction::Accept {
-                                            item,
-                                            cmd_or_ctrl_enter: false,
-                                        }
-                                    }
-                                    InlineMenuClickBehavior::SelectOnClick => {
-                                        InlineMenuRowAction::Select { result_index, item }
-                                    }
-                                };
-                                ctx.dispatch_typed_action(action);
-                                if dismiss_on_row_click {
-                                    ctx.dispatch_typed_action(InlineMenuRowAction::<A>::Dismiss);
-                                }
-                            },
-                            *QUERY_RESULT_RENDERER_STYLES,
-                        )
-                    })
-                    .collect();
-
-                me.hovered_idx = None;
-                me.details_pane_target = DetailsPaneTarget::default();
-                let selected_item = selected_idx
-                    .and_then(|idx| me.result_renderers.get(idx))
-                    .map(|renderer| renderer.search_result.accept_result());
-                me.model.update(ctx, |model, ctx| {
-                    model.update_selected_item(selected_item.clone(), ctx);
-                });
-                if let Some(item) = selected_item {
-                    ctx.emit(InlineMenuEvent::SelectedItem { item });
-                }
-                me.scroll_to_selected_idx(ctx);
-                ctx.notify();
-            }
-        });
-
-        ctx.subscribe_to_model(&positioner, |me, _, event, ctx| {
-            if matches!(event, PositionerUpdated::Repositioned) {
-                me.scroll_to_selected_idx(ctx);
-            }
-            ctx.notify()
-        });
-        Self {
-            mixer,
-            model: inline_menu_model,
-            positioner,
-            message_bar,
-            agent_view_controller,
-            selection: InlineMenuSelection::default(),
-            hovered_idx: None,
-            details_pane_target: DetailsPaneTarget::default(),
-            result_renderers: vec![],
-            state_handles: Default::default(),
-            weak_handle: ctx.handle(),
-            header_config: InlineMenuHeaderConfig {
-                label: A::MENU_TYPE.display_label().to_string(),
-                trailing_element: None,
-            },
-            banner_fn: None,
-            resize_handle: drag_resize_handle(),
-            drag_indicator_mouse_state: MouseStateHandle::default(),
-            compact_layout: false,
-            dismiss_on_row_click: false,
-        }
-    }
 
     pub fn with_header_config(mut self, config: InlineMenuHeaderConfig) -> Self {
         self.header_config = config;

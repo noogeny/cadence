@@ -43,9 +43,9 @@ pub enum InlineDiffViewEvent {
 #[cfg(not(target_family = "wasm"))]
 enum PersistenceState {
     Unpersisted,
-    Persisting(Shared<SaveFuture>),
+
     Persisted,
-    Restoring(Shared<SaveFuture>),
+
     Restored,
 }
 
@@ -70,8 +70,7 @@ pub struct InlineDiffView {
     /// - The editor is selection-only (never editable).
     /// - Accept, save, and revert are no-ops.
     backing_file_id: Option<FileId>,
-    #[cfg(not(target_family = "wasm"))]
-    session_type: Option<DiffSessionType>,
+
     #[cfg(not(target_family = "wasm"))]
     persistence: PersistenceState,
 }
@@ -117,53 +116,6 @@ impl InlineDiffView {
         model
     }
 
-    /// Register a file with `FileModel` for save support.
-    ///
-    /// The `session_type` determines whether the file is local or remote.
-    /// For `Local`, the file is registered by path on the local filesystem.
-    /// For `Remote`, the file is registered against the remote backend so
-    /// that `save()` / `delete()` dispatch over the wire via
-    /// `RemoteServerClient`.
-    ///
-    /// This must be called after construction for non-WASM environments.
-    #[cfg(not(target_family = "wasm"))]
-    pub fn register_file(&mut self, session_type: &DiffSessionType, ctx: &mut ViewContext<Self>) {
-        let Some(file_path) = &self.file_path else {
-            return;
-        };
-
-        let file_model = FileModel::handle(ctx);
-        let file_id = match session_type {
-            DiffSessionType::Local => {
-                let Some(local_path) = file_path.to_local_path() else {
-                    crate::safe_error!(
-                        safe: (
-                            "Failed to convert StandardizedPath to local path; diff will be \
-                            read-only"
-                        ),
-                        full: (
-                            "Failed to convert StandardizedPath to local path: {file_path}; diff \
-                            will be read-only"
-                        )
-                    );
-                    return;
-                };
-                file_model.update(ctx, |file_model, ctx| {
-                    file_model.register_file_path(&local_path, false, ctx)
-                })
-            }
-            DiffSessionType::Remote(host_id) => {
-                let host_id = host_id.clone();
-                let remote_path = file_path.clone();
-                file_model.update(ctx, |file_model, _ctx| {
-                    file_model.register_remote_file(host_id, remote_path)
-                })
-            }
-        };
-
-        self.session_type = Some(session_type.clone());
-        self.finish_file_registration(file_id, ctx);
-    }
 
     /// Sets the backing file ID and initial version after registration.
     #[cfg(not(target_family = "wasm"))]
@@ -208,214 +160,9 @@ impl InlineDiffView {
         });
     }
 
-    /// Persists the diff operation with the current editor content. `None` when no file is registered.
-    #[cfg(not(target_family = "wasm"))]
-    fn save_content(&mut self, ctx: &mut ViewContext<Self>) -> Option<SaveFuture> {
-        let file_id = self.backing_file_id?;
-        match &self.persistence {
-            PersistenceState::Persisting(future) => return Some(future.clone().boxed()),
-            PersistenceState::Persisted => return Some(futures::future::ready(Ok(())).boxed()),
-            PersistenceState::Restoring(_) => {
-                return Some(
-                    futures::future::ready(Err(Arc::new(FileSaveError::Other(
-                        "Cannot accept an edit while restoring it".to_owned(),
-                    ))))
-                    .boxed(),
-                );
-            }
-            PersistenceState::Unpersisted | PersistenceState::Restored => {}
-        }
-        let content = self.editor.as_ref(ctx).text(ctx).into_string();
-        let version = self.editor.as_ref(ctx).version(ctx);
 
-        match FileModel::handle(ctx).update(ctx, |file_model, ctx| match &self.diff_type {
-            Some(DiffType::Delete { .. }) => file_model.delete(file_id, version, ctx),
-            Some(DiffType::Update {
-                rename: Some(to), ..
-            }) if StandardizedPath::try_new(&to.to_string_lossy())
-                .ok()
-                .as_ref()
-                != self.file_path.as_ref() =>
-            {
-                file_model.rename_and_save(file_id, to.clone(), content, version, ctx)
-            }
-            Some(DiffType::Update {
-                rename: Some(_), ..
-            }) => file_model.save(file_id, content, version, ctx),
-            Some(DiffType::Create { .. } | DiffType::Update { rename: None, .. }) | None => {
-                file_model.save(file_id, content, version, ctx)
-            }
-        }) {
-            Ok(save_future) => Some(self.track_operation(save_future, false, ctx)),
-            Err(err) => {
-                let error = Arc::new(err);
-                ctx.emit(InlineDiffViewEvent::FailedToSave {
-                    error: error.clone(),
-                });
-                Some(futures::future::ready(Err(error)).boxed())
-            }
-        }
-    }
 
-    /// Accepts the diff by persisting its file operation,
-    /// returning the save's completion future. `None` when no file is
-    /// registered (WASM / restored conversations), in which case nothing is
-    /// dispatched.
-    pub fn accept_and_save_diff(&mut self, ctx: &mut ViewContext<Self>) -> Option<SaveFuture> {
-        #[cfg(not(target_family = "wasm"))]
-        {
-            self.save_content(ctx)
-        }
-        #[cfg(target_family = "wasm")]
-        {
-            let _ = ctx;
-            None
-        }
-    }
 
-    #[cfg(not(target_family = "wasm"))]
-    fn track_operation(
-        &mut self,
-        operation: SaveFuture,
-        restoring: bool,
-        ctx: &mut ViewContext<Self>,
-    ) -> SaveFuture {
-        let (tx, rx) = oneshot::channel();
-        let future = async move {
-            rx.await.unwrap_or_else(|_| {
-                Err(Arc::new(FileSaveError::Other(
-                    "File operation completion was cancelled".to_owned(),
-                )))
-            })
-        }
-        .boxed()
-        .shared();
-        self.persistence = if restoring {
-            PersistenceState::Restoring(future.clone())
-        } else {
-            PersistenceState::Persisting(future.clone())
-        };
-        ctx.spawn(operation, move |me, result, ctx| {
-            me.persistence = match (&result, restoring) {
-                (Ok(()), true) => PersistenceState::Restored,
-                (Ok(()), false) | (Err(_), true) => PersistenceState::Persisted,
-                (Err(_), false) => PersistenceState::Unpersisted,
-            };
-            match &result {
-                Ok(()) => ctx.emit(InlineDiffViewEvent::FileSaved),
-                Err(error) => ctx.emit(InlineDiffViewEvent::FailedToSave {
-                    error: error.clone(),
-                }),
-            }
-            let _ = tx.send(result);
-        });
-        future.boxed()
-    }
-
-    /// Restores an accepted operation, sharing in-flight completion and leaving failures retryable.
-    pub fn restore_and_save_diff(
-        &mut self,
-        ctx: &mut ViewContext<Self>,
-    ) -> Result<SaveFuture, String> {
-        #[cfg(target_family = "wasm")]
-        {
-            let _ = ctx;
-            Ok(Box::pin(futures::future::ready(Ok(()))))
-        }
-        #[cfg(not(target_family = "wasm"))]
-        {
-            match &self.persistence {
-                PersistenceState::Restoring(future) => return Ok(future.clone().boxed()),
-                PersistenceState::Unpersisted | PersistenceState::Restored => {
-                    return Ok(futures::future::ready(Ok(())).boxed());
-                }
-                PersistenceState::Persisting(_) => {
-                    return Err("File operation is still in flight".to_owned());
-                }
-                PersistenceState::Persisted => {}
-            }
-            let file_id = self
-                .backing_file_id
-                .ok_or_else(|| "Missing backing file".to_owned())?;
-            let version = self.editor.as_ref(ctx).version(ctx);
-            let file_model = FileModel::handle(ctx);
-            let operation = match &self.diff_type {
-                Some(DiffType::Create { .. }) => {
-                    file_model.update(ctx, |model, ctx| model.delete(file_id, version, ctx))
-                }
-                diff => {
-                    let base_content = self
-                        .base_content(ctx)
-                        .ok_or_else(|| "Missing base content".to_owned())?;
-                    match diff {
-                        Some(DiffType::Delete { .. })
-                            if matches!(self.session_type, Some(DiffSessionType::Local)) =>
-                        {
-                            // Local IDs cache canonical paths, so reuse could write a deleted
-                            // symlink's referent. Remote IDs already preserve the requested path.
-                            let original_path =
-                                self.file_path.as_ref().expect("registered file has a path");
-                            file_model.update(ctx, |model, ctx| {
-                                let restored_id = model.register_file_path(
-                                    &PathBuf::from(original_path.as_str()),
-                                    false,
-                                    ctx,
-                                );
-                                let result = model.save(restored_id, base_content, version, ctx);
-                                model.unsubscribe(restored_id, ctx);
-                                result
-                            })
-                        }
-                        Some(DiffType::Update {
-                            rename: Some(to), ..
-                        }) if StandardizedPath::try_new(&to.to_string_lossy())
-                            .ok()
-                            .as_ref()
-                            != self.file_path.as_ref() =>
-                        {
-                            let target_id = file_model.update(ctx, |model, ctx| {
-                                match self
-                                    .session_type
-                                    .as_ref()
-                                    .expect("registered file has a session")
-                                {
-                                    DiffSessionType::Local => {
-                                        Ok::<_, String>(model.register_file_path(to, false, ctx))
-                                    }
-                                    DiffSessionType::Remote(host_id) => {
-                                        let path = StandardizedPath::try_new(&to.to_string_lossy())
-                                            .map_err(|error| error.to_string())?;
-                                        Ok(model.register_remote_file(host_id.clone(), path))
-                                    }
-                                }
-                            })?;
-                            let original_path =
-                                self.file_path.as_ref().expect("registered file has a path");
-                            file_model.update(ctx, |model, ctx| {
-                                let result = model.rename_and_save(
-                                    target_id,
-                                    PathBuf::from(original_path.as_str()),
-                                    base_content,
-                                    version,
-                                    ctx,
-                                );
-                                model.unsubscribe(target_id, ctx);
-                                result
-                            })
-                        }
-                        Some(DiffType::Delete { .. } | DiffType::Update { .. }) | None => {
-                            file_model.update(ctx, |model, ctx| {
-                                model.save(file_id, base_content, version, ctx)
-                            })
-                        }
-                        Some(DiffType::Create { .. }) => unreachable!(),
-                    }
-                }
-            }
-            .map_err(|error| error.to_string())?;
-            Ok(self.track_operation(operation, true, ctx))
-        }
-    }
 }
 
 impl InlineDiffView {

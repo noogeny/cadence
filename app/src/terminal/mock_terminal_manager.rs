@@ -14,7 +14,7 @@ use super::{ShellLaunchState, TerminalManager, TerminalModel, TerminalView};
 
 use crate::context_chips::prompt_type::PromptType;
 use crate::pane_group::TerminalViewResources;
-use crate::terminal::view::ConversationRestorationInNewPaneType;
+
 
 pub struct MockTerminalManager {
     model: Arc<FairMutex<TerminalModel>>,
@@ -26,87 +26,6 @@ pub struct MockTerminalManagerInit {
 }
 
 impl MockTerminalManager {
-    pub fn create_model(
-        shell_state: ShellLaunchState,
-        resources: TerminalViewResources,
-        restored_blocks: Option<&Vec<SerializedBlockListItem>>,
-        conversation_restoration: Option<ConversationRestorationInNewPaneType>,
-        initial_size: Vector2F,
-        window_id: WindowId,
-        ctx: &mut AppContext,
-    ) -> MockTerminalManagerInit {
-        // Create all the necessary channels we need for communication.
-        let (wakeups_tx, wakeups_rx) = async_channel::unbounded();
-        let (events_tx, events_rx) = async_channel::unbounded();
-        let (pty_reads_tx, _pty_reads_rx) = async_broadcast::broadcast(1);
-        let (executor_command_tx, _executor_command_rx) = async_channel::unbounded();
-
-        let channel_event_proxy = ChannelEventListener::new(wakeups_tx, events_tx, pty_reads_tx);
-
-        let model = super::terminal_manager::create_terminal_model(
-            None,
-            restored_blocks,
-            initial_size,
-            channel_event_proxy,
-            shell_state,
-            BlockSpacing::for_gui(ctx),
-            ctx,
-        );
-        let colors = model.colors();
-        let model = Arc::new(FairMutex::new(model));
-
-        let sessions: ModelHandle<Sessions> =
-            ctx.add_model(|ctx| Sessions::new(executor_command_tx, ctx));
-        let model_events_dispatcher =
-            ctx.add_model(|ctx| ModelEventDispatcher::new(events_rx, sessions.clone(), ctx));
-
-        let cloned_model = model.clone();
-        let prompt_type =
-            ctx.add_model(|ctx| PromptType::new_dynamic_from_sessions(sessions.clone(), ctx));
-        let view = ctx.add_typed_action_view(window_id, |ctx| {
-            let size_info = cloned_model.lock().block_list().size().to_owned();
-            TerminalView::new(
-                resources,
-                wakeups_rx,
-                model_events_dispatcher.clone(),
-                cloned_model,
-                sessions.clone(),
-                size_info,
-                colors,
-                None,
-                prompt_type,
-                None,
-                // We use conversation restoration to load a view-only cloud conversation
-                // into the web view.
-                conversation_restoration,
-                None, // inactive_pty_reads_rx
-                false,
-                ctx,
-            )
-        });
-
-        // Ensure we retain the shell events model for as long as the
-        // terminal view lives by giving ownership to a closure which
-        // is held onto for the duration of a task that never completes
-        // (and will only be discarded when the TerminalView's refcount
-        // drops to 0).
-        view.update(ctx, |_view, ctx| {
-            ctx.spawn(futures::future::pending::<()>(), move |_, _, _| {
-                std::mem::drop(model_events_dispatcher);
-            });
-        });
-
-        let terminal_view = view.clone();
-        let terminal_manager = Self { model, view };
-        let manager_model = ctx.add_model(|_ctx| {
-            let manager: Box<dyn TerminalManager> = Box::new(terminal_manager);
-            manager
-        });
-        MockTerminalManagerInit {
-            manager: manager_model,
-            view: terminal_view,
-        }
-    }
 }
 
 impl TerminalManager for MockTerminalManager {
@@ -122,9 +41,6 @@ impl TerminalManager for MockTerminalManager {
         // If this is a conversation transcript viewer, unregister the ambient session.
         if self.model.lock().is_conversation_transcript_viewer() {
             let terminal_view_id = self.view.id();
-            ActiveAgentViewsModel::handle(app).update(app, |model, ctx| {
-                model.unregister_ambient_session(terminal_view_id, ctx);
-            });
         }
     }
 

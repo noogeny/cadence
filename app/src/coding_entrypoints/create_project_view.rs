@@ -72,13 +72,6 @@ impl CreateProjectView {
     fn handle_editor_event(&mut self, event: &GlowingEditorEvent, ctx: &mut ViewContext<Self>) {
         match event {
             GlowingEditorEvent::Submit(prompt) => {
-                // Always send metadata event for custom prompts
-
-                // Send content event only if UGC collection is enabled
-                let should_collect_ugc = should_collect_ai_ugc_telemetry(
-                    ctx,
-                    PrivacySettings::as_ref(ctx).is_telemetry_enabled,
-                );
                 if should_collect_ugc {}
 
                 ctx.emit(CreateProjectEvent::SubmitPrompt(prompt.clone()));

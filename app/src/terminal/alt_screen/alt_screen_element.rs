@@ -74,7 +74,7 @@ pub struct AltScreenElement {
     active_session_state: ActiveSessionState,
     selection_range: Option<Vec1<Range<Point>>>,
 
-    presence_manager: Option<ModelHandle<PresenceManager>>,
+
 
     // Fields needed for vertical scrolling for shared session viewer when window is smaller than sharer's
     scroll_top: Lines,
@@ -170,13 +170,6 @@ impl AltScreenElement {
         self
     }
 
-    pub fn with_shared_session_presence(
-        mut self,
-        presence_manager: Option<ModelHandle<PresenceManager>>,
-    ) -> Self {
-        self.presence_manager = presence_manager;
-        self
-    }
 
     /// Sets the voice input toggle key code for CLI agent footer integration.
     #[cfg(feature = "voice_input")]
@@ -569,15 +562,6 @@ impl AltScreenElement {
                 } else {
                     participant.color
                 };
-                grid_renderer::render_selection(
-                    &start,
-                    &end,
-                    size_info,
-                    Lines::zero(),
-                    origin,
-                    text_selection_color(participant_color),
-                    ctx,
-                );
                 let cursor_point = if *is_reversed { &start } else { &end };
                 grid_renderer::render_selection_cursor(
                     cursor_point,

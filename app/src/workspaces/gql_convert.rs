@@ -378,38 +378,6 @@ impl From<GqlUgcCollectionEnablementSetting> for UgcCollectionEnablementSetting 
     }
 }
 
-impl From<&gql_usage::ConversationUsage> for ConversationUsageInfo {
-    fn from(gql: &gql_usage::ConversationUsage) -> Self {
-        let usage_metadata =
-            persistence::model::ConversationUsageMetadata::from(&gql.usage_metadata);
-        let total_cost_in_cents = usage_metadata.billed_cost_in_cents();
-        let persistence::model::ConversationUsageMetadata {
-            credits_spent,
-            platform_credits_spent,
-            token_usage: models,
-            tool_usage_metadata: tool,
-            context_window_usage,
-            context_window_segments,
-            ..
-        } = usage_metadata;
-        ConversationUsageInfo {
-            credits_spent,
-            platform_credits_spent,
-            credits_spent_for_last_block: None,
-            tool_calls: tool.total_tool_calls(),
-            models,
-            context_window_usage,
-            context_window_segments,
-            files_changed: tool.apply_file_diff_stats.files_changed,
-            lines_added: tool.apply_file_diff_stats.lines_added,
-            lines_removed: tool.apply_file_diff_stats.lines_removed,
-            commands_executed: tool.run_command_stats.commands_executed,
-            total_cost_in_cents,
-            // The settings usage-history query carries no per-block breakdown.
-            cost_in_cents_for_last_block: None,
-        }
-    }
-}
 
 impl From<GqlAdminEnablementSetting> for AdminEnablementSetting {
     fn from(gql_admin_enablement_setting: GqlAdminEnablementSetting) -> AdminEnablementSetting {
@@ -787,64 +755,7 @@ impl From<GqlDelinquencyStatus> for DelinquencyStatus {
     }
 }
 
-fn bonus_grant_scope_from_gql(
-    scope: GqlBonusGrantScope,
-    workspace_uid: Option<WorkspaceUid>,
-) -> BonusGrantScope {
-    match (scope, workspace_uid) {
-        (GqlBonusGrantScope::User, _) => BonusGrantScope::User,
-        (GqlBonusGrantScope::Team, Some(uid)) => BonusGrantScope::Team(uid),
-        (GqlBonusGrantScope::Workspace, Some(uid)) => BonusGrantScope::Workspace(uid),
-        // A team/workspace-scoped grant is always fetched under a workspace, so a
-        // missing uid means an unexpected server shape; fall back to user scope.
-        (GqlBonusGrantScope::Team | GqlBonusGrantScope::Workspace, None) => {
-            report_error!(
-                anyhow!(
-                    "Team/Workspace-scoped bonus grant fetched without a workspace uid; treating as user scope"
-                ),
-                warp_errors::ReportErrorLogMode::OncePerRun
-            );
-            BonusGrantScope::User
-        }
-        // Unknown scope from a newer server: preserve the pre-scope behavior by
-        // attributing it to the workspace it was fetched under when available.
-        (GqlBonusGrantScope::Other, Some(uid)) => BonusGrantScope::Workspace(uid),
-        (GqlBonusGrantScope::Other, None) => BonusGrantScope::User,
-    }
-}
 
-impl BonusGrant {
-    pub fn from_gql_user_bonus_grant(bonus_grant: GqlBonusGrant) -> Self {
-        Self::from_gql_bonus_grant(bonus_grant, None)
-    }
-
-    pub fn from_gql_workspace_or_team_bonus_grant(
-        bonus_grant: GqlBonusGrant,
-        workspace_uid: WorkspaceUid,
-    ) -> Self {
-        Self::from_gql_bonus_grant(bonus_grant, Some(workspace_uid))
-    }
-
-    fn from_gql_bonus_grant(
-        bonus_grant: GqlBonusGrant,
-        workspace_uid: Option<WorkspaceUid>,
-    ) -> Self {
-        let scope = bonus_grant_scope_from_gql(bonus_grant.scope, workspace_uid);
-        Self {
-            created_at: bonus_grant.created_at.utc(),
-            cost_cents: bonus_grant.cost_cents,
-            expiration: bonus_grant.expiration.map(|exp| exp.utc()),
-            grant_type: bonus_grant.grant_type,
-            reason: bonus_grant.reason,
-            user_facing_message: bonus_grant.user_facing_message,
-            request_credits_granted: bonus_grant.request_credits_granted,
-            request_credits_remaining: bonus_grant.request_credits_remaining,
-            usage_cents_granted: bonus_grant.usage_cents_granted,
-            usage_cents_remaining: bonus_grant.usage_cents_remaining,
-            scope,
-        }
-    }
-}
 
 impl From<GqlBillingMetadata> for BillingMetadata {
     fn from(gql_billing_metadata: GqlBillingMetadata) -> BillingMetadata {
@@ -898,62 +809,8 @@ impl TryFrom<&BillingMetadata> for StripeSubscriptionPlan {
     }
 }
 
-fn convert_gql_ai_autonomy_value_to_action_permission(
-    gql_ai_autonomy_value: GqlAiAutonomyValue,
-) -> Option<ActionPermission> {
-    match gql_ai_autonomy_value {
-        GqlAiAutonomyValue::AgentDecides => Some(ActionPermission::AgentDecides),
-        GqlAiAutonomyValue::AlwaysAllow => Some(ActionPermission::AlwaysAllow),
-        GqlAiAutonomyValue::AlwaysAsk => Some(ActionPermission::AlwaysAsk),
-        GqlAiAutonomyValue::RespectUserSetting => None,
-        GqlAiAutonomyValue::Other(value) => {
-            report_error!(
-                "Invalid AiAutonomyValue. Make sure to update client GraphQL types!",
-                extra: { "value" => %value },
-                warp_errors::ReportErrorLogMode::OncePerRun
-            );
-            None
-        }
-    }
-}
 
-fn convert_gql_write_to_pty_autonomy_value_to_write_to_pty_permission(
-    gql_write_to_pty_autonomy_value: GqlWriteToPtyAutonomyValue,
-) -> Option<WriteToPtyPermission> {
-    match gql_write_to_pty_autonomy_value {
-        GqlWriteToPtyAutonomyValue::AlwaysAllow => Some(WriteToPtyPermission::AlwaysAllow),
-        GqlWriteToPtyAutonomyValue::AlwaysAsk => Some(WriteToPtyPermission::AlwaysAsk),
-        GqlWriteToPtyAutonomyValue::AskOnFirstWrite => Some(WriteToPtyPermission::AskOnFirstWrite),
-        GqlWriteToPtyAutonomyValue::RespectUserSetting => None,
-        GqlWriteToPtyAutonomyValue::Other(value) => {
-            report_error!(
-                "Invalid WriteToPtyAutonomyValue. Make sure to update client GraphQL types!",
-                extra: { "value" => %value },
-                warp_errors::ReportErrorLogMode::OncePerRun
-            );
-            None
-        }
-    }
-}
 
-fn convert_gql_computer_use_autonomy_value_to_computer_use_permission(
-    gql_computer_use_autonomy_value: GqlComputerUseAutonomyValue,
-) -> Option<ComputerUsePermission> {
-    match gql_computer_use_autonomy_value {
-        GqlComputerUseAutonomyValue::Never => Some(ComputerUsePermission::Never),
-        GqlComputerUseAutonomyValue::AlwaysAsk => Some(ComputerUsePermission::AlwaysAsk),
-        GqlComputerUseAutonomyValue::AlwaysAllow => Some(ComputerUsePermission::AlwaysAllow),
-        GqlComputerUseAutonomyValue::RespectUserSetting => None,
-        GqlComputerUseAutonomyValue::Other(value) => {
-            report_error!(
-                "Invalid ComputerUseAutonomyValue. Make sure to update client GraphQL types!",
-                extra: { "value" => %value },
-                warp_errors::ReportErrorLogMode::OncePerRun
-            );
-            None
-        }
-    }
-}
 
 pub(crate) trait ToAgentModeCommandExecutionPredicates {
     fn to_predicates(self) -> Vec<AgentModeCommandExecutionPredicate>;
@@ -986,23 +843,6 @@ impl ToPathBufs for Vec<String> {
         self.into_iter().map(PathBuf::from).collect()
     }
 }
-impl From<warp_graphql::workspace::LlmModelHost> for crate::ai::llms::LLMModelHost {
-    fn from(gql_host: warp_graphql::workspace::LlmModelHost) -> Self {
-        use warp_graphql::workspace::LlmModelHost as GqlLlmModelHost;
-        match gql_host {
-            GqlLlmModelHost::DirectApi => Self::DirectApi,
-            GqlLlmModelHost::AwsBedrock => Self::AwsBedrock,
-            GqlLlmModelHost::CustomEndpoint => Self::CustomEndpoint,
-            GqlLlmModelHost::GeminiEnterprise => Self::GeminiEnterprise,
-            GqlLlmModelHost::Other(value) => {
-                log::warn!(
-                    "Unknown LlmModelHost '{value}'. Make sure to update client GraphQL types!"
-                );
-                Self::Unknown
-            }
-        }
-    }
-}
 
 impl From<warp_graphql::workspace::LlmHostSettings> for super::workspace::LlmHostSettings {
     fn from(gql_settings: warp_graphql::workspace::LlmHostSettings) -> Self {
@@ -1022,7 +862,6 @@ impl From<warp_graphql::workspace::LlmSettings> for LlmSettings {
     fn from(gql_settings: warp_graphql::workspace::LlmSettings) -> Self {
         let mut host_configs = std::collections::HashMap::new();
         for entry in gql_settings.host_configs {
-            let host: crate::ai::llms::LLMModelHost = entry.host.into();
             if host_configs
                 .insert(host.clone(), entry.settings.into())
                 .is_some()
@@ -1384,15 +1223,6 @@ pub(crate) fn team_settings_from_gql(team_settings: GqlTeamSettings) -> TeamSett
     team_settings.into()
 }
 
-fn feature_model_choice_from_gql(choice: FeatureModelChoice) -> ModelsByFeature {
-    choice.try_into().unwrap_or_else(|e: anyhow::Error| {
-        report_error!(
-            e.context("Failed to convert FeatureModelChoice from server"),
-            ReportErrorLogMode::OncePerRun
-        );
-        ModelsByFeature::default()
-    })
-}
 
 pub(crate) fn team_pending_email_invites_from_gql(
     workspace_pending_email_invites: &[GqlEmailInvite],

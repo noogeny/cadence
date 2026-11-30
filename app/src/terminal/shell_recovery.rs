@@ -23,7 +23,7 @@ const CLOUD_SHELL_RECOVERY_GUIDANCE: &str = "This command terminated the persist
 
 #[derive(Debug, Clone)]
 pub struct CloudShellRecoveryRequest {
-    pub action_id: AIAgentActionId,
+
     pub block_id: BlockId,
     pub partial_output: String,
     pub status: ObservedExitStatus,

@@ -145,7 +145,7 @@ pub trait ToolbarChipSelection {
         self.left_items()
             .into_iter()
             .filter_map(|item| match item {
-                AgentToolbarItemKind::ContextChip(kind) => Some(kind),
+                
                 _ => None,
             })
             .collect()
@@ -155,7 +155,7 @@ pub trait ToolbarChipSelection {
         self.right_items()
             .into_iter()
             .filter_map(|item| match item {
-                AgentToolbarItemKind::ContextChip(kind) => Some(kind),
+                
                 _ => None,
             })
             .collect()
@@ -167,11 +167,6 @@ pub trait ToolbarChipSelection {
         chips
     }
 
-    fn all_items(&self) -> Vec<AgentToolbarItemKind> {
-        let mut items = self.left_items();
-        items.extend(self.right_items());
-        items
-    }
 }
 
 #[derive(
@@ -195,33 +190,15 @@ pub enum AgentToolbarChipSelection {
     Default,
     #[schemars(description = "Use a custom arrangement of toolbar items.")]
     Custom {
-        left: Vec<AgentToolbarItemKind>,
-        right: Vec<AgentToolbarItemKind>,
+        
+        
     },
 }
 
 impl ToolbarChipSelection for AgentToolbarChipSelection {
-    fn default_left_items() -> Vec<AgentToolbarItemKind> {
-        AgentToolbarItemKind::default_left()
-    }
 
-    fn default_right_items() -> Vec<AgentToolbarItemKind> {
-        AgentToolbarItemKind::default_right()
-    }
 
-    fn left_items(&self) -> Vec<AgentToolbarItemKind> {
-        match self {
-            Self::Default => Self::default_left_items(),
-            Self::Custom { left, .. } => left.clone(),
-        }
-    }
 
-    fn right_items(&self) -> Vec<AgentToolbarItemKind> {
-        match self {
-            Self::Default => Self::default_right_items(),
-            Self::Custom { right, .. } => right.clone(),
-        }
-    }
 }
 
 #[derive(
@@ -245,33 +222,15 @@ pub enum CLIAgentToolbarChipSelection {
     Default,
     #[schemars(description = "Use a custom arrangement of toolbar items.")]
     Custom {
-        left: Vec<AgentToolbarItemKind>,
-        right: Vec<AgentToolbarItemKind>,
+        
+        
     },
 }
 
 impl ToolbarChipSelection for CLIAgentToolbarChipSelection {
-    fn default_left_items() -> Vec<AgentToolbarItemKind> {
-        AgentToolbarItemKind::cli_default_left()
-    }
 
-    fn default_right_items() -> Vec<AgentToolbarItemKind> {
-        AgentToolbarItemKind::cli_default_right()
-    }
 
-    fn left_items(&self) -> Vec<AgentToolbarItemKind> {
-        match self {
-            Self::Default => Self::default_left_items(),
-            Self::Custom { left, .. } => left.clone(),
-        }
-    }
 
-    fn right_items(&self) -> Vec<AgentToolbarItemKind> {
-        match self {
-            Self::Default => Self::default_right_items(),
-            Self::Custom { right, .. } => right.clone(),
-        }
-    }
 }
 
 define_settings_group!(SessionSettings, settings: [

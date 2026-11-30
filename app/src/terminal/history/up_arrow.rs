@@ -19,22 +19,6 @@ pub struct UpArrowHistoryConfig {
 }
 
 impl UpArrowHistoryConfig {
-    /// Derives the config from the current input config.
-    /// When the input is locked to a specific type, only that type is included.
-    /// When unlocked (auto-detection), both types are included.
-    pub fn for_input_config(input_config: &InputConfig) -> Self {
-        if input_config.is_locked {
-            Self {
-                include_commands: input_config.is_shell(),
-                include_prompts: input_config.is_ai(),
-            }
-        } else {
-            Self {
-                include_commands: true,
-                include_prompts: true,
-            }
-        }
-    }
 }
 
 fn sort_and_dedupe_suggestions<'a>(
@@ -72,38 +56,6 @@ fn sort_and_dedupe_suggestions<'a>(
         .enumerate()
         .filter(|(idx, _)| !skip_indices.contains(idx))
         .map(|(_, suggestion)| suggestion)
-        .collect()
-}
-/// Returns de-duplicated prompt history ordered for up-arrow presentation.
-///
-/// Prompts from other terminal surfaces precede prompts from the requested
-/// surface, and repeated text keeps its newest occurrence.
-fn prompt_history_for_terminal_surface(
-    terminal_surface_id: EntityId,
-    app: &AppContext,
-) -> Vec<AIQueryHistory> {
-    let ignored_prompts = if app.has_singleton_model::<IgnoredSuggestionsModel>() {
-        IgnoredSuggestionsModel::handle(app)
-            .as_ref(app)
-            .get_ignored_suggestions_for_type(SuggestionType::AIQuery)
-    } else {
-        HashSet::new()
-    };
-    let suggestions = BlocklistAIHistoryModel::handle(app)
-        .as_ref(app)
-        .all_ai_queries(Some(terminal_surface_id))
-        .filter(|entry| !ignored_prompts.contains(&entry.query_text))
-        .filter(|entry| !entry.query_text.trim().is_empty())
-        .map(|entry| HistoryInputSuggestion::AIQuery { entry })
-        .collect();
-    let sorted = sort_and_dedupe_suggestions(suggestions, None, &HashSet::new());
-
-    sorted
-        .into_iter()
-        .filter_map(|suggestion| match suggestion {
-            HistoryInputSuggestion::AIQuery { entry } => Some(entry),
-            HistoryInputSuggestion::Command { .. } => None,
-        })
         .collect()
 }
 

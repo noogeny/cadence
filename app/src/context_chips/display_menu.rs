@@ -642,7 +642,6 @@ impl DisplayChipMenu {
 
         let item = self.filtered_items.get(self.selected_index)?.item.clone();
         let sync_id = Self::parse_sync_id_lossy(&item.action_data());
-        let env = environment_by_id(&sync_id)?;
         let repo_names = env
             .model()
             .string_model

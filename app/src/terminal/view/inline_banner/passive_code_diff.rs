@@ -11,7 +11,7 @@ use crate::ui_components::blended_colors;
 /// to inline-banner passive code diffs. This allows out-of-band code diff
 /// views to be inserted as standalone rich content without an AI block.
 pub struct PassiveCodeDiff {
-    pub diff_view: ViewHandle<CodeDiffView>,
+
 }
 
 impl Entity for PassiveCodeDiff {

@@ -233,16 +233,6 @@ impl CommentListView {
             Event::ItemHovered => {}
         });
 
-        // Keep the stored button state in sync when AI availability changes.
-        ctx.subscribe_to_model(&AIRequestUsageModel::handle(ctx), |me, _, event, ctx| {
-            if matches!(
-                event,
-                AIRequestUsageModelEvent::RequestUsageUpdated
-                    | AIRequestUsageModelEvent::CreditAvailabilityUpdated
-            ) {
-                me.sync_send_button(ctx);
-            }
-        });
 
         Self {
             view_handle: ctx.handle(),
@@ -308,7 +298,6 @@ impl CommentListView {
     pub fn debug_state(&self, ctx: &AppContext) -> CommentListDebugState {
         let user_workspaces = UserWorkspaces::as_ref(ctx);
         let scope = user_workspaces.team_context(&self.view_handle, ctx);
-        let ai_available = AIRequestUsageModel::as_ref(ctx).has_any_ai_remaining(&scope, ctx);
         let ai_enabled = AISettings::as_ref(ctx).is_any_ai_enabled(ctx);
         let sendable_comments = self
             .comments_by_id
@@ -935,11 +924,6 @@ impl CommentListView {
     /// Keep the stored "Send to Agent" button's enabled state and tooltip in sync with the current
     /// destination / comment / AI-availability state.
     fn sync_send_button(&mut self, ctx: &mut ViewContext<Self>) {
-        let ai_available = {
-            let user_workspaces = UserWorkspaces::as_ref(ctx);
-            let scope = user_workspaces.team_context_for_view(ctx);
-            AIRequestUsageModel::as_ref(ctx).has_any_ai_remaining(&scope, ctx)
-        };
         let ai_enabled = AISettings::as_ref(ctx).is_any_ai_enabled(ctx);
         let enabled = self.can_send(ctx);
         let tooltip = Self::send_button_tooltip_text(

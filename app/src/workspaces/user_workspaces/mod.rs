@@ -128,10 +128,7 @@ pub struct UserWorkspaces {
     /// The user-level plan terms from the latest workspaces-metadata response; the fallback for
     /// users whose only workspace is the server's placeholder filtered out of `workspaces`.
     user_tier: UserTier,
-    /// The model catalog to fall back to when no current workspace exists: before login, or
-    /// for a logged-in user whose only workspace is the server's placeholder, which is
-    /// filtered out of `workspaces`.
-    workspaceless_models_by_feature: Option<ModelsByFeature>,
+
     team_client: Arc<dyn TeamClient>,
     workspace_client: Arc<dyn WorkspaceClient>,
 }
@@ -143,9 +140,7 @@ pub struct WorkspacesMetadataResponse {
     pub workspaces: Vec<Workspace>,
     /// The list of discoverable teams that the user can join.
     pub joinable_teams: Vec<DiscoverableTeam>,
-    /// The server-authoritative AI credit availability decision, piggybacked
-    /// on the metadata query so every refresh keeps the shared state fresh.
-    pub ai_credit_availability: Option<AICreditAvailability>,
+
     /// The user-level plan terms; the teamless fallback (see
     /// [`UserWorkspaces::purchase_policy`] and [`UserWorkspaces::charge_unit`]).
     pub user_tier: UserTier,
@@ -240,27 +235,10 @@ impl UserWorkspaces {
             workspace_client,
         };
 
-        // One-release migration: moving feature_model_choices off of `LLMPreferences` to `Workspace`.
-        // This means that on the first time the user opens a version of warp without a
-        // Workspace.feature_model_choice saved in their sqlite db, we can fall back to reading feature
-        // model choices from the old LLMPreferences cache.
-        // TODO: delete once it's safe to assume every client has fetched at least once since
-        // this migration shipped.
-        if me
-            .current_workspace()
-            .is_some_and(|workspace| workspace.feature_model_choice == ModelsByFeature::default())
-            && let Some(legacy_catalog) = migrate_legacy_feature_model_choices_cache(ctx)
-            && let Some(workspace) = me.current_workspace_mut()
-        {
-            workspace.feature_model_choice = legacy_catalog;
-        }
 
         me
     }
 
-    pub(crate) fn set_workspaceless_models_by_feature(&mut self, models: ModelsByFeature) {
-        self.workspaceless_models_by_feature = Some(models);
-    }
 
     pub fn upgrade_link(user_id: UserUid) -> String {
         format!(
@@ -695,9 +673,6 @@ impl UserWorkspaces {
                 let _ = response.pricing_info;
 
                 if let Some(availability) = response.metadata.ai_credit_availability {
-                    AIRequestUsageModel::handle(ctx).update(ctx, |usage_model, ctx| {
-                        usage_model.apply_server_availability(Ok(availability), ctx);
-                    });
                 }
 
                 let workspaces = response.metadata.workspaces;
@@ -1634,31 +1609,6 @@ impl UserWorkspaces {
     }
 }
 
-/// Reads the legacy, pre-team-keyed model catalog cache (`MODELS_BY_FEATURE_CACHE_KEY`), for
-/// the one-release migration in [`UserWorkspaces::new`]. Understands both real shapes an older
-/// client could have written: the (more recent) single `ModelsByFeature`, and (older still) a
-/// bare `AvailableLLMs`, which becomes the `agent_mode` field.
-fn migrate_legacy_feature_model_choices_cache(app: &mut AppContext) -> Option<ModelsByFeature> {
-    let value = app
-        .private_user_preferences()
-        .read_value(MODELS_BY_FEATURE_CACHE_KEY)
-        .ok()
-        .flatten()?;
-
-    match serde_json::from_str::<ModelsByFeature>(&value) {
-        Ok(models) => Some(models),
-        Err(e1) => match serde_json::from_str::<AvailableLLMs>(&value) {
-            Ok(agent_mode) => Some(ModelsByFeature {
-                agent_mode,
-                ..Default::default()
-            }),
-            Err(e2) => {
-                log::warn!("Failed to deserialize legacy cached LLMs: {e1}\n{e2}");
-                None
-            }
-        },
-    }
-}
 
 impl Entity for UserWorkspaces {
     type Event = UserWorkspacesEvent;

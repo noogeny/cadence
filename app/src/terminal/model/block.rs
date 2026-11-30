@@ -86,18 +86,10 @@ pub enum TranscriptScope {
     /// Includes top-level terminal blocks.
     #[default]
     Terminal,
-    /// Includes blocks visible in one conversation.
-    Conversation(AIConversationId),
+
 }
 
 impl TranscriptScope {
-    /// Returns the scoped conversation, if any.
-    pub fn conversation_id(self) -> Option<AIConversationId> {
-        match self {
-            Self::Conversation(conversation_id) => Some(conversation_id),
-            Self::Unfiltered | Self::Terminal => None,
-        }
-    }
 
     /// Returns whether the scope displays a conversation transcript.
     pub fn is_conversation(self) -> bool {
@@ -157,19 +149,14 @@ pub enum AgentViewVisibility {
     /// Block was created in terminal mode. It should always be visible in terminal view,
     /// and may also be attached to conversations as context.
     Terminal {
-        /// Conversation IDs where this block is in pending context.
-        pending_conversation_ids: HashSet<AIConversationId>,
-        /// Conversation IDs where this block was attached as context.
-        conversation_ids: HashSet<AIConversationId>,
+        
+        
     },
     /// Block was created inside an agent view conversation.
     Agent {
-        /// The conversation where this block originally executed (the one where users saw this command run).
-        origin_conversation_id: AIConversationId,
-        /// Other conversations where users currently see this block as pending context before send.
-        pending_other_conversation_ids: HashSet<AIConversationId>,
-        /// Other conversations where users see this block as attached context after send.
-        other_conversation_ids: HashSet<AIConversationId>,
+        
+        
+        
     },
 }
 
@@ -182,113 +169,11 @@ impl AgentViewVisibility {
         }
     }
 
-    /// Visibility for a block created inside an agent view conversation.
-    pub fn new_from_conversation(conversation_id: AIConversationId) -> Self {
-        Self::Agent {
-            origin_conversation_id: conversation_id,
-            pending_other_conversation_ids: HashSet::new(),
-            other_conversation_ids: HashSet::new(),
-        }
-    }
 
-    pub fn agent_view_conversation_id(&self) -> Option<AIConversationId> {
-        match self {
-            Self::Terminal { .. } => None,
-            Self::Agent {
-                origin_conversation_id,
-                ..
-            } => Some(*origin_conversation_id),
-        }
-    }
 
-    /// Adds a conversation ID to the set of conversations where this block was attached as context in a request.
-    fn add_attached_conversation_id(&mut self, id: AIConversationId) {
-        match self {
-            Self::Terminal {
-                conversation_ids, ..
-            } => {
-                conversation_ids.insert(id);
-            }
-            Self::Agent {
-                origin_conversation_id,
-                other_conversation_ids,
-                ..
-            } => {
-                if id == *origin_conversation_id {
-                    return;
-                }
-                other_conversation_ids.insert(id);
-            }
-        }
-    }
 
-    /// Marks the block as pending context in the conversation with the given ID.
-    /// It maybe removed if the user removes the block attachment before sending the request, else if it is attached it will be 'promoted'.
-    fn add_pending_conversation_id(&mut self, id: AIConversationId) {
-        match self {
-            Self::Terminal {
-                pending_conversation_ids,
-                ..
-            } => {
-                pending_conversation_ids.insert(id);
-            }
-            Self::Agent {
-                origin_conversation_id,
-                pending_other_conversation_ids,
-                ..
-            } => {
-                if id == *origin_conversation_id {
-                    return;
-                }
-                pending_other_conversation_ids.insert(id);
-            }
-        }
-    }
 
-    /// Moves the block from pending context to attached context for the given conversation ID.
-    /// Returns true if the conversation was in pending and was promoted, false otherwise.
-    fn promote_pending_to_attached(&mut self, id: AIConversationId) -> bool {
-        match self {
-            Self::Terminal {
-                pending_conversation_ids,
-                conversation_ids,
-            } => {
-                if pending_conversation_ids.remove(&id) {
-                    conversation_ids.insert(id);
-                    true
-                } else {
-                    false
-                }
-            }
-            Self::Agent {
-                pending_other_conversation_ids,
-                other_conversation_ids,
-                ..
-            } => {
-                if pending_other_conversation_ids.remove(&id) {
-                    other_conversation_ids.insert(id);
-                    true
-                } else {
-                    false
-                }
-            }
-        }
-    }
 
-    /// Removes a pending conversation ID from the set of conversations where this block should be visible.
-    /// Returns true if the conversation ID was present and removed, false if it wasn't present.
-    fn remove_pending_conversation_id(&mut self, id: AIConversationId) -> bool {
-        match self {
-            Self::Terminal {
-                pending_conversation_ids,
-                ..
-            } => pending_conversation_ids.remove(&id),
-            Self::Agent {
-                pending_other_conversation_ids,
-                ..
-            } => pending_other_conversation_ids.remove(&id),
-        }
-    }
 }
 
 pub struct Block {
@@ -360,10 +245,7 @@ pub struct Block {
     /// Blocklist Env var metadata associated with this block, if any.
     env_var_metadata: Option<BlocklistEnvVarMetadata>,
 
-    /// Represents the 'interaction mode' for a command block with respect to the agent.
-    ///
-    /// See doc comment on [`InteractionMode`] for detailed explanation of semantics.
-    interaction_mode: InteractionMode,
+
 
     /// This represents when a banner appears in this Block above the prompt.
     pub(super) block_banner: Option<WithinBlockBanner>,
@@ -913,107 +795,6 @@ fn calculate_optimal_row_counts(
 }
 
 impl Block {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        id: BlockId,
-        sizes: BlockSize,
-        event_proxy: ChannelEventListener,
-        background_executor: Arc<Background>,
-        bootstrap_stage: BootstrapStage,
-        show_warp_bootstrap_input: bool,
-        show_in_band_command_blocks: bool,
-        show_memory_stats: bool,
-        block_index: BlockIndex,
-        honor_ps1: bool,
-        should_scan_for_secrets: ObfuscateSecrets,
-        is_ai_ugc_telemetry_enabled: bool,
-        conversation_id: Option<AIConversationId>,
-    ) -> Self {
-        let perform_reset_grid_checks = if cfg!(windows) && bootstrap_stage.is_done() {
-            PerformResetGridChecks::Yes
-        } else {
-            PerformResetGridChecks::No
-        };
-        let header_grid = HeaderGrid::new(
-            sizes.clone(),
-            event_proxy.clone(),
-            should_scan_for_secrets,
-            honor_ps1,
-            perform_reset_grid_checks,
-        );
-        let rprompt_grid = BlockGrid::new(
-            sizes.size,
-            // Even though prompt is most likely only 1-2 lines, we allow for the bigger
-            // max_scroll_limit, to account for resizing the window/pane.
-            sizes.max_block_scroll_limit,
-            event_proxy.clone(),
-            should_scan_for_secrets,
-            PerformResetGridChecks::No,
-        );
-        let output_grid = BlockGrid::new(
-            sizes.size,
-            sizes.max_block_scroll_limit,
-            event_proxy.clone(),
-            should_scan_for_secrets,
-            perform_reset_grid_checks,
-        );
-
-        Block {
-            id,
-            size: sizes.size,
-            header_grid,
-            rprompt_grid,
-            output_grid,
-            padding: sizes.block_padding,
-            render_delay_complete: Arc::new(AtomicBool::new(false)),
-            was_long_running: AtomicBool::new(false),
-            state: BlockState::BeforeExecution,
-            precmd_state: PrecmdState::BeforePrecmd,
-            exit_code: ExitCode::from(0),
-            session_id: None,
-            pwd: None,
-            git_branch: None,
-            git_branch_name: None,
-            virtual_env: None,
-            conda_env: None,
-            node_version: None,
-            rprompt: None,
-            background_executor,
-            event_proxy,
-            bootstrap_stage,
-            show_bootstrap_block: show_warp_bootstrap_input,
-            show_in_band_command_blocks,
-            show_memory_stats,
-            creation_ts: Local::now(),
-            start_ts: None,
-            completed_ts: None,
-            block_index,
-            shell_host: None,
-            is_for_in_band_command: false,
-            env_var_metadata: None,
-            interaction_mode: InteractionMode::default(),
-            block_banner: None,
-            ignore_next_rprompt: false,
-            prompt_snapshot: None,
-            home_dir: None,
-            filter_query: None,
-            last_painted_at: None.into(),
-            has_received_user_input: false,
-            hidden: false,
-            should_hide_output_grid: false,
-            should_hide_command_grid: false,
-            leading_linefeeds_ignored: 0,
-            is_ai_ugc_telemetry_enabled,
-            restored_block_was_local: None,
-            agent_view_visibility: match conversation_id {
-                Some(id) => AgentViewVisibility::new_from_conversation(id),
-                None => AgentViewVisibility::new_from_terminal(),
-            },
-            nld_overridden: false,
-            is_oz_environment_startup_command: false,
-            visible_bootstrap_block_event_sent: false,
-        }
-    }
 
     pub fn id(&self) -> &BlockId {
         &self.id
@@ -1023,15 +804,7 @@ impl Block {
         self.size
     }
 
-    pub fn interaction_mode(&self) -> &InteractionMode {
-        &self.interaction_mode
-    }
 
-    /// Replaces this block's visibility to be associated with the given conversation.
-    /// Use this when a block is being created/assigned to a conversation (e.g., entering agent view).
-    pub fn set_conversation_id(&mut self, conversation_id: AIConversationId) {
-        self.agent_view_visibility = AgentViewVisibility::new_from_conversation(conversation_id);
-    }
 
     /// Resets this block's visibility to terminal mode.
     /// Use this when a block is being returned to terminal context (e.g., exiting agent view).
@@ -1045,37 +818,9 @@ impl Block {
         self.agent_view_visibility = visibility;
     }
 
-    /// Adds a conversation ID to the set of conversations where this block is attached as context.
-    pub(super) fn add_attached_conversation_id(&mut self, conversation_id: AIConversationId) {
-        self.agent_view_visibility
-            .add_attached_conversation_id(conversation_id);
-    }
 
-    /// Adds a conversation ID to the set of conversations where this block is pending context.
-    /// It maybe removed if the user removes the block attachment before sending the request, else if it is attached it will be 'promoted'.
-    pub(super) fn add_pending_conversation_id(&mut self, conversation_id: AIConversationId) {
-        self.agent_view_visibility
-            .add_pending_conversation_id(conversation_id);
-    }
 
-    /// Removes a conversation ID from the set of conversations where this block should be visible.
-    /// Returns true if the conversation ID was present and removed, false if it wasn't present.
-    pub(super) fn remove_pending_conversation_id(
-        &mut self,
-        conversation_id: AIConversationId,
-    ) -> bool {
-        self.agent_view_visibility
-            .remove_pending_conversation_id(conversation_id)
-    }
 
-    /// Moves the block from pending context to attached context for the given conversation ID.
-    pub(super) fn promote_pending_to_attached(
-        &mut self,
-        conversation_id: AIConversationId,
-    ) -> bool {
-        self.agent_view_visibility
-            .promote_pending_to_attached(conversation_id)
-    }
 
     pub fn agent_view_visibility(&self) -> &AgentViewVisibility {
         &self.agent_view_visibility
@@ -1619,13 +1364,11 @@ impl Block {
             self.prompt_and_command_grid().should_scan_for_secrets(),
             ObfuscateSecrets::No
         ) {
-            redact_secrets(&mut processed_input);
         }
         if matches!(
             self.output_grid().should_scan_for_secrets(),
             ObfuscateSecrets::No
         ) {
-            redact_secrets(&mut processed_output);
         }
 
         (processed_input, processed_output)
@@ -1780,7 +1523,6 @@ impl Block {
             self.prompt_and_command_grid().should_scan_for_secrets,
             ObfuscateSecrets::No
         ) {
-            redact_secrets(&mut command);
         }
         command
     }
@@ -1813,7 +1555,6 @@ impl Block {
             self.output_grid().should_scan_for_secrets,
             ObfuscateSecrets::No
         ) {
-            redact_secrets(&mut output);
         }
         output
     }

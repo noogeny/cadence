@@ -19,7 +19,7 @@ use warpui::{
 
 
 
-use super::{Event, PaneConfiguration, TerminalAction, TerminalViewState, Viewer};
+use super::{Event, PaneConfiguration, TerminalAction, TerminalViewState};
 
 
 
@@ -443,8 +443,6 @@ impl TerminalView {
             .as_ref(app)
             .agent_view_state()
             .active_conversation_id()?;
-        let active_conversation =
-            BlocklistAIHistoryModel::as_ref(app).conversation(&active_conversation_id)?;
         parent_conversation_navigation_card(
             active_conversation,
             self.mouse_states.parent_conversation_header_link.clone(),
@@ -601,17 +599,12 @@ impl BackingView for TerminalView {
     ) -> Vec<MenuItem<Self::PaneHeaderOverflowMenuAction>> {
         let model = self.model.lock();
         let mut items = vec![];
-        let source = SharedSessionActionSource::PaneHeader;
 
         // Shared-session related items.
         let shared_session_status = model.shared_session_status();
         let is_ambient_agent = self.is_ambient_agent_session(ctx);
         if shared_session_status.is_sharer_or_viewer() {
             if !is_ambient_agent {
-                // Disable the item (rather than silently no-op) when the Manager does not yet
-                // have a session id (e.g. during ViewPending while the session is still setting up).
-                let has_session_link =
-                    Manager::as_ref(ctx).has_session_link(&self.view_id, shared_session_status);
                 items.push(
                     MenuItemFields::new("Copy link")
                         .with_on_select_action(TerminalAction::CopySharedSessionLink { source })
@@ -886,14 +879,8 @@ impl TerminalView {
         // Get role change menu info based on session kind
         let (role_change_menu, is_role_change_menu_open, mouse_state_handle) =
             match shared_session.kind() {
-                SharedSessionKind::Viewer(viewer) => (
-                    Some(viewer.role_change_menu.clone()),
-                    viewer.is_role_change_menu_open,
-                    viewer.role_change_menu_button.clone(),
-                ),
-                SharedSessionKind::Sharer(sharer) => {
-                    (None, false, sharer.revoke_all_mouse_state_handle().clone())
-                }
+                
+                
             };
 
         // Hide role change button in cloud mode conversations
@@ -940,36 +927,7 @@ impl TerminalView {
         self.is_ambient_agent_session(ctx) || self.model.lock().is_cloud_agent_conversation()
     }
 
-    fn selected_conversation_for_user_facing_chrome<'a>(
-        &'a self,
-        ctx: &'a AppContext,
-    ) -> Option<&'a AIConversation> {
-        self.ai_context_model
-            .as_ref(ctx)
-            .selected_conversation(ctx)
-            .filter(|conversation| {
-                !conversation.is_entirely_passive()
-                    && (conversation.title().is_some_and(|title| !title.is_empty())
-                        || FeatureFlag::AgentView.is_enabled())
-            })
-    }
 
-    fn selected_conversation_display_title_for_chrome(
-        &self,
-        conversation: &AIConversation,
-        is_ambient_agent: bool,
-    ) -> String {
-        if FeatureFlag::AgentView.is_enabled() {
-            conversation
-                .title()
-                .filter(|title| !title.is_empty())
-                .unwrap_or_else(|| default_agent_conversation_title(is_ambient_agent))
-        } else {
-            conversation
-                .title()
-                .expect("checked above that title exists")
-        }
-    }
 
     /// Returns `true` while a cloud-mode ambient agent run is still spinning up. This covers
     /// both the `WaitingForSession` phase (env being provisioned, "Connecting to Host") and
@@ -1069,14 +1027,6 @@ impl TerminalView {
             })
     }
 
-    /// Server metadata for the selected conversation, if any.
-    pub fn selected_conversation_server_metadata<'a>(
-        &'a self,
-        ctx: &'a AppContext,
-    ) -> Option<&'a ServerAIConversationMetadata> {
-        self.selected_conversation_for_user_facing_chrome(ctx)
-            .and_then(AIConversation::server_metadata)
-    }
 
     pub fn selected_conversation_latest_user_prompt_for_tab_name(
         &self,

@@ -365,9 +365,6 @@ impl TeamUpdateManager {
                 let _ = response.pricing_info;
 
                 if let Some(availability) = response.metadata.ai_credit_availability {
-                    AIRequestUsageModel::handle(ctx).update(ctx, |usage_model, ctx| {
-                        usage_model.apply_server_availability(Ok(availability), ctx);
-                    });
                 }
 
                 let workspaces = response.metadata.workspaces;
@@ -482,9 +479,6 @@ impl TeamUpdateManager {
                 let user_tier = user_workspaces_access.user_tier;
 
                 if let Some(availability) = user_workspaces_access.ai_credit_availability {
-                    AIRequestUsageModel::handle(ctx).update(ctx, |usage_model, ctx| {
-                        usage_model.apply_server_availability(Ok(availability), ctx);
-                    });
                 }
 
                 UserWorkspaces::handle(ctx).update(ctx, |user_workspaces, ctx| {

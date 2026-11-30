@@ -136,57 +136,13 @@ pub fn slash_command_composition_filter(input: &str) -> Option<&str> {
 
 pub struct SlashCommandModel {
     input_buffer_model: ModelHandle<InputBufferModel>,
-    ai_input_model: ModelHandle<BlocklistAIInputModel>,
+
     state: SlashCommandEntryState,
     lifecycle: InputDrivenInlineMenuLifecycle,
     data_source: ModelHandle<GuiSlashCommandDataSource>,
 }
 
 impl SlashCommandModel {
-    pub fn new(
-        buffer_model: &ModelHandle<InputBufferModel>,
-        ai_input_model: &ModelHandle<BlocklistAIInputModel>,
-        data_source: ModelHandle<GuiSlashCommandDataSource>,
-        ctx: &mut ModelContext<Self>,
-    ) -> Self {
-        ctx.subscribe_to_model(buffer_model, |me, _, event, ctx| {
-            me.handle_input_buffer_update(event, ctx);
-        });
-
-        if !FeatureFlag::AgentView.is_enabled() {
-            // In the old modality, slash commands are disabled in locked shell mode.
-            //
-            // In the new modality, slash commands _are_ accessible in the terminal view, which is
-            // in locked shell mode if NLD is disabled.
-            ctx.subscribe_to_model(ai_input_model, |me, _, event, ctx| match event {
-                BlocklistAIInputEvent::InputTypeChanged { config }
-                | BlocklistAIInputEvent::LockChanged { config } => {
-                    if config.is_locked {
-                        if config.is_shell() && !me.is_disabled() {
-                            let input_is_empty =
-                                me.input_buffer_model.as_ref(ctx).current_value().is_empty();
-                            me.disable_until_empty_buffer(input_is_empty, ctx);
-                        } else if !config.is_shell()
-                            && me.input_buffer_model.as_ref(ctx).current_value().is_empty()
-                        {
-                            me.lifecycle.input_changed(true, false);
-                            let old_state =
-                                std::mem::replace(&mut me.state, SlashCommandEntryState::None);
-                            ctx.emit(UpdatedSlashCommandModel { old_state });
-                        }
-                    }
-                }
-            });
-        }
-
-        Self {
-            input_buffer_model: buffer_model.clone(),
-            ai_input_model: ai_input_model.clone(),
-            data_source,
-            state: SlashCommandEntryState::None,
-            lifecycle: InputDrivenInlineMenuLifecycle::default(),
-        }
-    }
 
     /// Called by SlashCommandsMenu when menu is dismissed.
     /// Only `UserEscape` blocks future execution; `NoResults` allows it.
@@ -213,11 +169,6 @@ impl SlashCommandModel {
             && !self.ai_input_model.as_ref(ctx).is_input_type_locked()
         {
             self.ai_input_model.update(ctx, |input_model, ctx| {
-                input_model.set_input_type(
-                    InputType::Shell,
-                    Some(InputTypeAutoDetectionSource::SlashCommand),
-                    ctx,
-                );
             });
         }
 
@@ -323,11 +274,6 @@ impl SlashCommandModel {
                     // mode, either locked or unlocked; if the input were locked to shell mode then the
                     // shared lifecycle would have short-circuited above.
                     self.ai_input_model.update(ctx, |input_model, ctx| {
-                        input_model.set_input_type(
-                            InputType::AI,
-                            Some(InputTypeAutoDetectionSource::SlashCommand),
-                            ctx,
-                        );
                     });
                 }
                 self.state = SlashCommandEntryState::SlashCommand(detected_command);
@@ -341,11 +287,6 @@ impl SlashCommandModel {
 
                 // Skill commands always require AI mode
                 self.ai_input_model.update(ctx, |input_model, ctx| {
-                    input_model.set_input_type(
-                        InputType::AI,
-                        Some(InputTypeAutoDetectionSource::SlashCommand),
-                        ctx,
-                    );
                 });
                 self.state = SlashCommandEntryState::SkillCommand(detected_skill);
             }
@@ -373,11 +314,6 @@ impl SlashCommandModel {
                     // handled appropriately. I am just making this change to preserve the existing
                     // product behavior (agent icon in NLD toggle becomes yellow).
                     self.ai_input_model.update(ctx, |input_model, ctx| {
-                        input_model.set_input_type(
-                            InputType::AI,
-                            Some(InputTypeAutoDetectionSource::SlashCommand),
-                            ctx,
-                        );
                     });
                 }
                 self.state = SlashCommandEntryState::Composing {

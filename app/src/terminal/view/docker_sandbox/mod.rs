@@ -86,34 +86,6 @@ fn create_docker_sandbox_view(
 
             let model_event_sender_for_surface = model_event_sender.clone();
             let window_id = ctx.window_id();
-            let terminal_init = LocalTtyTerminalManager::<TerminalView>::create_model(
-                None,
-                HashMap::new(),
-                IsSharedSessionCreator::No,
-                None, /* restored_blocks */
-                user_default_shell_unsupported_banner_model_handle,
-                initial_size,
-                model_event_sender,
-                chosen_shell,
-                ctx,
-                |surface_init, ctx| {
-                    create_terminal_view_surface(
-                        TerminalViewSurfaceConfig {
-                            resources,
-                            model_event_sender: model_event_sender_for_surface,
-                            window_id,
-                            initial_input_config: None,
-                            conversation_restoration: None,
-                            has_conversation_restoration: false,
-                            is_historical: false,
-                            should_use_live_appearance: false,
-                            has_restored_command_blocks: false,
-                        },
-                        surface_init,
-                        ctx,
-                    )
-                },
-            );
             let terminal_manager = terminal_init.manager;
             let terminal_view = terminal_init.surface;
         } else {

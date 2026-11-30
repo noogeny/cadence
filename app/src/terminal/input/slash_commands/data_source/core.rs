@@ -71,99 +71,6 @@ pub struct CommonCommandGates {
     is_cli_agent_input: bool,
 }
 
-/// Subscribe a concrete surface data source to dependencies that affect both GUI and TUI command
-/// availability. The callback remains concrete, so this helper does not require a surface trait.
-pub(super) fn subscribe_to_shared_dependencies<T>(
-    active_session: &ModelHandle<ActiveSession>,
-    cli_subagent_controller: &ModelHandle<CLISubagentController>,
-    terminal_view_id: EntityId,
-    recompute_active_commands: fn(&mut T, &mut ModelContext<T>),
-    ctx: &mut ModelContext<T>,
-) where
-    T: Entity<Event = UpdatedActiveCommands>,
-{
-    ctx.subscribe_to_model(active_session, move |me, _, event, ctx| match event {
-        ActiveSessionEvent::UpdatedPwd | ActiveSessionEvent::Bootstrapped => {
-            recompute_active_commands(me, ctx);
-        }
-    });
-    ctx.subscribe_to_model(cli_subagent_controller, move |me, _, event, ctx| {
-        if let CLISubagentEvent::SpawnedSubagent { .. }
-        | CLISubagentEvent::FinishedSubagent { .. }
-        | CLISubagentEvent::UpdatedControl { .. } = event
-        {
-            recompute_active_commands(me, ctx);
-        }
-    });
-    ctx.subscribe_to_model(&AISettings::handle(ctx), move |me, _, event, ctx| {
-        if matches!(
-            event,
-            AISettingsChangedEvent::IsAnyAIEnabled { .. }
-                | AISettingsChangedEvent::ShouldForceDisableCloudHandoff { .. }
-                | AISettingsChangedEvent::AIAutoDetectionEnabled { .. }
-        ) {
-            recompute_active_commands(me, ctx);
-        }
-    });
-    ctx.subscribe_to_model(&PrivacySettings::handle(ctx), move |me, _, event, ctx| {
-        if matches!(
-            event,
-            PrivacySettingsChangedEvent::UpdateIsCloudConversationStorageEnabled { .. }
-        ) {
-            recompute_active_commands(me, ctx);
-        }
-    });
-    ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), move |me, _, event, ctx| {
-        if matches!(
-            event,
-            UserWorkspacesEvent::CodebaseContextEnablementChanged
-                | UserWorkspacesEvent::TeamsChanged
-        ) {
-            recompute_active_commands(me, ctx);
-        }
-    });
-    ctx.subscribe_to_model(
-        &CLIAgentSessionsModel::handle(ctx),
-        move |me, _, event, ctx| {
-            if let CLIAgentSessionsModelEvent::InputSessionChanged {
-                terminal_view_id: event_terminal_view_id,
-                ..
-            } = event
-                && *event_terminal_view_id == terminal_view_id
-            {
-                recompute_active_commands(me, ctx);
-            }
-        },
-    );
-    // Recompute when the active conversation switches so commands gated on the active
-    // conversation's task (e.g. /continue-locally) update on navigation.
-    ctx.subscribe_to_model(
-        &BlocklistAIHistoryModel::handle(ctx),
-        move |me, _, event, ctx| {
-            if matches!(
-                event,
-                BlocklistAIHistoryEvent::SetActiveConversation { .. }
-                    | BlocklistAIHistoryEvent::ClearedActiveConversation { .. }
-            ) {
-                recompute_active_commands(me, ctx);
-            }
-        },
-    );
-    // Recompute when task data is updated so commands gated on a conversation's task
-    // harness (e.g. /continue-locally) appear once the task fetch resolves.
-    ctx.subscribe_to_model(
-        &AgentConversationsModel::handle(ctx),
-        move |me, _, event, ctx| {
-            if matches!(
-                event,
-                AgentConversationsModelEvent::TasksUpdated
-                    | AgentConversationsModelEvent::NewTasksReceived
-            ) {
-                recompute_active_commands(me, ctx);
-            }
-        },
-    );
-}
 
 /// State shared by GUI and TUI slash command data sources.
 ///
@@ -172,7 +79,7 @@ pub(super) fn subscribe_to_shared_dependencies<T>(
 /// the wrapping surface types.
 pub struct SlashCommandDataSourceState {
     active_session: ModelHandle<ActiveSession>,
-    cli_subagent_controller: ModelHandle<CLISubagentController>,
+
     terminal_view_id: EntityId,
     active_commands_by_id: HashMap<SlashCommandId, StaticCommand>,
     active_repo_root: Option<PathBuf>,
@@ -181,21 +88,6 @@ pub struct SlashCommandDataSourceState {
     team_context_resolver: TeamContextResolver,
 }
 impl SlashCommandDataSourceState {
-    pub(super) fn new(
-        active_session: ModelHandle<ActiveSession>,
-        cli_subagent_controller: ModelHandle<CLISubagentController>,
-        terminal_view_id: EntityId,
-        team_context_resolver: TeamContextResolver,
-    ) -> Self {
-        Self {
-            active_session,
-            cli_subagent_controller,
-            terminal_view_id,
-            active_commands_by_id: HashMap::new(),
-            active_repo_root: None,
-            team_context_resolver,
-        }
-    }
 }
 
 /// Surface-neutral slash command behavior shared by GUI and TUI data sources.

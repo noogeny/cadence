@@ -51,8 +51,7 @@ pub struct Workspace {
     pub billing_cycle_usage: Option<BillingCycleUsageData>,
     pub has_billing_history: bool,
     pub settings: WorkspaceSettings,
-    /// The resolved-teamless model catalog -- fallback to this when teams[x].feature_model_choice isn't available
-    pub feature_model_choice: ModelsByFeature,
+
     pub invite_link_domain_restrictions: Vec<InviteLinkDomainRestriction>,
     pub pending_email_invites: Vec<EmailInvite>,
     // If the team is eligible for discovery, then show toggle for setting discoverability to the team's admin
@@ -62,39 +61,6 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    pub fn from_local_cache(
-        uid: WorkspaceUid,
-        name: String,
-        teams: Option<Vec<Team>>,
-        feature_model_choice: Option<ModelsByFeature>,
-    ) -> Self {
-        // Derive the workspace billing metadata from the first team's cached billing
-        // metadata, if available. This ensures the workspace-level billing info is
-        // consistent with team-level data loaded from the cache.
-        let billing_metadata = teams
-            .as_ref()
-            .and_then(|t| t.first())
-            .map(|team| team.billing_metadata.clone())
-            .unwrap_or_default();
-        Self {
-            uid,
-            name,
-            stripe_customer_id: Default::default(),
-            teams: teams.unwrap_or_default(),
-            open_teams: Default::default(),
-            billing_metadata,
-            bonus_grants_purchased_this_month: Default::default(),
-            billing_cycle_usage: None,
-            has_billing_history: false,
-            settings: Default::default(), // TODO: persistence wrapper instead of default
-            feature_model_choice: feature_model_choice.unwrap_or_default(),
-            invite_link_domain_restrictions: Default::default(),
-            pending_email_invites: Default::default(),
-            is_eligible_for_discovery: false,
-            members: Default::default(),
-            total_requests_used_since_last_refresh: 0,
-        }
-    }
 
     fn get_member_by_email(&self, email: &str) -> Option<&WorkspaceMember> {
         self.members.iter().find(|member| member.email == email)
@@ -921,8 +887,7 @@ pub struct LlmHostSettings {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct LlmSettings {
     pub enabled: bool,
-    #[serde(default)]
-    pub host_configs: std::collections::HashMap<LLMModelHost, LlmHostSettings>,
+
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -975,14 +940,14 @@ pub struct AiPermissionsSettings {
 /// concern rather than part of the policy, so it does not survive the conversion.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct AiAutonomySettings {
-    pub apply_code_diffs_setting: Option<ActionPermission>,
-    pub read_files_setting: Option<ActionPermission>,
+
+
     pub read_files_allowlist: Option<Vec<PathBuf>>,
-    pub execute_commands_setting: Option<ActionPermission>,
+
     pub execute_commands_allowlist: Option<Vec<AgentModeCommandExecutionPredicate>>,
     pub execute_commands_denylist: Option<Vec<AgentModeCommandExecutionPredicate>>,
-    pub write_to_pty_setting: Option<WriteToPtyPermission>,
-    pub computer_use_setting: Option<ComputerUsePermission>,
+
+
 }
 
 impl AiAutonomySettings {
@@ -1193,12 +1158,12 @@ pub struct TeamSecretRedactionSettings {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct TeamAiAutonomySettings {
-    pub apply_code_diffs: EnforceableSetting<Option<ActionPermission>>,
-    pub read_files: EnforceableSetting<Option<ActionPermission>>,
-    pub create_plans: EnforceableSetting<Option<ActionPermission>>,
-    pub execute_commands: EnforceableSetting<Option<ActionPermission>>,
-    pub write_to_pty: EnforceableSetting<Option<WriteToPtyPermission>>,
-    pub computer_use: EnforceableSetting<Option<ComputerUsePermission>>,
+
+
+
+
+
+
     pub read_files_allowlist: SplitListSetting<String>,
     pub execute_commands_allowlist: SplitListSetting<String>,
     pub execute_commands_denylist: SplitListSetting<String>,
@@ -1305,7 +1270,7 @@ pub struct TeamByoSettings {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ByoFirstPartyKey {
-    pub provider: LLMProvider,
+
     pub credential_uid: String,
 }
 

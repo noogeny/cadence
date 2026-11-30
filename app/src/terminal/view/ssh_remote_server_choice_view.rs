@@ -57,7 +57,7 @@ pub enum SshRemoteServerChoiceViewEvent {
 /// Choice block prompting the user to install the remote-server binary on the remote host or skip.
 pub struct SshRemoteServerChoiceView {
     session_id: SessionId,
-    buttons: ViewHandle<KeyboardNavigableButtons>,
+
     do_not_ask_again_mouse_state: MouseStateHandle,
     do_not_ask_again_label_mouse_state: MouseStateHandle,
     manage_settings_mouse_state: MouseStateHandle,
@@ -67,32 +67,6 @@ pub struct SshRemoteServerChoiceView {
 
 impl SshRemoteServerChoiceView {
     pub fn new(session_id: SessionId, ctx: &mut ViewContext<Self>) -> Self {
-        let buttons = ctx.add_typed_action_view(|_| {
-            KeyboardNavigableButtons::new(vec![
-                rich_navigation_button(
-                    "Install Cadence's SSH extension".to_string(),
-                    Some(
-                        "Install Cadence's extension to enable agent features like file browsing, \
-                         code review, and intelligent command completions in this session."
-                            .to_string(),
-                    ),
-                    /* recommended */ true,
-                    MouseStateHandle::default(),
-                    SshRemoteServerChoiceViewAction::Install,
-                ),
-                rich_navigation_button(
-                    "Continue without installing".to_string(),
-                    Some(
-                        "You'll still get a Warpified experience just without the coding \
-                         features."
-                            .to_string(),
-                    ),
-                    /* recommended */ false,
-                    MouseStateHandle::default(),
-                    SshRemoteServerChoiceViewAction::Skip,
-                ),
-            ])
-        });
 
         Self {
             session_id,
@@ -108,9 +82,6 @@ impl SshRemoteServerChoiceView {
         self.session_id
     }
 
-    pub fn buttons(&self) -> &ViewHandle<KeyboardNavigableButtons> {
-        &self.buttons
-    }
 
     fn render_header(&self, app: &AppContext) -> Box<dyn Element> {
         // Match the Figma design: a plain title row, no icon / chevron /

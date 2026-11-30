@@ -115,7 +115,7 @@ pub struct CommandSearchView {
     handle: WeakViewHandle<Self>,
     menu_positioning: MenuPositioning,
     auth_state: Arc<AuthState>,
-    ai_client: Arc<dyn AIClient>,
+
     state: CommandSearchViewState,
     visible_results_range_sender: Sender<Range<usize>>,
     resizable_state_handle: ResizableStateHandle,
@@ -126,178 +126,8 @@ pub struct CommandSearchView {
 }
 
 impl CommandSearchView {
-    pub fn new(ai_client: Arc<dyn AIClient>, ctx: &mut ViewContext<Self>) -> Self {
-        let search_bar_state =
-            ctx.add_model(|_| SearchBarState::new(SearchResultOrdering::BottomUp));
 
-        ctx.observe(&search_bar_state, |_, _, ctx| {
-            ctx.notify();
-        });
 
-        let mixer = ctx.add_model(|_| CommandSearchMixer::new());
-
-        let search_bar = ctx.add_typed_action_view(|ctx| {
-            SearchBar::new(
-                mixer.clone(),
-                search_bar_state.clone(),
-                DEFAULT_PLACEHOLDER_TEXT,
-                |result_index, result| {
-                    QueryResultRenderer::new(
-                        result,
-                        format!("QueryResultRenderer:{result_index}"),
-                        |result_index, result_action, event_ctx| {
-                            event_ctx.dispatch_typed_action(CommandSearchAction::ResultClicked {
-                                result_index,
-                                result_action: Box::new(result_action),
-                            })
-                        },
-                        *QUERY_RESULT_RENDERER_STYLES,
-                    )
-                },
-                ctx,
-            )
-        });
-
-        ctx.subscribe_to_view(&search_bar, |me, _handle, event, ctx| {
-            me.handle_search_bar_event(event, ctx);
-        });
-
-        ctx.subscribe_to_model(&search_bar_state, |me, _handle, event, ctx| {
-            me.handle_search_bar_event(event, ctx);
-        });
-
-        let zero_state_handle = ctx.add_typed_action_view(CommandSearchZeroStateView::new);
-        ctx.subscribe_to_view(&zero_state_handle, |me, _handle, event, ctx| {
-            me.handle_zero_state_event(event, ctx);
-        });
-
-        let (visible_results_range_sender, visible_results_range_receiver) =
-            async_channel::unbounded();
-        let _ = ctx.spawn_stream_local(
-            visible_results_range_receiver,
-            Self::update_visible_results_range,
-            |_, _| {},
-        );
-
-        let resizable_data_handle = ResizableData::handle(ctx);
-        let resizable_state_handle = resizable_data_handle
-            .as_ref(ctx)
-            .get_handle(ctx.window_id(), ModalType::UniversalSearchWidth)
-            .unwrap_or_else(|| {
-                report_error!("Couldn't retrieve universal search resizable state handle.");
-                resizable_state_handle(DEFAULT_UNIVERSAL_SEARCH_WIDTH)
-            });
-
-        Self {
-            auth_state: AuthStateProvider::as_ref(ctx).get().clone(),
-            ai_client,
-            zero_state_handle,
-            menu_positioning: Default::default(),
-            handle: ctx.handle(),
-            visible_results_range_sender,
-            state: CommandSearchViewState {
-                scroll_state: Default::default(),
-                list_state: Default::default(),
-                visible_results_range: None,
-            },
-            resizable_state_handle,
-            search_bar,
-            search_bar_state,
-            mixer,
-            upgrade_link: Default::default(),
-        }
-    }
-
-    /// Resets the mixer with the relevant data sources for Command Search registered.
-    fn reset_command_search_mixer(
-        &mut self,
-        session_id: SessionId,
-        session_context: Option<SessionContext>,
-        ai_execution_context: Option<WarpAiExecutionContext>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let window_id = ctx.window_id();
-        self.mixer.update(ctx, |mixer, ctx| {
-            mixer.reset(ctx);
-
-            // Add data sources in lowest->highest priority order.  If results from two
-            // data sources produce the same ranking score, the data source added first
-            // will show up higher in the list (i.e.: further away from the input).
-
-            if FeatureFlag::AgentMode.is_enabled() && AISettings::as_ref(ctx).is_any_ai_enabled(ctx)
-            {
-                mixer.add_sync_source(
-                    AIQueriesDataSource::new(),
-                    HashSet::from([QueryFilter::PromptHistory]),
-                );
-            }
-
-            if History::as_ref(ctx).is_queryable(&session_id) {
-                let source = history_data_source_for_session(session_id);
-                mixer.add_async_source(
-                    source,
-                    HashSet::from([QueryFilter::History]),
-                    AddAsyncSourceOptions {
-                        debounce_interval: Some(Duration::from_millis(50)),
-                        run_in_zero_state: true,
-                        run_when_unfiltered: true,
-                    },
-                    ctx,
-                );
-            } else {
-                ctx.subscribe_to_model(
-                    &History::handle(ctx),
-                    move |mixer, _, history_event, ctx| match history_event {
-                        HistoryEvent::Initialized(id) => {
-                            if id == &session_id {
-                                let source = history_data_source_for_session(session_id);
-                                mixer.add_async_source(
-                                    source,
-                                    HashSet::from([QueryFilter::History]),
-                                    AddAsyncSourceOptions {
-                                        debounce_interval: Some(Duration::from_millis(50)),
-                                        run_in_zero_state: true,
-                                        run_when_unfiltered: true,
-                                    },
-                                    ctx,
-                                );
-                                if let Some(query) = mixer.current_query().cloned() {
-                                    mixer.run_query(query, ctx);
-                                }
-                                ctx.notify();
-                            }
-                        }
-                    },
-                );
-            }
-        })
-    }
-
-    /// Resets view state when the search panel is shown.
-    #[allow(clippy::too_many_arguments)]
-    pub fn reset_state(
-        &mut self,
-        session_id: SessionId,
-        session_context: Option<SessionContext>,
-        initial_query: String,
-        query_filter: Option<QueryFilter>,
-        menu_positioning: MenuPositioning,
-        ai_execution_context: Option<WarpAiExecutionContext>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.reset_command_search_mixer(session_id, session_context, ai_execution_context, ctx);
-        let ordering = match menu_positioning {
-            MenuPositioning::AboveInputBox => SearchResultOrdering::BottomUp,
-            MenuPositioning::BelowInputBox => SearchResultOrdering::TopDown,
-        };
-
-        self.menu_positioning = menu_positioning;
-
-        self.search_bar.update(ctx, |search_bar, ctx| {
-            search_bar.reset(Some(initial_query), query_filter, ordering, ctx);
-            ctx.notify();
-        });
-    }
 
     /// Updates the range of indices of visible query results in the list.
     fn update_visible_results_range(
@@ -711,16 +541,6 @@ impl CommandSearchView {
                     .first_data_source_error()
                     .map(|(.., e)| e)
                 {
-                    let is_ratelimit_error = error
-                        .as_any()
-                        .downcast_ref::<GenerateCommandsFromNaturalLanguageError>()
-                        .map(|generate_commands_error| {
-                            matches!(
-                                generate_commands_error,
-                                GenerateCommandsFromNaturalLanguageError::RateLimited
-                            )
-                        })
-                        .unwrap_or(false);
                     column.add_child(self.render_error_header(
                         app,
                         error.user_facing_error(),

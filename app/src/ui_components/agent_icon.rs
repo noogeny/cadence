@@ -48,8 +48,6 @@ pub(crate) fn terminal_view_agent_icon_variant(
     let ambient_task_id = terminal_view
         .ambient_agent_task_id_for_details_panel(app)
         .or(server_ambient_task_id);
-    let task_data = ambient_task_id
-        .and_then(|task_id| AgentConversationsModel::as_ref(app).get_task_data(&task_id));
 
     // Local orchestration children are dispatched as server tasks (so they carry an ambient
     // task id) but execute on the user's machine, so they must not get the cloud treatment.
@@ -67,7 +65,6 @@ pub(crate) fn terminal_view_agent_icon_variant(
     if cli_agent_session.is_none()
         && let Some(task) = task_data.as_ref()
     {
-        let status = AgentRunDisplayStatus::from_task(task, app).to_conversation_status();
         let harness = task
             .agent_config_snapshot
             .as_ref()
@@ -96,16 +93,6 @@ pub(crate) fn terminal_view_agent_icon_variant(
     agent_icon_variant_from_terminal_inputs(&inputs)
 }
 
-pub(crate) fn agent_conversation_entry_icon_variant(
-    entry: &AgentConversationEntry,
-) -> IconWithStatusVariant {
-    let status = entry.display.status.to_conversation_status();
-    agent_icon_variant_for_run(
-        entry.display.harness.unwrap_or(Harness::Oz),
-        status,
-        entry.is_cloud_agent_run(),
-    )
-}
 
 /// Primitive inputs to the terminal-view waterfall, gathered once from the live
 /// [`TerminalView`] / [`AppContext`].

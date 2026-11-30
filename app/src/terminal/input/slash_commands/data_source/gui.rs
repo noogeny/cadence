@@ -27,15 +27,15 @@ use crate::settings::{
 use crate::terminal::input::slash_commands::AcceptSlashCommandOrSavedPrompt;
 use crate::terminal::model::session::active_session::ActiveSession;
 
-use crate::terminal::view::is_retained_setup_failure_debug_editable_for_task;
+
 use crate::workspaces::user_workspaces::TeamContextResolver;
 
 pub struct GuiDataSourceArgs {
     pub active_session: ModelHandle<ActiveSession>,
-    pub agent_view_controller: ModelHandle<AgentViewController>,
-    pub cli_subagent_controller: ModelHandle<CLISubagentController>,
+
+
     pub terminal_view_id: EntityId,
-    pub ambient_agent_view_model: Option<ModelHandle<AmbientAgentViewModel>>,
+
     /// Resolves this data source's terminal surface's window's team context. Minted by the
     /// owning view at construction via `UserWorkspaces::team_context_resolver`.
     pub team_context_resolver: TeamContextResolver,
@@ -43,8 +43,8 @@ pub struct GuiDataSourceArgs {
 
 pub struct GuiSlashCommandDataSource {
     state: SlashCommandDataSourceState,
-    agent_view_controller: ModelHandle<AgentViewController>,
-    ambient_agent_view_model: Option<ModelHandle<AmbientAgentViewModel>>,
+
+
     is_cloud_mode_v2: bool,
 }
 
@@ -79,8 +79,7 @@ impl GuiSlashCommandDataSource {
             ctx,
         );
         ctx.subscribe_to_model(&agent_view_controller, |me, _, event, ctx| match event {
-            AgentViewControllerEvent::EnteredAgentView { .. }
-            | AgentViewControllerEvent::ExitedAgentView { .. } => {
+            => {
                 me.recompute_active_commands(ctx);
             }
             _ => (),
@@ -124,21 +123,6 @@ impl GuiSlashCommandDataSource {
         me
     }
 
-    /// Attaches an ambient agent view model after construction. Used on the shared-session viewer
-    /// path where the model is created lazily at `SessionJoined`, after the data source was built
-    /// with `None`. Keeps cloud-mode command and skill gating correct for a link-join viewer.
-    /// Idempotent: a no-op when a model is already set.
-    pub fn set_ambient_agent_view_model(
-        &mut self,
-        ambient_agent_view_model: ModelHandle<AmbientAgentViewModel>,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        if self.ambient_agent_view_model.is_some() {
-            return;
-        }
-        self.ambient_agent_view_model = Some(ambient_agent_view_model);
-        self.recompute_active_commands(ctx);
-    }
 
     pub(super) fn is_cloud_mode_v2(&self) -> bool {
         self.is_cloud_mode_v2
@@ -270,18 +254,6 @@ impl GuiSlashCommandDataSource {
                     .is_some_and(|model| model.as_ref(ctx).is_ambient_agent()))
     }
 
-    #[cfg(not(target_family = "wasm"))]
-    fn active_conversation_id(&self, ctx: &AppContext) -> Option<AIConversationId> {
-        self.agent_view_controller
-            .as_ref(ctx)
-            .agent_view_state()
-            .active_conversation_id()
-            .or_else(|| {
-                BlocklistAIHistoryModel::as_ref(ctx)
-                    .active_conversation(self.terminal_view_id())
-                    .map(|conversation| conversation.id())
-            })
-    }
 
     /// Returns true when the active conversation is associated with a cloud Oz
     /// `AmbientAgentTask`. Used to gate `/continue-locally` to runs that can
@@ -297,7 +269,6 @@ impl GuiSlashCommandDataSource {
         let Some(conversation_id) = self.active_conversation_id(ctx) else {
             return false;
         };
-        let history = BlocklistAIHistoryModel::as_ref(ctx);
         let Some(conversation) = history.conversation(&conversation_id) else {
             return false;
         };
