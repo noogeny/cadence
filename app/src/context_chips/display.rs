@@ -62,7 +62,6 @@ pub struct PromptDisplay {
     pane_is_focused: bool,
 
     /// Whether this terminal is viewing a shared session.
-    is_shared_session_viewer: bool,
 
 
 }
@@ -170,24 +169,17 @@ impl PromptDisplay {
                 .peek()
                 .map(|chip_result| chip_result.kind.clone());
 
-            let is_shared_session_viewer = self.is_shared_session_viewer;
-
             let view_handle = ctx.add_typed_action_view(|ctx| {
                 let mut chip = DisplayChip::new(
                     ctx,
                     chip_result.clone(),
                     next_chip_kind,
                     DisplayChipConfig {
-                        
-                        
                         terminal_view_id: self.terminal_view_id,
                         menu_positioning_provider: self.menu_positioning_provider.clone(),
                         session_context: self.session_context.clone(),
                         current_repo_path: self.current_repo_path.clone(),
                         model_events: self.model_events.clone(),
-                        is_shared_session_viewer,
-                        
-                        
                     },
                 );
                 chip.maybe_set_git_line_changes_info(git_line_changes_info.clone());
@@ -268,21 +260,6 @@ impl PromptDisplay {
         }
     }
 
-    /// Update whether this terminal is viewing a shared session
-    pub fn update_shared_session_viewer_status(
-        &mut self,
-        is_viewer: bool,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        if self.is_shared_session_viewer != is_viewer {
-            self.is_shared_session_viewer = is_viewer;
-
-            // Re-render chips to show/hide the shared session viewer-specific chips
-            let new_chips = self.collect_chips(ctx);
-            self.reset_chips(&new_chips, ctx);
-            ctx.notify();
-        }
-    }
 
     /// The current prompt text.
     pub fn text(&self, ctx: &AppContext) -> String {
@@ -381,10 +358,6 @@ impl View for PromptDisplay {
 
         self.display_chips.iter().for_each(|display_chip| {
             let chip = display_chip.as_ref(app);
-            // AgentPlanAndTodoList is only shown in the agent input footer
-            if matches!(chip.chip_kind(), ContextChipKind::AgentPlanAndTodoList) {
-                return;
-            }
             if chip.should_render(app) {
                 row.add_child(ChildView::new(display_chip).finish());
             }
