@@ -470,9 +470,7 @@ pub enum Event {
         pane_id: PaneId,
     },
     OpenSettings(SettingsSection),
-    OpenAutoReloadModal {
-        purchased_credits: i32,
-    },
+
 
     /// Pass input sync event up from underlying TerminalViews
     /// to the Workspace to sync throughout the window.
@@ -486,7 +484,7 @@ pub enum Event {
     OnboardingTutorialCompleted,
 
     OpenPromptEditor,
-    OpenAgentToolbarEditor,
+
     OpenCLIAgentToolbarEditor,
     /// tell the workspace to open a file within Warp.
     OpenFileInWarp {
@@ -506,9 +504,7 @@ pub enum Event {
     PreviewCodeInWarp {
         source: CodeSource,
     },
-    OpenCodeDiff {
-        
-    },
+
     OpenCodeReviewPane(CodeReviewPanelArg),
     ToggleCodeReviewPane(CodeReviewPanelArg),
     /// Tell the workspace to insert a command into the active tab's terminal input.
@@ -516,9 +512,7 @@ pub enum Event {
         command: String,
     },
 
-    CloseSharedSessionPaneRequested {
-        pane_id: PaneId,
-    },
+
     /// Dirty the workspace so the tab indicator shows.
     MaximizePaneToggled,
     /// A remote server resolved the repo root for a session in this pane group.
@@ -561,15 +555,10 @@ pub enum Event {
     /// Clears the hovered tab index so it no longer appears as highlighted drop target
     ClearHoveredTabIndex,
 
-    /// Tell the workspace to open the given child agent conversation in a
-    /// fresh tab. Bubbled up by `TerminalView::Event::OpenChildAgentInNewTab`
-    /// from the orchestration pill bar's 3-dot menu.
-    OpenChildAgentInNewTab {
-        
-    },
 
-    OpenAIFactCollection,
-    AnonymousUserSignup,
+
+
+
     /// Request that the workspace open the command palette.
     OpenPalette {
         mode: PaletteMode,
@@ -606,17 +595,13 @@ pub enum Event {
         flavor: ToastFlavor,
         pane_id: Option<PaneId>,
     },
-    SignupAnonymousUser {
-        entrypoint: AnonymousUserSignupEntrypoint,
-    },
+
     OpenThemeChooser,
-    InvalidatedActiveConversation,
-    OpenConversationHistory,
-    OpenMCPSettingsPage {
-        
-    },
-    OpenAddRulePane,
-    OpenEnvironmentManagementPane,
+
+
+
+
+
     OpenFilesPalette {
         source: PaletteSource,
     },
@@ -641,16 +626,12 @@ pub enum Event {
     FileDeleted {
         path: PathBuf,
     },
-    OpenAgentProfileEditor {
-        
-    },
+
     RepoChanged,
     AttachPathAsContext {
         path: PathBuf,
     },
-    AttachPlanAsContext {
-        
-    },
+
     CDToDirectory {
         path: PathBuf,
     },

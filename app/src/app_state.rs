@@ -199,11 +199,6 @@ pub struct TerminalPaneSnapshot {
     pub shell_launch_data: Option<ShellLaunchData>,
     pub is_active: bool,
     pub is_read_only: bool,
-
-    pub llm_model_override: Option<String>,
-
-
-
 }
 
 #[derive(Clone, Debug, PartialEq)]

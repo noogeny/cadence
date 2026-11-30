@@ -6,7 +6,6 @@ use warpui::{AppContext, Entity, EntityId, WindowId};
 use crate::context_chips::prompt_snapshot::PromptSnapshot;
 use crate::pane_group::{PaneGroup, PaneId};
 use crate::terminal::model::blockgrid::BlockGrid;
-
 use crate::themes::theme::AnsiColorIdentifier;
 use crate::workspace::{PaneViewLocator, Workspace};
 
@@ -27,7 +26,6 @@ pub struct SessionNavigationData {
     last_focus_ts: Option<NaiveDateTime>,
     /// Whether or not the session is in a read-only state.
     is_read_only: bool,
-
 }
 
 impl SessionNavigationData {
@@ -90,6 +88,25 @@ impl CommandContext {
 }
 
 impl SessionNavigationData {
+    pub fn new(
+        prompt: String,
+        prompt_elements: SessionNavigationPromptElements,
+        command_context: CommandContext,
+        pane_view_locator: PaneViewLocator,
+        last_focus_ts: Option<NaiveDateTime>,
+        is_read_only: bool,
+        window_id: WindowId,
+    ) -> Self {
+        SessionNavigationData {
+            prompt,
+            prompt_elements,
+            command_context,
+            pane_view_locator,
+            last_focus_ts,
+            is_read_only,
+            window_id,
+        }
+    }
 
     pub fn prompt(&self) -> &str {
         &self.prompt
@@ -119,7 +136,6 @@ impl SessionNavigationData {
         self.is_read_only
     }
 
-
     /// Fetches all sessions currently open in the app.
     pub fn all_sessions(app: &AppContext) -> impl Iterator<Item = SessionNavigationData> + '_ {
         app.window_ids()
@@ -141,6 +157,13 @@ pub struct RunningSessionSummary<'a> {
 
 impl<'a> RunningSessionSummary<'a> {
     pub fn new(sessions: &'a [SessionNavigationData]) -> Self {
+        let long_running_cmds: Vec<_> = sessions
+            .iter()
+            .filter(|session| {
+                matches!(session.command_context(), CommandContext::RunningCommand { .. })
+                    && !session.is_read_only()
+            })
+            .collect();
         Self { long_running_cmds }
     }
 
