@@ -246,14 +246,9 @@ impl TryFrom<PaneNodeSnapshot> for PaneTemplateType {
                 LeafContents::Notebook(_)
                 | LeafContents::Code(_)
                 | LeafContents::Settings(_)
-                | LeafContents::AIFact(_)
                 | LeafContents::CodeReview(_)
-                | LeafContents::CustomRouterEditor
-                | LeafContents::ExecutionProfileEditor
                 | LeafContents::GetStarted
-                | LeafContents::NetworkLog
-                | LeafContents::AIDocument(_)
-                | LeafContents::AmbientAgent(_) => {
+                | LeafContents::NetworkLog => {
                     // TODO: Handle AIDocument in launch config
                     Err(())
                 }

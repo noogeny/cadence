@@ -136,15 +136,15 @@ pub struct LeafSnapshot {
 pub enum LeafContents {
     Terminal(TerminalPaneSnapshot),
     Notebook(NotebookPaneSnapshot),
-    AIDocument(AIDocumentPaneSnapshot),
+
     Code(CodePaneSnapShot),
 
     Settings(SettingsPaneSnapshot),
-    AIFact(AIFactPaneSnapshot),
-    CustomRouterEditor,
-    ExecutionProfileEditor,
+
+
+
     CodeReview(CodeReviewPaneSnapshot),
-    AmbientAgent(AmbientAgentPaneSnapshot),
+
     /// The in-app network log pane. Not persisted across restarts because the
     /// backing log is an in-memory ring buffer that starts empty on launch.
     NetworkLog,
@@ -171,25 +171,14 @@ impl LeafContents {
             LeafContents::NetworkLog => false,
             LeafContents::Terminal(_)
             | LeafContents::Notebook(_)
-            | LeafContents::AIDocument(_)
             | LeafContents::Code(_)
             | LeafContents::Settings(_)
-            | LeafContents::AIFact(_)
-            | LeafContents::CustomRouterEditor
-            | LeafContents::ExecutionProfileEditor
             | LeafContents::CodeReview(_)
-            | LeafContents::AmbientAgent(_)
             | LeafContents::GetStarted => true,
         }
     }
 }
 
-/// Snapshot of an ambient agent pane.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AmbientAgentPaneSnapshot {
-    pub uuid: Vec<u8>,
-
-}
 
 /// Snapshot of the contents of a terminal pane.
 #[derive(Clone, Debug, PartialEq)]
@@ -210,15 +199,6 @@ pub enum NotebookPaneSnapshot {
     },
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum AIDocumentPaneSnapshot {
-    Local {
-        document_id: String,
-        version: i32,
-        content: Option<String>,
-        title: Option<String>,
-    },
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CodePaneTabSnapshot {
@@ -243,10 +223,6 @@ pub enum SettingsPaneSnapshot {
     },
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum AIFactPaneSnapshot {
-    Personal,
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum CodeReviewPaneSnapshot {
