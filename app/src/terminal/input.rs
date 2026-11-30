@@ -821,7 +821,7 @@ impl CommandExecutionSource {
             self,
             CommandExecutionSource::AI { .. }
                 | CommandExecutionSource::SharedSession {
-                    ai_metadata: Some(_),
+                    
                     ..
                 }
         )
@@ -2452,10 +2452,6 @@ impl Input {
         });
 
         ctx.subscribe_to_model(&suggestions_mode_model, |me, _, event, ctx| {
-            let InputSuggestionsModeEvent::ModeChanged {
-                buffer_to_restore,
-                input_config_to_restore,
-            } = event;
             if let Some(buffer_state) = buffer_to_restore {
                 me.restore_buffer_state(buffer_state, ctx);
             }
@@ -2522,7 +2518,6 @@ impl Input {
         );
 
         ctx.subscribe_to_view(&prompt_suggestions_view, move |me, _, event, ctx| {
-            me.handle_prompt_suggestions_event(event, ctx);
         });
 
         let slash_command_team_context_resolver =
@@ -2560,9 +2555,6 @@ impl Input {
             } else {
                 None
             };
-        ctx.subscribe_to_model(&slash_command_model, move |me, _, event, ctx| {
-            me.handle_slash_command_model_event(event, ctx);
-        });
 
         if FeatureFlag::AgentView.is_enabled() {
             ctx.subscribe_to_view(&inline_conversation_menu_view, |me, _, event, ctx| {
@@ -2685,7 +2677,7 @@ impl Input {
             deferred_remote_operations,
             shared_session_input_state: None,
             
-            prompt_suggestions_banner_state: None,
+            
             has_prompt_suggestion_banner,
             was_intelligent_autosuggestion_accepted: false,
             last_intelligent_autosuggestion_result: None,
@@ -2698,11 +2690,11 @@ impl Input {
             predict_am_queries_future_handle: None,
             attachment_chips: Default::default(),
             is_processing_attached_images: false,
-            prompt_suggestions_view,
             
-            slash_command_model,
+            
+            
             inline_slash_commands_view,
-            cloud_mode_v2_slash_commands_view,
+            
             
             
             
@@ -2738,11 +2730,7 @@ impl Input {
             input.conn = Some(Arc::new(Mutex::new(conn)));
         }
 
-        if input.model.lock().shared_session_status().is_viewer() {
-            input.editor.update(ctx, |editor, ctx| {
-                editor.set_interaction_state(InteractionState::Selectable, ctx);
-            });
-        } else {
+        {
             input.set_zero_state_hint_text(ctx);
         }
 
@@ -3139,18 +3127,8 @@ impl Input {
             .take(num_chars)
             .collect::<String>();
 
-        if !is_valid_search_query(is_navigation, &prev_query, &filter_text) {
+        {
             self.close_ai_context_menu(ctx);
-        } else {
-            self.suggestions_mode_model.update(ctx, |m, ctx| {
-                m.set_mode(
-                    InputSuggestionsMode::AIContextMenu {
-                        filter_text: filter_text.clone(),
-                        at_symbol_position,
-                    },
-                    ctx,
-                );
-            });
         }
     }
 
@@ -3163,9 +3141,7 @@ impl Input {
         if let Some(ai_context_menu) = self.editor.as_ref(app).render_ai_context_menu() {
             let position = position_id_for_cursor(self.editor.id());
 
-            let y_anchor = if self.is_cloud_mode_input_v2_composing(app) {
-                AnchorPair::new(YAxisAnchor::Bottom, YAxisAnchor::Top)
-            } else {
+            let y_anchor = {
                 menu_positioning.completion_suggestions_y_anchor()
             };
 
@@ -3696,16 +3672,7 @@ impl Input {
 
         // Image context is available whenever the feature flag is enabled and we're in AI input
         // mode, including cloud mode
-        let image_context_options = if FeatureFlag::ImageAsContext.is_enabled()
-            && matches!(ai_input_model.input_type(), InputType::AI)
-        {
-            ImageContextOptions::Enabled {
-                unsupported_model: !vision_supported,
-                is_processing_attached_images: self.is_processing_attached_images,
-                num_images_attached,
-                num_images_in_conversation,
-            }
-        } else {
+        let image_context_options = {
             ImageContextOptions::Disabled
         };
 
@@ -3809,7 +3776,7 @@ impl Input {
             }
             PromptDisplayEvent::OpenAIDocument {
                 
-                document_version,
+                
             } => {
                 ctx.emit(Event::ToggleAIDocumentPane {
                     
@@ -4100,11 +4067,7 @@ impl Input {
 
         let ai_settings = AISettings::as_ref(ctx);
         if FeatureFlag::AgentView.is_enabled() {
-            if self.agent_view_controller.as_ref(ctx).is_fullscreen() {
-                if !ai_settings.is_ai_autodetection_enabled(ctx) {
-                    return;
-                }
-            } else if !ai_settings.is_nld_in_terminal_enabled(ctx) {
+            if !ai_settings.is_nld_in_terminal_enabled(ctx) {
                 return;
             }
         } else if !ai_settings.is_ai_autodetection_enabled(ctx) {
@@ -4233,17 +4196,7 @@ impl Input {
         if self.prefix_mode(ctx) == InputPrefixMode::CloudHandoff {
             }
 
-        if self.is_cloud_mode_input_v2_composing(ctx) {
-            let show_hint = *InputSettings::as_ref(ctx).show_hint_text;
-            self.editor.update(ctx, |editor, ctx| {
-                if show_hint {
-                    editor.set_placeholder_text(CLOUD_MODE_V2_HINT_TEXT, ctx);
-                } else {
-                    editor.clear_placeholder_text(ctx);
-                }
-            });
-            return;
-        }
+        
         // If the current input suggestions mode has a custom placeholder,
         // that takes precedence over other placeholders.
         if let Some(placeholder) = self
@@ -4376,17 +4329,7 @@ impl Input {
                 // The input model handles updating the lock state via its own subscription.
                 // If NLD is now enabled for the current context and the buffer is non-empty,
                 // trigger autodetection on the current buffer contents.
-                if self
-                    .ai_input_model
-                    .as_ref(ctx)
-                    .should_run_input_autodetection(ctx)
-                    && !self.editor.as_ref(ctx).buffer_text(ctx).is_empty()
-                {
-                    self.run_input_background_jobs(
-                        InputBackgroundJobOptions::default().with_ai_input_detection(),
-                        ctx,
-                    );
-                }
+                
             }
             #[cfg(feature = "voice_input")]
             AISettingsChangedEvent::VoiceInputEnabled { .. } => {
@@ -4457,8 +4400,7 @@ impl Input {
             && !active_block.is_in_band_command_block()
         {
             CanExecuteCommand::No(DenyExecutionReason::ExistingActiveCommand)
-        } else if !model.shared_session_status().is_executor()
-            && active_block
+        } else if active_block
                 .session_id()
                 .is_none_or(|session_id| !History::as_ref(ctx).is_appendable(&session_id))
         {
@@ -4526,7 +4468,7 @@ impl Input {
             CommandExecutionSource::SharedSession {
                 participant_id,
                 block_id,
-                ai_metadata: None,
+                
                 preserve_input,
             },
             true,
@@ -4855,16 +4797,7 @@ impl Input {
         is_shared_session_viewer_prompt_inflight: bool,
         ctx: &mut ViewContext<Self>,
     ) {
-        if matches!(
-            self.model.lock().shared_session_status(),
-            SharedSessionStatus::ActiveViewer { .. } | SharedSessionStatus::ActiveSharer
-        ) {
-            self.editor.update(ctx, |editor, ctx| {
-
-                let appearance: &Appearance = Appearance::as_ref(ctx);
-                editor.set_text_colors(TextColors::from_appearance(appearance), ctx);
-            });
-        }
+        
     }
 
     /// Restores a VM-down cloud follow-up after an attachment upload fails. Unlike
@@ -5120,9 +5053,7 @@ impl Input {
                     self.suggestions_mode_model.as_ref(ctx).mode(),
                     InputSuggestionsMode::HistoryUp { .. }
                 ) {
-                    let history = if self.model.lock().shared_session_status().is_executor() {
-                        self.shared_session_history(ctx)
-                    } else {
+                    let history = {
                         self.collate_ai_and_command_history(ctx)
                     };
                     let original_buffer = if let InputSuggestionsMode::HistoryUp {
@@ -5398,11 +5329,7 @@ impl Input {
             return;
         }
 
-        if self.is_cloud_mode_input_v2_composing(ctx) {
-            if let Some(view) = self.cloud_mode_v2_history_menu_view.clone() {
-                view.update(ctx, |view, ctx| view.select_up(ctx));
-            }
-        } else {
+        {
             self.inline_history_menu_view
                 .update(ctx, |view, ctx| view.select_up(ctx));
         }
@@ -5417,11 +5344,7 @@ impl Input {
             return;
         }
 
-        if self.is_cloud_mode_input_v2_composing(ctx) {
-            if let Some(view) = self.cloud_mode_v2_history_menu_view.clone() {
-                view.update(ctx, |view, ctx| view.select_down(ctx));
-            }
-        } else {
+        {
             self.inline_history_menu_view
                 .update(ctx, |view, ctx| view.select_down(ctx));
         }
@@ -5441,13 +5364,7 @@ impl Input {
                 true
             }
             InputSuggestionsMode::SlashCommands => {
-                if self.is_cloud_mode_input_v2_composing(ctx) {
-                    if let Some(view) = self.cloud_mode_v2_slash_commands_view.clone() {
-                        view.update(ctx, |view, ctx| {
-                            view.select_up(ctx);
-                        });
-                    }
-                } else {
+                {
                     self.inline_slash_commands_view.update(ctx, |view, ctx| {
                         view.select_up(ctx);
                     });
@@ -5521,9 +5438,7 @@ impl Input {
                 return;
             }
 
-            let history = if self.model.lock().shared_session_status().is_executor() {
-                self.shared_session_history(ctx)
-            } else {
+            let history = {
                 self.collate_ai_and_command_history(ctx)
             };
             let original_buffer = self.editor.as_ref(ctx).buffer_text(ctx);
@@ -5639,11 +5554,6 @@ impl Input {
             self.editor.update(ctx, |editor, editor_ctx| {
                 editor.handle_action(&EditorAction::VimEscape, editor_ctx);
             });
-        } else if FeatureFlag::AgentView.is_enabled()
-            && self.agent_view_controller.as_ref(ctx).is_active()
-            && has_attached_context
-        {
-            self.clear_attached_context(ctx);
         } else {
             if FeatureFlag::AgentView.is_enabled()
                 && !self.agent_view_controller.as_ref(ctx).is_fullscreen()
@@ -5669,13 +5579,7 @@ impl Input {
                 true
             }
             InputSuggestionsMode::SlashCommands => {
-                if self.is_cloud_mode_input_v2_composing(ctx) {
-                    if let Some(view) = self.cloud_mode_v2_slash_commands_view.clone() {
-                        view.update(ctx, |view, ctx| {
-                            view.select_down(ctx);
-                        });
-                    }
-                } else {
+                {
                     self.inline_slash_commands_view.update(ctx, |view, ctx| {
                         view.select_down(ctx);
                     });
@@ -5795,16 +5699,7 @@ impl Input {
         };
         self.abort_latest_autosuggestion_future();
 
-        if FeatureFlag::PartialNextCommandSuggestions.is_enabled() && is_next_command_enabled(ctx) {
-            let Some(session) = self.active_session(ctx) else {
-                return;
-            };
-            if let Some(last_user_block_completed) =
-                completer_data.last_user_block_completed.clone()
-            {
-                return;
-            }
-        }
+        
 
         let completion_context = completer_data.completion_session_context(ctx);
         let completion_session = completion_context
@@ -5874,20 +5769,7 @@ impl Input {
                             for (most_likely_next_command, _) in
                                 history_next_command_counts.k_most_common_ordered(5)
                             {
-                                if is_command_valid(
-                                    &most_likely_next_command,
-                                    completion_context.as_ref(),
-                                    session_env_vars.as_ref(),
-                                )
-                                .await
-                                {
-                                    return AutoSuggestionResult {
-                                        buffer_text,
-                                        autosuggestion_result: Some(
-                                            most_likely_next_command.clone(),
-                                        ),
-                                    };
-                                }
+                                
                             }
                         }
                     }
@@ -6421,9 +6303,7 @@ impl Input {
                     .is_inline_menu_open();
 
                 // NLD autodetection is irrelevant in cloud mode v2 — the input is always AI.
-                let should_run_ai_input_detection = if self.is_cloud_mode_input_v2_composing(ctx) {
-                    false
-                } else {
+                let should_run_ai_input_detection = {
                     match edit_origin {
                         // Edits made by the local user should trigger autodetection, if
                         // it is enabled.
@@ -6731,14 +6611,7 @@ impl Input {
                         // User query menu handles its own state
                     }
                     InputSuggestionsMode::InlineHistoryMenu { .. } => {
-                        let mismatched = if self.is_cloud_mode_input_v2_composing(ctx) {
-                            self.cloud_mode_v2_history_menu_view
-                                .as_ref()
-                                .and_then(|view| view.as_ref(ctx).selected_query_text(ctx))
-                                .is_some_and(|selected_text| {
-                                    selected_text != self.editor.as_ref(ctx).buffer_text(ctx)
-                                })
-                        } else {
+                        let mismatched = {
                             self.inline_history_menu_view
                                 .as_ref(ctx)
                                 .model()
@@ -6971,8 +6844,7 @@ impl Input {
                 });
             }
             EditorEvent::DeleteAllLeft => {
-                if self.ai_input_model.as_ref(ctx).is_ai_input_enabled() {
-                } else if self.ai_input_model.as_ref(ctx).is_input_type_locked() {
+                if self.ai_input_model.as_ref(ctx).is_input_type_locked() {
                     let is_cli_agent_input_open =
                         CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id);
                     if is_agent_view_fullscreen || is_cli_agent_input_open {
@@ -7434,12 +7306,7 @@ impl Input {
 
 
         // If we have an AI follow up icon, backspace should clear that icon.
-        if self
-            .ai_context_model
-            .as_ref(ctx)
-            .is_targeting_existing_conversation(ctx)
         {
-        } else {
         }
     }
 
@@ -7543,7 +7410,7 @@ impl Input {
                 .update(ctx, |input_suggestions, ctx| {
                     input_suggestions.select_prev(ctx);
                 });
-        } else if !self.ai_input_model.as_ref(ctx).is_ai_input_enabled() {
+        } else {
             self.fuzzy_history_search(ctx);
         }
     }
@@ -8529,12 +8396,7 @@ impl Input {
             // If the model selector is open and has multiple tabs,
             // shift + tab should cycle between them.
             InputSuggestionsMode::ModelSelector => {
-                if self
-                    .inline_model_selector_view
-                    .update(ctx, |view, ctx| view.select_next_tab(ctx))
-                {
-                    return;
-                }
+                
             }
             // If the inline history menu is open and has multiple tabs,
             // shift + tab should cycle between them.
@@ -8549,12 +8411,7 @@ impl Input {
             // If the conversation menu is open and has multiple tabs,
             // shift + tab should cycle between them.
             InputSuggestionsMode::ConversationMenu => {
-                if self
-                    .inline_conversation_menu_view
-                    .update(ctx, |view, ctx| view.select_next_tab(ctx))
-                {
-                    return;
-                }
+                
             }
             // If we're in CompletionSuggestions mode, shift tab moves to the previous selection.
             InputSuggestionsMode::CompletionSuggestions { .. } => {
@@ -8924,8 +8781,7 @@ impl Input {
 
     pub(crate) fn initiate_clone_repository(&mut self, url: String, ctx: &mut ViewContext<Self>) {
         if FeatureFlag::AgentView.is_enabled()
-            && !self.agent_view_controller.as_ref(ctx).is_active()
-        {
+            {
         }
     }
 
@@ -9029,17 +8885,6 @@ impl Input {
             .suggestions_mode_model
             .as_ref(ctx)
             .is_inline_history_menu()
-            && self.is_cloud_mode_input_v2_composing(ctx)
-            && self
-                .cloud_mode_v2_history_menu_view
-                .as_ref()
-                .is_some_and(|view| view.as_ref(ctx).has_selection(ctx))
-        {
-            return;
-        } else if self
-            .suggestions_mode_model
-            .as_ref(ctx)
-            .is_inline_history_menu()
             && self
                 .inline_history_menu_view
                 .as_ref(ctx)
@@ -9101,60 +8946,12 @@ impl Input {
             self.input_suggestions.update(ctx, |suggestions, ctx| {
                 suggestions.confirm(ctx);
             });
-        } else if FeatureFlag::CloudModeSetupV2.is_enabled()
-            && is_cloud_agent_pre_first_exchange(
-                self.ambient_agent_view_model(),
-                &self.agent_view_controller,
-                &self.model.lock(),
-                ctx,
-            )
-        {
-            // During cloud-mode setup, non-queued submissions (e.g. third-party harness runs that
-            // don't queue) are dropped rather than sent as live prompts the sharer can't accept.
-            return;
         } else if FeatureFlag::AgentMode.is_enabled()
             && AISettings::as_ref(ctx).is_any_ai_enabled(ctx)
             && (self.ai_input_model.as_ref(ctx).is_ai_input_enabled()
                 || self.is_cloud_mode_input_v2_composing(ctx))
         {
-            // Check if we're configuring an ambient agent and spawn it instead of submitting a regular AI query.
-            if self
-                .ambient_agent_view_model()
-                .is_some_and(|ambient_agent_model| {
-                    ambient_agent_model
-                        .as_ref(ctx)
-                        .is_configuring_ambient_agent()
-                })
-            {
-                let team_required = UserWorkspaces::as_ref(ctx).cloud_agents_require_team();
-                if let Some(message) = blocker_message {
-                    let window_id = ctx.window_id();
-                    ToastStack::handle(ctx).update(ctx, |ts, ctx| {
-                        ts.add_ephemeral_toast(DismissibleToast::error(message), window_id, ctx);
-                    });
-                    return;
-                }
 
-                let prompt = command.trim().to_owned();
-                if prompt.is_empty() {
-                    return;
-                }
-
-
-                #[cfg(not(all(feature = "local_fs", not(target_family = "wasm"))))]
-                let attachments = vec![];
-
-                self.emit_input_buffer_submitted_telemetry(ctx);
-
-                // Clear the buffer and pending attachments after collecting them.
-                self.editor.update(ctx, |editor, ctx| {
-                    editor.clear_buffer(ctx);
-                });
-
-                return;
-            }
-
-            self.submit_ai_query_with_routing(None, ctx);
         } else {
             let command = self.get_command(ctx);
             if !self.try_execute_command(&command, ctx) {
@@ -9414,8 +9211,7 @@ impl Input {
             let pending_action_id = {
                 let terminal_model = self.model.lock();
                 let active_block = terminal_model.block_list().active_block();
-                if active_block.is_active_and_long_running() && !active_block.is_agent_monitoring()
-                {
+                if active_block.is_active_and_long_running() {
                     active_block.requested_command_action_id().cloned()
                 } else {
                     None
@@ -9984,9 +9780,7 @@ impl Input {
                         log::warn!("Tried to access non-existent shared session history model")
                     }
                 }
-            } else if is_next_command_enabled(ctx) {
-                self.maybe_predict_next_action_ai(block_completed, ctx);
-            }
+            } else 
 
             ctx.emit(Event::InputStateChanged(InputState::Enabled));
         } else if block.is_bootstrap_block()
@@ -10296,7 +10090,6 @@ impl Input {
                 return None;
             }
 
-            let prompt_suggestions_banner = ChildView::new(&self.prompt_suggestions_view).finish();
 
             Some(self.apply_input_banner_padding(
                 prompt_suggestions_banner,
@@ -10378,17 +10171,7 @@ impl Input {
         .with_close_button(close_button)
         .build();
 
-        if matches!(chip.attachment_type, AttachmentType::Image) {
-            let preview_chip_index = chip.index;
-            EventHandler::new(attachment_chip.finish())
-                .on_left_mouse_down(move |ctx, _, _| {
-                    ctx.dispatch_typed_action(TerminalAction::OpenAttachmentLightbox {
-                        index: preview_chip_index,
-                    });
-                    DispatchEventResult::StopPropagation
-                })
-                .finish()
-        } else {
+        {
             attachment_chip.finish()
         }
     }
@@ -10649,8 +10432,7 @@ impl TypedActionView for Input {
             InputAction::CycleNextCommandSuggestion => {
                 self.cycle_next_command_suggestion(ctx);
             }
-            InputAction::InsertZeroStatePromptSuggestion(suggestion_type) => {
-            }
+            
             InputAction::EnableAutoDetection => {
             }
             InputAction::TryHandlePassiveCodeDiff(action) => {
@@ -10744,7 +10526,6 @@ impl View for Input {
             if self.prompt_render_helper.has_open_chip_menu(ctx) {
                 // Focus the PromptDisplay, which will in turn focus any open chip menu
                 ctx.focus(self.prompt_render_helper.prompt_view());
-            } else if self.agent_input_footer.as_ref(ctx).has_open_chip_menu(ctx) {
             } else {
                 ctx.focus(&self.editor);
                 ctx.notify();
@@ -10762,9 +10543,7 @@ impl View for Input {
             ctx.set.insert("UniversalDeveloperInput");
         }
 
-        if self.ai_input_model.as_ref(app).is_ai_input_enabled() {
-            ctx.set.insert(flags::AGENT_MODE_INPUT);
-        } else {
+        {
             ctx.set.insert(flags::TERMINAL_MODE_INPUT);
         }
 
@@ -10881,10 +10660,6 @@ impl View for Input {
 
         if FeatureFlag::CloudMode.is_enabled() && should_show_status_footer {
             self.render_ambient_agent_status_footer(app)
-        } else if FeatureFlag::AgentView.is_enabled()
-            && self.agent_view_controller.as_ref(app).is_active()
-        {
-            self.render_agent_input(app)
         } else if FeatureFlag::AgentView.is_enabled()
             && !self.agent_view_controller.as_ref(app).is_active()
             && !should_render_ps1_prompt(&self.model.lock(), app)

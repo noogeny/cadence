@@ -331,28 +331,7 @@ impl RemoteCodebaseIndexModel {
                 is_git,
             } => {
                 self.record_navigated_directory(*session_id, remote_path, *is_git);
-                if *is_git
-                    && should_auto_index_codebase(CodebaseAutoIndexingSurface::Remote, ctx)
-                    && self.should_request_auto_index_for_navigated_git_repo(remote_path)
-                {
-                    // Mirrors local auto-indexing: remote navigation silently requests indexing
-                    // only when the shared auto-index setting allows it.
-                    let remote_path = remote_path.clone();
-                    emit_auto_index_requested_telemetry(
-                        RemoteCodebaseAutoIndexTrigger::NavigatedToGitRepo,
-                        1,
-                        ctx,
-                    );
-                    RemoteServerManager::handle(ctx).update(ctx, |manager, ctx| {
-                        manager.ensure_codebase_indexed(
-                            remote_path,
-                            RemoteCodebaseIndexUpdateOperation::IndexNewRepo {
-                                is_auto_index: true,
-                            },
-                            ctx,
-                        );
-                    });
-                }
+                
             }
             RemoteServerManagerEvent::HostDisconnected { host_id } => {
                 if self.mark_host_unavailable(host_id) {

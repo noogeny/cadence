@@ -5638,8 +5638,6 @@ impl CodeReviewView {
                             .map(|fs| &fs.file_diff)
                             .collect_vec(),
                     };
-                    let file_diffs =
-                        convert_file_diffs_to_diffset_hunks(files_to_process.into_iter());
                     let destination = match routing {
                         Some(CliAgentRouting::RichInput) => CodeReviewContextDestination::RichInput,
                         _ => CodeReviewContextDestination::Pty,
@@ -5687,8 +5685,6 @@ impl CodeReviewView {
                     return;
                 }
 
-                // Use the shared function to convert diff data with relative paths
-                let file_diffs = convert_file_diffs_to_diffset_hunks(files_to_process.into_iter());
 
 
                 // Create attachment reference and key based on scope

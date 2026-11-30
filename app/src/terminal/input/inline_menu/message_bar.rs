@@ -72,7 +72,7 @@ impl<A: InlineMenuAction, T: 'static + Send + Sync> View for InlineMenuMessageBa
             .expect("Empty message producer always returns Some().");
 
         let message_bar = render_standard_message_bar(message, None, app);
-        if !self.agent_view_controller.as_ref(app).is_active() {
+        {
             let is_rendering_below_input = self
                 .positioner
                 .as_ref(app)
@@ -89,8 +89,6 @@ impl<A: InlineMenuAction, T: 'static + Send + Sync> View for InlineMenuMessageBa
                         .with_border_fill(Appearance::as_ref(app).theme().outline()),
                 )
                 .finish()
-        } else {
-            message_bar
         }
     }
 }

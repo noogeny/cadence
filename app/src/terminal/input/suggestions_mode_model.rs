@@ -39,7 +39,7 @@ impl InputSuggestionsModeModel {
             self.mode = InputSuggestionsMode::Closed;
             ctx.emit(InputSuggestionsModeEvent::ModeChanged {
                 buffer_to_restore: None,
-                input_config_to_restore,
+                
             });
         }
 
@@ -61,7 +61,7 @@ impl InputSuggestionsModeModel {
         self.mode = mode;
         ctx.emit(InputSuggestionsModeEvent::ModeChanged {
             buffer_to_restore: None,
-            input_config_to_restore: None,
+            
         });
     }
 
@@ -75,7 +75,7 @@ impl InputSuggestionsModeModel {
         self.mode = InputSuggestionsMode::Closed;
         ctx.emit(InputSuggestionsModeEvent::ModeChanged {
             buffer_to_restore,
-            input_config_to_restore,
+            
         });
     }
 
@@ -92,7 +92,7 @@ impl InputSuggestionsModeModel {
             *dynamic_enum_status = status;
             ctx.emit(InputSuggestionsModeEvent::ModeChanged {
                 buffer_to_restore: None,
-                input_config_to_restore: None,
+                
             });
         }
     }

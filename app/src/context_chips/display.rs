@@ -205,7 +205,7 @@ impl PromptDisplay {
                 }
                 PromptDisplayChipEvent::OpenAIDocument {
                     
-                    document_version,
+                    
                 } => {
                     ctx.emit(PromptDisplayEvent::OpenAIDocument {
                         

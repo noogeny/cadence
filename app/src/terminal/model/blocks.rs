@@ -1838,14 +1838,7 @@ impl BlockList {
                 BlockHeightItem::Block(_) => {
                     // `start().block_count` is the index of the current block item.
                     let block_index = BlockIndex::from(cursor.start().block_count);
-                    if let Some(block) = self.block_at(block_index)
-                        && BlockFilter::commands().matches(block, &self.transcript_scope)
-                        // Agent run-shell / monitored commands use InteractionMode::Agent even
-                        // after unhide or without a requested_command_action_id.
-                        && matches!(block.interaction_mode(), InteractionMode::User(_))
-                    {
-                        items.push(AgentTranscriptNavigableItem::ShellBlock(block_index));
-                    }
+                    
                 }
                 BlockHeightItem::RichContent(_)
                 | BlockHeightItem::Gap(_)
@@ -2475,7 +2468,6 @@ impl BlockList {
     ) {
         let honor_ps1 = self.honor_ps1;
         if let Some(is_local) = restored_block_was_local {
-            block.set_restored_block_was_local(is_local);
         }
         if !self.blocks.is_empty()
             && self.active_block().is_for_in_band_command
@@ -2488,20 +2480,11 @@ impl BlockList {
             let prompt_grid = prompt_grid.clone();
             let rprompt_grid = rprompt_grid.clone();
             log::debug!("Initializing new block using cached prompt grids");
-            block.set_prompt_grids_from_cached_data(prompt_grid, rprompt_grid);
         }
 
         if self.is_executing_oz_environment_startup_commands {
-            block.set_is_oz_environment_startup_command(true);
-            block.hide();
         }
 
-        self.block_heights.push(BlockHeightItem::Block(
-            block.height(&self.transcript_scope).into(),
-        ));
-        self.block_id_to_block_index
-            .insert(block.id().clone(), block.index());
-        self.blocks.push(block);
 
         if let Some(prompt_metadata) = prompt_metadata {
             delegate_to_block!(self.prompt_only_precmd(prompt_metadata));

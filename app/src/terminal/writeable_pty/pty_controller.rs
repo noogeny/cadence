@@ -493,12 +493,12 @@ impl<T: EventLoopSender> PtyController<T> {
 
             // Explicitly start the block now that the command is executed.
             let outcome = match source {
-                CommandExecutionSource::AI { metadata } => {
+                CommandExecutionSource::AI { } => {
                     model.start_command_execution_with_ai_metadata(metadata)
                 }
                 CommandExecutionSource::SharedSession {
                     participant_id,
-                    ai_metadata,
+                    
                     ..
                 } => model.start_command_execution_for_shared_session(participant_id, ai_metadata),
                 CommandExecutionSource::User | CommandExecutionSource::QueuedCommand => {

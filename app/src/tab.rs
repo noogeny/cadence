@@ -501,21 +501,7 @@ impl TabData {
             // If the focused pane is one of the shared sessions, add an option to stop it specifically,
             // otherwise add an option to share it.
             if let Some(focused_session_view) = focused_session_view {
-                if focused_session_view
-                    .as_ref(ctx)
-                    .model
-                    .lock()
-                    .shared_session_status()
-                    .is_active_sharer()
                 {
-                    menu_items.push(
-                        MenuItemFields::new("Stop sharing")
-                            .with_on_select_action(WorkspaceAction::StopSharingSessionFromTabMenu {
-                                terminal_view_id: focused_session_view.id(),
-                            })
-                            .into_item(),
-                    );
-                } else {
                     menu_items.push(
                         MenuItemFields::new("Share session")
                             .with_on_select_action(WorkspaceAction::OpenShareSessionModal(index))

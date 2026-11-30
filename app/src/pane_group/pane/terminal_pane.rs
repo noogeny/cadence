@@ -334,21 +334,7 @@ impl PaneContent for TerminalPane {
         let is_active = view.is_active_session(app);
 
 
-        if view.model.lock().shared_session_status().is_viewer() {
-
-            LeafContents::Terminal(TerminalPaneSnapshot {
-                uuid: self.uuid.clone(),
-                cwd: None,
-                is_active,
-                is_read_only: false,
-                shell_launch_data: None,
-                input_config: None,
-                llm_model_override: None,
-                active_profile_id: None,
-                conversation_ids_to_restore: vec![],
-                active_conversation_id: None,
-            })
-        } else if let Some(task_id) = view
+        if let Some(task_id) = view
             .ambient_agent_view_model()
             .and_then(|ambient_model| ambient_model.as_ref(app).task_id())
         {
@@ -953,7 +939,7 @@ fn handle_terminal_view_event(
             }
             Event::ToggleAIDocumentPane {
                 
-                document_version,
+                
             } => {
                 if let Some(conversation_id) =
                     crate::ai::document::ai_document_model::AIDocumentModel::as_ref(ctx)
@@ -971,7 +957,7 @@ fn handle_terminal_view_event(
             }
             Event::OpenAIDocumentPane {
                 
-                document_version,
+                
                 is_auto_open,
             } => {
                 let should_open = if *is_auto_open {
@@ -1017,8 +1003,7 @@ fn handle_terminal_view_event(
             }
             Event::RevealChildAgent { } => {
                 // Routed through the swap mechanism to land all reveal cases in one path.
-                if group.ensure_hidden_child_agent_pane_for_conversation(*conversation_id, ctx) {
-                } else {
+                {
                     log::warn!(
                         "RevealChildAgent: failed to materialize child conversation {conversation_id:?}"
                     );
@@ -1027,8 +1012,7 @@ fn handle_terminal_view_event(
             Event::SwapPaneToConversation { } => {
                 // Swap visibility instead of cloning so in-flight state in the
                 // target pane is preserved.
-                if group.ensure_hidden_child_agent_pane_for_conversation(*conversation_id, ctx) {
-                } else {
+                {
                     log::warn!(
                         "SwapPaneToConversation: failed to materialize conversation {conversation_id:?}"
                     );
@@ -1036,11 +1020,7 @@ fn handle_terminal_view_event(
             }
             Event::OpenChildAgentInNewTab { } => {
                 // Pane group can't add tabs; forward to the workspace.
-                if group.ensure_hidden_child_agent_pane_for_conversation(*conversation_id, ctx) {
-                    ctx.emit(pane_group::Event::OpenChildAgentInNewTab {
-                        
-                    });
-                } else {
+                {
                     log::warn!(
                         "OpenChildAgentInNewTab: failed to materialize child conversation {conversation_id:?}"
                     );
@@ -1049,16 +1029,7 @@ fn handle_terminal_view_event(
             Event::OpenChildAgentInNewPane { } => {
                 // Reuse the existing hidden child pane to preserve in-flight
                 // state and the live transcript instead of creating a new view.
-                if group.ensure_hidden_child_agent_pane_for_conversation(*conversation_id, ctx) {
-                    if group
-                        .unhide_child_agent_pane_for_split_off(*conversation_id, ctx)
-                        .is_none()
-                    {
-                        log::warn!(
-                            "OpenChildAgentInNewPane: no hidden child pane registered for conversation {conversation_id:?}"
-                        );
-                    }
-                } else {
+                {
                     log::warn!(
                         "OpenChildAgentInNewPane: failed to materialize child conversation {conversation_id:?}"
                     );

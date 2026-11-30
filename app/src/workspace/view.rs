@@ -3300,16 +3300,6 @@ impl Workspace {
                         self.trigger_get_started_onboarding(ctx);
                         return;
                     }
-                    // If we still haven't created any tabs after attempting to restore, create a new tab
-                    // with sensible defaults.
-                    self.add_new_session_tab_with_default_mode(
-                        NewSessionSource::Window,
-                        None,  /* previous_active_window */
-                        None,  /* chosen_shell */
-                        None,  /* ai_conversation */
-                        false, /* hide_homepage */
-                        ctx,
-                    );
                 } else if self.left_panel_visibility_across_tabs_enabled(ctx) {
                     self.left_panel_open = restored_left_panel_open;
                 }
@@ -3336,7 +3326,6 @@ impl Workspace {
             } => {
                 // Enter agent mode with the environment creation query.
                 self.active_tab_pane_group().update(ctx, |pane_group, ctx| {
-                    pane_group.start_agent_mode_in_new_pane(initial_query.as_deref(), None, ctx);
                 });
                 self.check_and_trigger_onboarding(ctx);
             }
@@ -3535,14 +3524,6 @@ impl Workspace {
             if self.should_trigger_get_started_onboarding(ctx) {
                 self.trigger_get_started_onboarding(ctx);
             } else {
-                self.add_new_session_tab_with_default_mode(
-                    NewSessionSource::Window,
-                    previous_active_window,
-                    shell,
-                    None,  /* ai_conversation */
-                    false, /* hide_homepage */
-                    ctx,
-                );
                 self.check_and_trigger_onboarding(ctx);
             }
         } else {
@@ -3776,15 +3757,6 @@ impl Workspace {
     /// Add a new terminal tab and enter the agent view with a new conversation.
     fn add_terminal_tab_with_new_agent_view(&mut self, ctx: &mut ViewContext<Self>) {
         let was_left_panel_open = self.active_tab_pane_group().as_ref(ctx).left_panel_open;
-        self.add_new_session_tab_internal_with_default_session_mode_behavior(
-            NewSessionSource::Tab,
-            Some(ctx.window_id()),
-            None,
-            None,
-            false,
-            DefaultSessionModeBehavior::Ignore,
-            ctx,
-        );
         self.active_tab_pane_group().update(ctx, |pane_group, ctx| {
             if was_left_panel_open {
                 pane_group.set_left_panel_open(true, ctx);
@@ -4052,8 +4024,7 @@ impl Workspace {
             }
         }
         // Starts from a right panel: AI panel, resource center (keyboard shortcuts page only)
-        else if self.ai_assistant_panel.is_self_or_child_focused(ctx)
-            || self.resource_center_view.is_self_or_child_focused(ctx)
+        else if self.resource_center_view.is_self_or_child_focused(ctx)
         {
             self.focus_active_tab(ctx);
         }
@@ -4105,8 +4076,7 @@ impl Workspace {
             self.focus_active_tab(ctx);
         }
         // Starts from a right panel: AI panel, resource center (keyboard shortcuts page only)
-        else if self.ai_assistant_panel.is_self_or_child_focused(ctx)
-            || self.resource_center_view.is_self_or_child_focused(ctx)
+        else if self.resource_center_view.is_self_or_child_focused(ctx)
         {
             if self.current_workspace_state.is_left_panel_open() {
                 if self.current_workspace_state.is_warp_drive_open {
@@ -6132,14 +6102,6 @@ impl Workspace {
         let group = TabGroup::new();
         let group_id = group.id;
         self.tab_groups.insert(group_id, group);
-        self.add_new_session_tab_with_default_mode(
-            NewSessionSource::Tab,
-            Some(ctx.window_id()),
-            None,
-            None,
-            false,
-            ctx,
-        );
         let new_tab_index = self.active_tab_index;
 
         // Ensure that new tab groups always land below pinned items, but above
@@ -6426,15 +6388,6 @@ impl Workspace {
             return;
         }
 
-        // Creating the tab honors the default session mode and becomes active.
-        self.add_new_session_tab_with_default_mode(
-            NewSessionSource::Tab,
-            Some(ctx.window_id()),
-            None,
-            None,
-            false,
-            ctx,
-        );
 
         // If the creation path already dropped the new tab into this group
         // (`AfterCurrentTab` with a member active), it's correctly placed right
@@ -7437,14 +7390,6 @@ impl Workspace {
             // A tab may not have any active session, say if it only contains notebook(s). If
             // that's the case, create a new tab.
             if active_session_handle.is_none() {
-                self.add_new_session_tab_with_default_mode(
-                    NewSessionSource::Tab,
-                    None,
-                    None,
-                    None,
-                    false,
-                    ctx,
-                );
             }
             active_session_handle = self
                 .active_tab_pane_group()
@@ -10582,14 +10527,6 @@ impl Workspace {
     }
 
     pub fn add_terminal_tab(&mut self, hide_homepage: bool, ctx: &mut ViewContext<Self>) {
-        self.add_new_session_tab_with_default_mode(
-            NewSessionSource::Tab,
-            Some(ctx.window_id()),
-            None,
-            None,
-            hide_homepage,
-            ctx,
-        );
         ctx.notify();
     }
 
@@ -10655,14 +10592,6 @@ impl Workspace {
         source: AddTabWithShellSource,
         ctx: &mut ViewContext<Self>,
     ) {
-        self.add_new_session_tab_with_default_mode(
-            NewSessionSource::Tab,
-            Some(ctx.window_id()),
-            Some(shell),
-            None,
-            false,
-            ctx,
-        );
         ctx.notify();
     }
 
@@ -11899,10 +11828,7 @@ impl Workspace {
     }
 
     fn dismiss_create_auth_secret_modal(&mut self, ctx: &mut ViewContext<Self>) {
-        if self.create_auth_secret_modal.take().is_some() {
-            self.focus_active_tab(ctx);
-            ctx.notify();
-        }
+        
     }
 
 
@@ -14115,16 +14041,6 @@ impl Workspace {
                 ctx.notify();
             }
             CodexModalEvent::UseCodex => {
-                // Add a new terminal tab
-                self.add_new_session_tab_internal_with_default_session_mode_behavior(
-                    NewSessionSource::Tab,
-                    Some(ctx.window_id()),
-                    None,
-                    None,
-                    false,
-                    DefaultSessionModeBehavior::Ignore,
-                    ctx,
-                );
                 ctx.notify();
 
                 // Get the active terminal view
@@ -14253,15 +14169,6 @@ impl Workspace {
         args: &crate::linear::LinearIssueWork,
         ctx: &mut ViewContext<Self>,
     ) {
-        self.add_new_session_tab_internal_with_default_session_mode_behavior(
-            NewSessionSource::Tab,
-            Some(ctx.window_id()),
-            None,  // Chosen shell
-            None,  // Conversation restoration
-            false, // Hide the agent view homepage
-            DefaultSessionModeBehavior::Ignore,
-            ctx,
-        );
 
         let Some(terminal_view) = self
             .active_tab_pane_group()
@@ -18414,15 +18321,6 @@ impl TypedActionView for Workspace {
                 }
             }
             AddTerminalTab { hide_homepage } => {
-                self.add_new_session_tab_internal_with_default_session_mode_behavior(
-                    NewSessionSource::Tab,
-                    Some(window_id),
-                    None,
-                    None,
-                    *hide_homepage,
-                    DefaultSessionModeBehavior::Ignore,
-                    ctx,
-                );
                 ctx.notify();
             }
             AddTabWithShell { shell, source } => {
@@ -18575,7 +18473,7 @@ impl TypedActionView for Workspace {
             OpenLocalToCloudHandoffPane {
                 
                 environment_id,
-                entry_point,
+                
             } => {
                 #[cfg(not(all(feature = "local_fs", not(target_family = "wasm"))))]
                 {
@@ -18624,7 +18522,6 @@ impl TypedActionView for Workspace {
                     "My settings.toml file has an error: {error_description}. Please fix it."
                 );
                 self.active_tab_pane_group().update(ctx, |pane_group, ctx| {
-                    pane_group.add_terminal_pane_in_agent_mode(None, None, ctx);
                     if let Some(terminal_view) = pane_group.focused_session_view(ctx) {
                         terminal_view.update(ctx, |terminal_view, terminal_view_ctx| {
                             // The modify-settings skill should always be available for
@@ -19009,15 +18906,13 @@ impl TypedActionView for Workspace {
             }
             NewTabInAgentMode {
                 entrypoint,
-                zero_state_prompt_suggestion_type,
+                
             } => {
-                self.add_terminal_tab_in_ai_mode(*zero_state_prompt_suggestion_type, ctx);
             }
             NewPaneInAgentMode {
                 entrypoint,
-                zero_state_prompt_suggestion_type,
+                
             } => {
-                self.add_terminal_pane_in_ai_mode(*zero_state_prompt_suggestion_type, ctx);
             }
             OpenCloudAgentSetupGuide => {
                 if AISettings::as_ref(ctx).is_any_ai_enabled(ctx)
@@ -19298,7 +19193,6 @@ impl TypedActionView for Workspace {
             }
             FixInAgentMode { query } => {
                 self.active_tab_pane_group().update(ctx, |pane_group, ctx| {
-                    pane_group.add_terminal_pane_in_agent_mode(None, None, ctx);
                     if let Some(terminal_view) = pane_group.focused_session_view(ctx) {
                         terminal_view.update(ctx, |terminal_view, terminal_view_ctx| {
                         });
@@ -19314,7 +19208,7 @@ impl TypedActionView for Workspace {
             OpenEnvironmentManagementPane => {}
             ToggleAIDocumentPane {
                 
-                document_version,
+                
             } => {
 
                 if let Some(conversation_id) = conversation_id {
@@ -19329,7 +19223,7 @@ impl TypedActionView for Workspace {
             }
             OpenAIDocumentPane {
                 
-                document_version,
+                
             } => {
 
                 if let Some(conversation_id) = conversation_id {
@@ -19477,7 +19371,7 @@ impl TypedActionView for Workspace {
             }
             OpenConversationTranscriptViewer {
                 
-                ambient_agent_task_id,
+                
             } => {
             }
             ForkAIConversation {
@@ -19486,7 +19380,7 @@ impl TypedActionView for Workspace {
                 summarize_after_fork,
                 summarization_prompt,
                 initial_prompt,
-                initial_attachments,
+                
                 destination,
             } => {
             }
@@ -19494,7 +19388,7 @@ impl TypedActionView for Workspace {
             ContinueConversationLocally { } => {
             }
             #[cfg(not(target_family = "wasm"))]
-            ContinueThirdPartyConversationLocally {  harness } => {
+            ContinueThirdPartyConversationLocally {  } => {
             }
             SummarizeAIConversation {
                 prompt,
@@ -19509,11 +19403,6 @@ impl TypedActionView for Workspace {
                             #[cfg(target_family = "wasm")]
                             let command_name = commands::FORK.name;
 
-                            #[cfg(not(target_family = "wasm"))]
-                            let command_name = {
-                                fork_button_action(conversation_id, is_cloud_agent_context, ctx)
-                                    .command_name
-                            };
 
                             terminal.input().update(ctx, |input, ctx| {
                                 input.replace_buffer_content(&format!("{} ", command_name), ctx);
@@ -19968,7 +19857,7 @@ impl TypedActionView for Workspace {
             ShowRewindConfirmationDialog {
                 ai_block_view_id,
                 
-                conversation_id,
+                
             } => {
                 self.show_rewind_confirmation_dialog(
                     RewindDialogSource {
@@ -19982,7 +19871,7 @@ impl TypedActionView for Workspace {
             ExecuteRewindAIConversation {
                 ai_block_view_id,
                 
-                conversation_id,
+                
             } => {
 
                 // Dispatch to the active terminal to execute the rewind

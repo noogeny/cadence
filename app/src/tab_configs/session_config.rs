@@ -280,9 +280,7 @@ fn snapshot_to_flat_panes(
             let (directory, pane_type) = match contents {
                 LeafContents::Terminal(terminal) => {
                     // If the agent view was open in fullscreen, treat as an Agent pane.
-                    let pane_type = if terminal.active_conversation_id.is_some() {
-                        TabConfigPaneType::Agent
-                    } else {
+                    let pane_type = {
                         TabConfigPaneType::Terminal
                     };
                     (terminal.cwd.clone(), pane_type)

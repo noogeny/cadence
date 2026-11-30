@@ -41,15 +41,15 @@ impl From<AgentViewVisibility> for SerializedAgentViewVisibility {
         match value {
             AgentViewVisibility::Terminal {
                 
-                conversation_ids,
+                
             } => SerializedAgentViewVisibility::Terminal {
                 
                 
             },
             AgentViewVisibility::Agent {
                 
-                pending_other_conversation_ids,
-                other_conversation_ids,
+                
+                
             } => SerializedAgentViewVisibility::Agent {
                 
                 
@@ -64,15 +64,15 @@ impl From<SerializedAgentViewVisibility> for AgentViewVisibility {
         match value {
             SerializedAgentViewVisibility::Terminal {
                 
-                conversation_ids,
+                
             } => AgentViewVisibility::Terminal {
                 
                 
             },
             SerializedAgentViewVisibility::Agent {
                 
-                pending_other_conversation_ids,
-                other_conversation_ids,
+                
+                
             } => AgentViewVisibility::Agent {
                 
                 

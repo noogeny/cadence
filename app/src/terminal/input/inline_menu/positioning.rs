@@ -166,9 +166,7 @@ impl InlineMenuPositioner {
         } else {
             0.
         };
-        if self.agent_view_controller.as_ref(app).is_active() {
-            header_height
-        } else {
+        {
             header_height + standard_message_bar_height(app) + INLINE_MENU_BORDER_WIDTH
         }
     }

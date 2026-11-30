@@ -63,13 +63,6 @@ impl GuiSlashCommandDataSource {
         ctx: &mut ModelContext<Self>,
     ) -> Self {
 
-        subscribe_to_shared_dependencies(
-            &active_session,
-            &cli_subagent_controller,
-            terminal_view_id,
-            Self::recompute_active_commands,
-            ctx,
-        );
         ctx.subscribe_to_model(&agent_view_controller, |me, _, event, ctx| match event {
 
             _ => (),

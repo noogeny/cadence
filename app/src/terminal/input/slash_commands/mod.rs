@@ -192,13 +192,7 @@ fn open_file_command_path(
 
 impl Input {
     fn is_slash_command_available(&self, command: &StaticCommand, ctx: &AppContext) -> bool {
-        let slash_command_data_source = if self.is_cloud_mode_input_v2_composing(ctx) {
-            let Some(data_source) = self.cloud_mode_composer_slash_command_data_source.as_ref()
-            else {
-                return false;
-            };
-            data_source
-        } else {
+        let slash_command_data_source = {
             &self.slash_command_data_source
         };
         slash_command_data_source
@@ -461,14 +455,7 @@ impl Input {
                 ctx.emit(Event::CreateDockerSandbox);
             }
             SlashCommandKind::Conversations => {
-                if self.is_cloud_mode_input_v2_composing(ctx) {
-                    self.suggestions_mode_model.update(ctx, |model, ctx| {
-                        model.set_mode(InputSuggestionsMode::Closed, ctx);
-                    });
-                    self.clear_buffer_and_reset_undo_stack(ctx);
-                    ctx.dispatch_typed_action_deferred(InputAction::OpenInlineHistoryMenu);
-                    return true;
-                } else if FeatureFlag::AgentView.is_enabled() {
+                if FeatureFlag::AgentView.is_enabled() {
                     self.open_conversation_menu(ctx);
                 } else {
                     ctx.dispatch_typed_action(&TerminalAction::OpenConversationsPalette);
@@ -795,13 +782,7 @@ impl Input {
                 return true;
             }
             SlashCommandKind::Model => {
-                if self.is_cloud_mode_input_v2_composing(ctx) {
-                    self.suggestions_mode_model.update(ctx, |model, ctx| {
-                        model.set_mode(InputSuggestionsMode::Closed, ctx);
-                    });
-                    self.clear_buffer_and_reset_undo_stack(ctx);
-                    return true;
-                } else if trigger.is_keybinding() {
+                if trigger.is_keybinding() {
                 } else {
                     // Typed `/model`: the buffer holds the consumable command text.
                     // Just switch into the model selector; `set_mode` snapshots the
@@ -1115,13 +1096,7 @@ impl Input {
             self.suggestions_mode_model.as_ref(ctx).mode(),
             InputSuggestionsMode::SlashCommands
         ) {
-            if self.is_cloud_mode_input_v2_composing(ctx) {
-                if let Some(view) = self.cloud_mode_v2_slash_commands_view.clone() {
-                    view.update(ctx, |view, ctx| {
-                        view.accept_selected_item(true, ctx);
-                    });
-                }
-            } else {
+            {
                 self.inline_slash_commands_view.update(ctx, |view, ctx| {
                     view.accept_selected_item(true, ctx);
                 });
@@ -1194,13 +1169,7 @@ impl Input {
             self.suggestions_mode_model.as_ref(ctx).mode(),
             InputSuggestionsMode::SlashCommands
         ) {
-            if self.is_cloud_mode_input_v2_composing(ctx) {
-                if let Some(view) = self.cloud_mode_v2_slash_commands_view.clone() {
-                    view.update(ctx, |view, ctx| {
-                        view.accept_selected_item(false, ctx);
-                    });
-                }
-            } else {
+            {
                 self.inline_slash_commands_view.update(ctx, |view, ctx| {
                     view.accept_selected_item(false, ctx);
                 });
