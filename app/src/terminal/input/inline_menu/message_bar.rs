@@ -14,14 +14,12 @@ use crate::terminal::input::message_bar::{EmptyMessageProducer, MessageProvider}
 
 pub struct InlineMenuMessageBarArgs<A: InlineMenuAction, T: 'static + Send + Sync = ()> {
     pub inline_menu_model: ModelHandle<InlineMenuModel<A, T>>,
-
     pub positioner: ModelHandle<InlineMenuPositioner>,
 }
 
 /// Renders contextual hint text at the bottom of the agent view status bar.
 pub struct InlineMenuMessageBar<A: InlineMenuAction, T: 'static + Send + Sync = ()> {
     inline_menu_model: ModelHandle<InlineMenuModel<A, T>>,
-
     positioner: ModelHandle<InlineMenuPositioner>,
 }
 
@@ -33,23 +31,15 @@ impl<A: InlineMenuAction, T: 'static + Send + Sync> InlineMenuMessageBar<A, T> {
     pub fn new(args: InlineMenuMessageBarArgs<A, T>, ctx: &mut ViewContext<Self>) -> Self {
         let InlineMenuMessageBarArgs {
             inline_menu_model,
-            agent_view_controller,
             positioner,
         } = args;
 
         ctx.subscribe_to_model(&inline_menu_model, |_, _, _, ctx| {
             ctx.notify();
         });
-        ctx.subscribe_to_model(&agent_view_controller, |_, _, event, ctx| match event {
-            => {
-                ctx.notify();
-            }
-            _ => (),
-        });
 
         Self {
             inline_menu_model,
-            agent_view_controller,
             positioner,
         }
     }

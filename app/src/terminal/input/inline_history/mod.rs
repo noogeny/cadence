@@ -7,4 +7,4 @@ mod search_item;
 mod view;
 
 pub use data_source::{AcceptHistoryItem, InlineHistoryMenuDataSource};
-pub use view::{HistoryTab, InlineHistoryMenuEvent, InlineHistoryMenuView};
+pub use view::{InlineHistoryMenuEvent, InlineHistoryMenuView};

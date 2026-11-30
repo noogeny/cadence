@@ -65,7 +65,6 @@ impl InlineSkillSelectorView {
                 mixer.clone(),
                 positioner.clone(),
                 &suggestions_mode_model,
-                agent_view_controller,
                 ctx,
             )
         });

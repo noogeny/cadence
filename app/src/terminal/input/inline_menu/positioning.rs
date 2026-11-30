@@ -69,9 +69,7 @@ impl InlineMenuPositioner {
         ctx.subscribe_to_model(suggestions_mode_model, |me, _, _, ctx| {
             let suggestions_mode_model = me.suggestions_mode_model.as_ref(ctx);
             if suggestions_mode_model.is_inline_menu_open() {
-                if me.agent_view_controller.as_ref(ctx).is_active() {
-                    me.should_render_below_input = false;
-                } else {
+                {
                     match *InputModeSettings::as_ref(ctx).input_mode {
                         InputMode::PinnedToBottom => {
                             me.should_render_below_input = false;
@@ -101,7 +99,6 @@ impl InlineMenuPositioner {
             input_save_position_id,
             window_id,
             suggestions_mode_model: suggestions_mode_model.clone(),
-            agent_view_controller: agent_view_controller.clone(),
             should_render_below_input: false,
             custom_content_heights: persisted_heights,
         }
