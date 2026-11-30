@@ -1983,13 +1983,7 @@ impl Input {
             // Set the CLI agent flag after the mode switch so that
             // refresh_categories_state sees the correct is_ai_or_autodetect_mode.
             let is_cli_agent_input = matches!(new_input_state, CLIAgentInputState::Open { .. });
-            me.editor.update(ctx, |editor, ctx| {
-                if let Some(ai_context_menu) = editor.ai_context_menu() {
-                    ai_context_menu.update(ctx, |menu, ctx| {
-                        menu.set_is_cli_agent_input(is_cli_agent_input, ctx);
-                    });
-                }
-            });
+            me.editor.update(ctx, |editor, ctx| {            });
             // Sync the editor text colors with the (now active or inactive)
             // alt-screen CLI agent background so input text stays legible.
             me.update_cli_agent_editor_text_colors(ctx);
@@ -2227,9 +2221,7 @@ impl Input {
 
         ctx.subscribe_to_model(&suggestions_mode_model, |me, _, event, ctx| {
             let InputSuggestionsModeEvent::ModeChanged {
-                buffer_to_restore,
-                input_config_to_restore,
-            } = event;
+                buffer_to_restore,            } = event;
             if let Some(buffer_state) = buffer_to_restore {
                 me.restore_buffer_state(buffer_state, ctx);
             }
@@ -2718,23 +2710,14 @@ impl Input {
     fn open_inline_history_menu(&mut self, ctx: &mut ViewContext<Self>) {
         if !FeatureFlag::InlineHistoryMenu.is_enabled() {
             return;
-        }
-
-        // Don't open inline history menu if a chip menu or model selector is already open
-        let agent_footer = self.agent_input_footer.as_ref(ctx);
-        if self.prompt_render_helper.has_open_chip_menu(ctx)
+        }        if self.prompt_render_helper.has_open_chip_menu(ctx)
             || agent_footer.has_open_chip_menu(ctx)
             || agent_footer.is_model_selector_open(ctx)
         {
             return;
-        }
-
-        let original_input_config = self.ai_input_model.as_ref(ctx).input_config();
-        self.suggestions_mode_model.update(ctx, |m, ctx| {
+        }        self.suggestions_mode_model.update(ctx, |m, ctx| {
             m.set_mode(
-                InputSuggestionsMode::InlineHistoryMenu {
-                    original_input_config: Some(original_input_config),
-                },
+                InputSuggestionsMode::InlineHistoryMenu {                },
                 ctx,
             );
         });
@@ -2814,12 +2797,7 @@ impl Input {
             PromptDisplayEvent::OpenAIDocument {
                 
                 
-            } => {
-                ctx.emit(Event::ToggleAIDocumentPane {
-                    
-                    
-                });
-            }
+            } => {            }
         }
     }
 
@@ -3192,10 +3170,7 @@ impl Input {
 
         // Now handle the default (empty prefix) placeholder
         if toggled_on && AISettings::as_ref(ctx).is_any_ai_enabled(ctx) {
-            if FeatureFlag::AgentMode.is_enabled() {
-                // agent_mode_hint_text now handles caching internally
-                let hint_text = self.agent_mode_hint_text(ctx);
-                self.editor.update(ctx, |editor, ctx| {
+            if FeatureFlag::AgentMode.is_enabled() {                self.editor.update(ctx, |editor, ctx| {
                     editor.set_placeholder_text(hint_text, ctx);
                 });
             } else if *InputSettings::as_ref(ctx).enable_ai_command_search_hash_trigger {
@@ -3530,9 +3505,7 @@ impl Input {
         command: &str,
         preserve_input: bool,
         ctx: &mut ViewContext<Self>,
-    ) -> bool {
-        let shared_session_status = self.model.lock().shared_session_status().clone();
-        if shared_session_status.is_sharer_or_viewer() && !shared_session_status.is_share_pending()
+    ) -> bool {        if shared_session_status.is_sharer_or_viewer() && !shared_session_status.is_share_pending()
         {
             // If this is a viewer who isn't also an executor, they should not
             // be allowed to execute commands.
@@ -3543,23 +3516,7 @@ impl Input {
                 log::warn!("Viewer tried to execute a command as a reader");
                 return false;
             } else if shared_session_status.is_executor() && !preserve_input {
-                let original_buffer = self.freeze_input_in_loading_state(ctx);
-
-                if let Some(shared_session_input_state) = self.shared_session_input_state.as_mut() {
-                    shared_session_input_state.pending_command_execution_request =
-                        Some(ViewerCommandExecutionRequest { original_buffer });
-                }
-            }
-
-            // Get our own shared session participant ID.
-            let Some(participant_id) = self
-                .shared_session_presence_manager
-                .as_ref()
-                .map(|m| m.as_ref(ctx).id())
-            else {
-                return false;
-            };
-            self.try_execute_command_on_behalf_of_shared_session_participant(
+                let original_buffer = self.freeze_input_in_loading_state(ctx);            }            self.try_execute_command_on_behalf_of_shared_session_participant(
                 command,
                 participant_id,
                 preserve_input,
@@ -3616,15 +3573,7 @@ impl Input {
 
             log::warn!("Tried to execute command but can_execute_command was false: {reason:?}");
             return false;
-        }
-
-        // Save the zero state next command state before clearing it.
-        let zerostate_next_command_suggestion_info = self
-            .next_command_model
-            .as_ref(ctx)
-            .get_zero_state_suggestion_info()
-            .cloned();
-        // Clear the auto-suggestion in the editor, so the height of
+        }        // Clear the auto-suggestion in the editor, so the height of
         // the input box is not inaccurate for its contents. Since we
         // we adjust the height of the long running block to be the same
         // as the height of the input box, we don't want the long
@@ -3645,11 +3594,7 @@ impl Input {
                 editor.clear_autosuggestion(ctx);
                 editor.clear_all_placeholder_text();
                 ctx.notify();
-            });
-            self.next_command_model.update(ctx, |model, _| {
-                model.clear_state();
-            });
-        }
+            });        }
 
         let home_dir = prompt::home_dir_for_block(
             self.model.lock().block_list().active_block(),
@@ -3659,11 +3604,7 @@ impl Input {
             .lock()
             .block_list_mut()
             .active_block_mut()
-            .set_home_dir(home_dir);
-
-        // Record whether NLD was overridden (input type manually locked) at submission time.
-        let nld_overridden = self.ai_input_model.as_ref(ctx).is_input_type_locked();
-        self.model
+            .set_home_dir(home_dir);        self.model
             .lock()
             .block_list_mut()
             .active_block_mut()
@@ -4152,9 +4093,7 @@ impl Input {
         }
     }
 
-    pub fn clear_buffer_and_reset_undo_stack(&mut self, ctx: &mut ViewContext<Self>) {
-        self.clear_cached_hint_text();
-        self.editor.update(ctx, |view, ctx| {
+    pub fn clear_buffer_and_reset_undo_stack(&mut self, ctx: &mut ViewContext<Self>) {        self.editor.update(ctx, |view, ctx| {
             view.clear_buffer_and_reset_undo_stack(ctx);
         });
     }
@@ -4288,18 +4227,6 @@ impl Input {
     fn editor_up(&mut self, ctx: &mut ViewContext<Self>) {
         
 
-        if let Some(selector) = self.auth_secret_selector()
-            && selector.as_ref(ctx).is_menu_open()
-        {
-            let selector = selector.clone();
-            selector.update(ctx, |selector, ctx| {
-                selector.select_previous(ctx);
-            });
-            return;
-        }
-
-        
-
         // History and input suggestions are not available for
         // read-only viewers in a shared session
         
@@ -4307,12 +4234,7 @@ impl Input {
         // For some input suggestion modes, the menu handles its own actions.
         let handled = match self.suggestions_mode_model.as_ref(ctx).mode() {
             InputSuggestionsMode::AIContextMenu { .. } => {
-                self.editor.update(ctx, |editor, ctx| {
-                    if let Some(ai_context_menu) = editor.ai_context_menu() {
-                        ai_context_menu.update(ctx, |menu, ctx| {
-                        });
-                    }
-                });
+                self.editor.update(ctx, |editor, ctx| {                });
                 true
             }
             InputSuggestionsMode::SlashCommands => {
@@ -4323,41 +4245,21 @@ impl Input {
                 }
                 true
             }
-            InputSuggestionsMode::ConversationMenu => {
-                self.inline_conversation_menu_view.update(ctx, |view, ctx| {
-                    view.select_up(ctx);
-                });
-                true
+            InputSuggestionsMode::ConversationMenu => {                true
             }
             InputSuggestionsMode::UserQueryMenu {
                 action: UserQueryMenuAction::ForkFrom,
                 ..
-            } => {
-                self.user_query_menu_view.update(ctx, |view, ctx| {
-                    view.select_up(ctx);
-                });
-                true
+            } => {                true
             }
             InputSuggestionsMode::UserQueryMenu {
                 action: UserQueryMenuAction::Rewind,
                 ..
-            } => {
-                self.rewind_menu_view.update(ctx, |view, ctx| {
-                    view.select_up(ctx);
-                });
-                true
+            } => {                true
             }
-            InputSuggestionsMode::ModelSelector => {
-                self.inline_model_selector_view.update(ctx, |view, ctx| {
-                    view.select_up(ctx);
-                });
-                true
+            InputSuggestionsMode::ModelSelector => {                true
             }
-            InputSuggestionsMode::ProfileSelector => {
-                self.inline_profile_selector_view.update(ctx, |view, ctx| {
-                    view.select_up(ctx);
-                });
-                true
+            InputSuggestionsMode::ProfileSelector => {                true
             }
             InputSuggestionsMode::SkillMenu => {
                 self.inline_skill_selector_view.update(ctx, |view, ctx| {
@@ -4369,17 +4271,9 @@ impl Input {
                 ctx.dispatch_typed_action_deferred(InputAction::SelectPreviousInlineHistoryItem);
                 true
             }
-            InputSuggestionsMode::IndexedReposMenu => {
-                self.inline_repos_menu_view.update(ctx, |view, ctx| {
-                    view.select_up(ctx);
-                });
-                true
+            InputSuggestionsMode::IndexedReposMenu => {                true
             }
-            InputSuggestionsMode::PlanMenu { .. } => {
-                self.inline_plan_menu_view.update(ctx, |view, ctx| {
-                    view.select_up(ctx);
-                });
-                true
+            InputSuggestionsMode::PlanMenu { .. } => {                true
             }
             InputSuggestionsMode::HistoryUp { .. }
             | InputSuggestionsMode::CompletionSuggestions { .. }
@@ -4422,17 +4316,12 @@ impl Input {
                     input_suggestions.set_history_matches(matches, ctx);
                 });
 
-            let original_cursor_point = self.editor.as_ref(ctx).single_cursor_to_point(ctx);
-            let original_input_type = self.ai_input_model.as_ref(ctx).input_type();
-            let original_input_was_locked = self.ai_input_model.as_ref(ctx).is_input_type_locked();
-            self.suggestions_mode_model.update(ctx, |m, ctx| {
+            let original_cursor_point = self.editor.as_ref(ctx).single_cursor_to_point(ctx);            self.suggestions_mode_model.update(ctx, |m, ctx| {
                 m.set_mode(
                     InputSuggestionsMode::HistoryUp {
                         original_buffer,
                         original_cursor_point,
-                        search_mode: HistorySearchMode::Prefix,
-                        original_input_type,
-                        original_input_was_locked,
+                        search_mode: HistorySearchMode::Prefix,                        original_input_was_locked,
                     },
                     ctx,
                 );
@@ -4463,9 +4352,7 @@ impl Input {
             // If the input is not being used as a search on the model menu
             // we should not restore/revert the changes to the input on-dismiss,
             // unless we parked a prompt to search (then we restore that prompt).
-            InputSuggestionsMode::ModelSelector => {
-                let view = self.inline_model_selector_view.as_ref(ctx);
-                view.prompt_parked_for_search() || view.filter_results_by_input()
+            InputSuggestionsMode::ModelSelector => {                view.prompt_parked_for_search() || view.filter_results_by_input()
             }
             _ => true,
         }
@@ -4526,9 +4413,7 @@ impl Input {
             if FeatureFlag::AgentView.is_enabled()
                 {
                 
-            } else {
-                self.set_input_mode_natural_language_detection(ctx);
-            }
+            } else {            }
             ctx.emit(Event::Escape);
         }
     }
@@ -4614,13 +4499,7 @@ impl Input {
         {
             self.cycle_next_command_suggestion(ctx);
         } else {
-            self.editor.update(ctx, |editor, ctx| editor.move_down(ctx));
-
-            // Try to expand the most recent passive code diff if it exists.
-            ctx.emit(Event::TryHandlePassiveCodeDiff(
-                CodeDiffAction::ScrollToExpand,
-            ));
-        }
+            self.editor.update(ctx, |editor, ctx| editor.move_down(ctx));        }
     }
 
     // TODO - Implement PageDown functionality for input suggestions menu
@@ -5075,23 +4954,12 @@ impl Input {
         if self.should_close_ai_context_menu(event, ctx) {
             self.close_ai_context_menu(ctx);
         }
-
-        self.check_slash_menu_disabled_state(ctx);
-
-        let is_ai_input_enabled = self.ai_input_model.as_ref(ctx).is_ai_input_enabled();
-
         if Self::is_nl_ai_autosuggestion_triggering_event(event)
             && FeatureFlag::PredictAMQueries.is_enabled()
             && AISettings::as_ref(ctx).is_natural_language_autosuggestions_enabled(ctx)
             && is_ai_input_enabled
             && !self.buffer_text(ctx).is_empty()
-        {
-            // Cancel any pending requests for AM ghosted text predictions.
-            if let Some(future_handle) = self.predict_am_queries_future_handle.take() {
-                future_handle.abort();
-            }
-            let _ = self.debounce_ai_query_prediction_tx.try_send(());
-        }
+        {        }
 
         match event {
             EditorEvent::Edited(edit_origin) => {
@@ -5131,9 +4999,6 @@ impl Input {
                         reason: InputEmptyStateChangeReason::Edited,
                     });
                 }
-
-                let is_ai_input_enabled = self.ai_input_model.as_ref(ctx).is_ai_input_enabled();
-
                 let mut short_circuit_highlighting = false;
                 let mut check_alias_expansion = false;
                 let mut should_open_ai_context_menu = false;
@@ -5159,16 +5024,7 @@ impl Input {
                         && Some(PlainTextEditorViewAction::InsertChar) == last_action
                         && *edit_origin == EditOrigin::UserTyped
                     {
-                        let buffer_text = editor.buffer_text(ctx);
-                        let should_enable = self.should_enable_ai_context(
-                            &buffer_text,
-                            cursor_position.as_usize(),
-                            is_alias_expansion_enabled,
-                            session_context.as_ref(),
-                            editor.shell_family().unwrap_or(ShellFamily::Posix),
-                            ctx,
-                        );
-                        if should_enable {
+                        let buffer_text = editor.buffer_text(ctx);                        if should_enable {
                             should_open_ai_context_menu = true;
                         }
                     }
@@ -5191,21 +5047,10 @@ impl Input {
                             },
                             ctx,
                         );
-                    });
-
-                    // Update AI context menu input mode based on current state
-                    // Show AI categories if we're in AI mode OR if autodetection is enabled (not locked)
-                    let ai_input_model = self.ai_input_model.as_ref(ctx);
-                    let is_ai_or_autodetect_mode = ai_input_model.input_type().is_ai()
+                    });                    let is_ai_or_autodetect_mode = ai_input_model.input_type().is_ai()
                         || !ai_input_model.is_input_type_locked();
 
-                    self.editor.update(ctx, |editor, ctx| {
-                        if let Some(ai_context_menu) = editor.ai_context_menu() {
-                            ai_context_menu.update(ctx, |menu, ctx| {
-                                menu.set_input_mode(is_ai_or_autodetect_mode, ctx);
-                            });
-                        }
-                    });
+                    self.editor.update(ctx, |editor, ctx| {                    });
 
                     ctx.notify();
                 }
@@ -5228,13 +5073,7 @@ impl Input {
                     if cursor_pos == *at_symbol_position + 1
                         && *edit_origin == EditOrigin::UserInitiated
                     {
-                        self.editor.update(ctx, |editor, ctx| {
-                            if let Some(ai_context_menu) = editor.ai_context_menu() {
-                                ai_context_menu.update(ctx, |menu, ctx| {
-                                    menu.reset_menu_state(ctx);
-                                });
-                            }
-                        });
+                        self.editor.update(ctx, |editor, ctx| {                        });
                     }
                 }
 
@@ -5258,37 +5097,16 @@ impl Input {
                         EditOrigin::UserInitiated
                         | EditOrigin::UserTyped
                         | EditOrigin::SyncedTerminalInput => {
-                            !is_inline_menu_open
-                                && self
-                                    .ai_input_model
-                                    .as_ref(ctx)
-                                    .should_run_input_autodetection(ctx)
+                            false
                         }
                         // Remote edits from shared session viewers should trigger autodetection
                         // on the sharer's side, so that the sharer's input mode adjusts as viewers type.
-                        EditOrigin::RemoteEdit => {
-                            let is_sharer = self.model.lock().shared_session_status().is_sharer();
-                            !is_inline_menu_open
-                                && is_sharer
-                                && self
-                                    .ai_input_model
-                                    .as_ref(ctx)
-                                    .should_run_input_autodetection(ctx)
+                        EditOrigin::RemoteEdit => {                            false
                         }
                         // System edits should never trigger autodetection.
                         EditOrigin::SystemEdit => false,
                     }
                 };
-
-                // Abort any autodetection work on the old buffer state.
-                self.ai_input_model.update(ctx, |controller, _| {
-                    controller.abort_in_progress_detection();
-                });
-                // Abort any inflight request to generate a Next Command suggestion.
-                self.next_command_model.update(ctx, |model, _| {
-                    model.abort_inflight_request();
-                });
-
                 if self.should_apply_decorations(ctx)
                     || should_run_ai_input_detection
                     || is_ai_input_enabled
@@ -5322,10 +5140,7 @@ impl Input {
                         self.show_ai_command_search(ctx);
                     }
                     ctx.notify();
-                }
-
-                let is_input_mode_locked = self.ai_input_model.as_ref(ctx).is_input_type_locked();
-                let buffer_text = self.buffer_text(ctx);
+                }                let buffer_text = self.buffer_text(ctx);
 
                 // If the last buffer didn't start with the AI input prefix and the current buffer does, then enable AI input.
                 if FeatureFlag::AgentMode.is_enabled()
@@ -5348,21 +5163,8 @@ impl Input {
                                         editor_view.set_buffer_text(query, ctx);
                                     }
                                     editor_view.buffer_text(ctx).is_empty()
-                                });
-
-                            self.ai_input_model.update(ctx, |ai_input_model, ctx| {
-                            });
-                        }
-                    } else if buffer_text.is_empty() && is_input_mode_locked {
-                        self.ai_input_model.update(ctx, |input_model, ctx| {
-                            input_model.set_input_config_for_classic_mode(
-                                input_model
-                                    .input_config()
-                                    .unlocked_if_autodetection_enabled(false, ctx),
-                                ctx,
-                            );
-                        });
-                    }
+                                });                        }
+                    } else if buffer_text.is_empty() && is_input_mode_locked {                    }
 
                     ctx.notify();
                 }
@@ -5374,11 +5176,6 @@ impl Input {
                     let last_buffer_text = self.editor.as_ref(ctx).last_buffer_text(ctx);
                     let was_shell_mode_prefix_stripped =
                         last_buffer_text == TERMINAL_INPUT_PREFIX && buffer_text.is_empty();
-
-                    let is_fullscreen_agent_view_active =
-                        self.agent_view_controller.as_ref(ctx).is_fullscreen();
-                    let current_input_config = self.ai_input_model.as_ref(ctx).input_config();
-
                     // We should re-enable autodetection if the user overrode an autodetection
                     // result:
                     // * In agent view, this means the user overrode a mis-classified shell command
@@ -5397,24 +5194,12 @@ impl Input {
                             && !is_cli_agent_input_open
                             && current_input_config.is_shell()
                             && current_input_config.is_locked);
-                    if should_reenable_autodetection {
-                        self.ai_input_model.update(ctx, |input_model, ctx| {
-                            input_model.enable_autodetection(input_model.input_type(), ctx);
-                        });
-                        ctx.notify();
+                    if should_reenable_autodetection {                        ctx.notify();
                     }
                 }
 
                 // If the last buffer didn't start with the terminal input prefix and the current buffer does, then enable terminal input and lock it.
-                let is_locked_shell_mode = !is_ai_input_enabled && is_input_mode_locked;
-                let is_agent_view_active = self.agent_view_controller.as_ref(ctx).is_active();
-                let is_agent_in_control_or_tagged_in = self
-                    .model
-                    .lock()
-                    .block_list()
-                    .active_block()
-                    .is_agent_in_control_or_tagged_in();
-                let is_cli_agent_bash_mode_input_open = CLIAgentSessionsModel::as_ref(ctx)
+                let is_locked_shell_mode = !is_ai_input_enabled && is_input_mode_locked;                let is_cli_agent_bash_mode_input_open = CLIAgentSessionsModel::as_ref(ctx)
                     .session(self.terminal_view_id)
                     .is_some_and(|s| {
                         s.agent.supports_bash_mode()
@@ -5444,11 +5229,7 @@ impl Input {
                                         editor_view.set_buffer_text(command, ctx);
                                     }
                                     editor_view.buffer_text(ctx).is_empty()
-                                });
-
-                            self.ai_input_model.update(ctx, |ai_input_model, ctx| {
-                            });
-                        }
+                                });                        }
                     }
                     ctx.notify();
                 }
@@ -5657,24 +5438,11 @@ impl Input {
                     }
                 }
             }
-            EditorEvent::BufferReplaced => {
-                let ai_input_model = self.ai_input_model.as_ref(ctx);
-                if FeatureFlag::AgentMode.is_enabled()
+            EditorEvent::BufferReplaced => {                if FeatureFlag::AgentMode.is_enabled()
                     && AISettings::as_ref(ctx).is_any_ai_enabled(ctx)
                     && !ai_input_model.is_ai_input_enabled()
                     && ai_input_model.is_input_type_locked()
-                {
-                    // If this edit effectively emptied the buffer and we're in shell mode,
-                    // unlock the input so autodetection can kick in.
-                    self.ai_input_model.update(ctx, |input_model, ctx| {
-                        input_model.set_input_config_for_classic_mode(
-                            input_model
-                                .input_config()
-                                .unlocked_if_autodetection_enabled(false, ctx),
-                            ctx,
-                        );
-                    });
-                    ctx.notify();
+                {                    ctx.notify();
                 }
             }
             EditorEvent::SelectionChanged => {
@@ -5799,13 +5567,7 @@ impl Input {
                 match autosuggestion_type {
                     AutosuggestionType::Command {
                         was_intelligent_autosuggestion,
-                    } => {
-                        // Switch to shell input mode but preserve current lock state when accepting a command autosuggestion.
-                        self.ai_input_model.update(ctx, |input_model, ctx| {
-                        });
-                        if *was_intelligent_autosuggestion {
-                            self.was_intelligent_autosuggestion_accepted = true;
-                        } else {
+                    } => {                        if *was_intelligent_autosuggestion {                        } else {
                             // This accepted autosuggestion count is used to determine whether to show the right arrow to accept icon
                             // when there's an autosuggestion while the input buffer is not empty.
                             // So it should only be incremented when an autosuggestion is accepted while the buffer is not empty (is NOT intelligent/zero-state).
@@ -5836,17 +5598,7 @@ impl Input {
                         context_block_ids,
                         was_intelligent_autosuggestion,
                     } => {
-                        if *was_intelligent_autosuggestion {
-                            self.was_intelligent_autosuggestion_accepted = true;
-                        }
-                        self.ai_context_model.update(ctx, |context_model, ctx| {
-                            context_model.set_pending_context_block_ids(
-                                context_block_ids.clone(),
-                                true,
-                                ctx,
-                            )
-                        });
-                    }
+                        if *was_intelligent_autosuggestion {                        }                    }
                 };
             }
             EditorEvent::Navigate(NavigationKey::Up) => {
@@ -5871,13 +5623,7 @@ impl Input {
                 // If the AI context menu is open and we're at the end of the buffer,
                 // make right arrow act like enter and select the current item
                 if self.suggestions_mode_model.as_ref(ctx).is_ai_context_menu() {
-                    self.editor.update(ctx, |editor, ctx| {
-                        if let Some(ai_context_menu) = editor.ai_context_menu() {
-                            ai_context_menu.update(ctx, |menu, ctx| {
-                                menu.select_current_item(ctx);
-                            });
-                        }
-                    });
+                    self.editor.update(ctx, |editor, ctx| {                    });
                 }
             }
             EditorEvent::Enter => self.input_enter(ctx),
@@ -5885,11 +5631,7 @@ impl Input {
             EditorEvent::CtrlEnter => self.input_ctrl_enter(ctx),
             EditorEvent::Escape => self.editor_escape(ctx),
             EditorEvent::CtrlC { cleared_buffer_len } => {
-                self.close_input_suggestions(/*should_focus_input=*/ true, ctx);
-
-                self.ai_input_model.update(ctx, |ai_input_model, ctx| {
-                });
-                ctx.emit(Event::CtrlC {
+                self.close_input_suggestions(/*should_focus_input=*/ true, ctx);                ctx.emit(Event::CtrlC {
                     cleared_buffer_len: *cleared_buffer_len,
                 });
             }
@@ -5941,37 +5683,14 @@ impl Input {
             EditorEvent::EmacsBindingUsed => {
                 ctx.emit(Event::EmacsBindingUsed);
             }
-            EditorEvent::UpdatePeers { operations } => {
-                self.latest_buffer_operations.extend(operations.to_vec());
-
-                // TODO (suraj): we might want to push down the buffer ID to the buffer
-                // and have it returned as part of the event. That way, we aren't subject
-                // to any skew of the block ID from the time the event is emitted (when the edit
-                // is processed) to the time when we query the block ID (now).
-                ctx.emit(Event::EditorUpdated {
-                    block_id: self.model.lock().block_list().active_block_id().clone(),
-                    operations: operations.clone(),
-                })
-            }
+            EditorEvent::UpdatePeers { operations } => {}
             EditorEvent::MiddleClickPaste => {
                 ctx.emit(Event::InputFocusedFromMiddleClick);
             }
-            EditorEvent::Focused => ctx.emit(Event::EditorFocused),
-            EditorEvent::ProcessingAttachedImages(is_processing) => {
-                self.set_is_processing_attached_images(*is_processing, ctx);
-            }
-            EditorEvent::VoiceStateUpdated {
+            EditorEvent::Focused => ctx.emit(Event::EditorFocused),            EditorEvent::VoiceStateUpdated {
                 is_listening,
                 is_transcribing,
             } => {
-                self.universal_developer_input_button_bar
-                    .update(ctx, |button_bar, ctx| {
-                        button_bar.set_voice_is_listening(*is_listening, ctx);
-                    });
-                self.agent_input_footer.update(ctx, |footer, ctx| {
-                    footer.set_voice_is_active(*is_listening || *is_transcribing, ctx);
-                });
-
                 if *is_listening || *is_transcribing {
                     // Show voice status as placeholder when the buffer is empty.
                     if self.editor.as_ref(ctx).is_empty(ctx) {
@@ -5988,52 +5707,10 @@ impl Input {
                     self.set_zero_state_hint_text(ctx);
                 }
             }
-            EditorEvent::SetAIContextMenuOpen(open) => {
-                self.set_ai_context_menu_open(*open, ctx);
-            }
-            EditorEvent::SelectAIContextMenuCategory { .. } => {
-                // Get the at_symbol_position and clear the text
-                if let Some(at_pos) = if let InputSuggestionsMode::AIContextMenu {
-                    at_symbol_position,
-                    ..
-                } = self.suggestions_mode_model.as_ref(ctx).mode()
-                {
-                    Some(*at_symbol_position)
-                } else {
-                    None
-                } {
-                    let cursor_position = self.editor.read(ctx, |editor, ctx| {
-                        editor.start_byte_index_of_last_selection(ctx)
-                    });
-
-                    // Delete text from @ to cursor using system delete
-                    let replacement_range =
-                        ByteOffset::from(at_pos + 1)..ByteOffset::from(cursor_position.as_usize());
-                    self.editor.update(ctx, |editor, ctx| {
-                        editor.system_delete(replacement_range, ctx);
-                    });
-                }
-            }
-            EditorEvent::AcceptAIContextMenuItem(action) => {
-                // Handle different action types
-                match action {
-                    
-                    
-                    
-                    
-                    
-                    
-                }
-                self.close_ai_context_menu(ctx);
-            }
             EditorEvent::Paste => {
                 self.process_paste_event(ctx);
             }
             EditorEvent::DroppedImageFiles(image_filepaths) => {
-                // Handle image processing from EditorView drag-and-drop
-                let num_attached =
-                    self.handle_pasted_or_dragdropped_image_filepaths(image_filepaths.clone(), ctx);
-
                 // If any attachment failed, insert all dropped image paths as text. Apply the
                 // same session-aware path transformation that the editor uses for dropped
                 // non-image paths so the fallback matches the primary drop flow (e.g.
@@ -6082,11 +5759,7 @@ impl Input {
         if !AISettings::as_ref(ctx).is_any_ai_enabled(ctx) {
             self.insert_clipboard_text_content(ctx, content);
             return;
-        }
-
-        // Shared session viewers cannot attach images unless in cloud mode
-        let is_viewer = self.model.lock().shared_session_status().is_viewer();
-        let is_cloud_mode_with_images = false;
+        }        let is_cloud_mode_with_images = false;
         if is_viewer && !is_cloud_mode_with_images {
             self.insert_clipboard_text_content(ctx, content);
             return;
@@ -6101,23 +5774,9 @@ impl Input {
 
         // Try to attach images
         // If any attachment fails, should_insert_text = true.
-        let should_insert_text = if content.has_image_data() {
-            // If we have image data, process the image data.
-            self.handle_pasted_image_data(content.clone(), ctx) == 0
-        } else if content.num_paths() > 0 {
-            // Else, we check the pasted file paths for any images.
-            let image_filepaths = warpui::clipboard_utils::get_image_filepaths_from_paths(
-                content.paths.as_deref().unwrap_or(&[]),
-            );
-            let num_images_expected = image_filepaths.len();
-            self.handle_pasted_or_dragdropped_image_filepaths(image_filepaths, ctx)
-                < num_images_expected
-        } else {
-            true
-        };
 
         // Fallback to inserting text
-        if should_insert_text && !already_inserted_text {
+        if !already_inserted_text {
             self.insert_clipboard_text_content(ctx, content);
         }
     }
@@ -6141,40 +5800,10 @@ impl Input {
     }
 
 
-    /// Handle direct image data from clipboard (e.g., copied images). Returns number of images attached.
-    fn handle_pasted_image_data(
-        &mut self,
-        clipboard_content: ClipboardContent,
-        ctx: &mut ViewContext<Self>,
-    ) -> usize {
-        if self.check_image_limits_for_paste(1, ctx) == 0 {
-            return 0;
-        }
-
-        if let Some(images) = clipboard_content.images {
-            let best_image = CLIPBOARD_IMAGE_MIME_TYPES
-                .iter()
-                .find_map(|format| images.iter().find(|img| img.mime_type == *format));
-
-            if let Some(image) = best_image {
-                self.process_and_attach_clipboard_image(image.clone(), ctx);
-                return 1;
-            }
-        }
-
-        0
-    }
 
 
 
 
-    /// Display an error toast for image paste operation failures.
-    fn show_image_paste_error(&self, ctx: &mut ViewContext<Self>, message: String) {
-        let window_id = ctx.window_id();
-        ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-            toast_stack.add_persistent_toast(DismissibleToast::error(message), window_id, ctx);
-        });
-    }
 
 
 
@@ -6311,17 +5940,12 @@ impl Input {
 
         let original_cursor_point = editor.single_cursor_to_point(ctx);
 
-        let original_buffer = editor.buffer_text(ctx);
-        let original_input_type = self.ai_input_model.as_ref(ctx).input_type();
-        let original_input_was_locked = self.ai_input_model.as_ref(ctx).is_input_type_locked();
-        self.suggestions_mode_model.update(ctx, |m, ctx| {
+        let original_buffer = editor.buffer_text(ctx);        self.suggestions_mode_model.update(ctx, |m, ctx| {
             m.set_mode(
                 InputSuggestionsMode::HistoryUp {
                     original_buffer,
                     original_cursor_point,
-                    search_mode: HistorySearchMode::Fuzzy,
-                    original_input_type,
-                    original_input_was_locked,
+                    search_mode: HistorySearchMode::Fuzzy,                    original_input_was_locked,
                 },
                 ctx,
             );
@@ -6508,8 +6132,6 @@ impl Input {
         ctx: &mut ViewContext<'_, Input>,
     ) {
         let buffer_text = self.buffer_text(ctx);
-        let input_type = self.ai_input_model.as_ref(ctx).input_type();
-
         let comp_sources = {
             let input_settings = InputSettings::as_ref(ctx);
             resolve_completion_sources(
@@ -7980,14 +7602,6 @@ impl Input {
                 // For agent-executed commands, still update the latest block ID but don't clear the buffer
                 
             }
-
-
-            // Update the segmented control disabled state based on the new state.
-            self.universal_developer_input_button_bar
-                .update(ctx, |button_bar, ctx| {
-                    button_bar.update_segmented_control_disabled_state(ctx);
-                });
-
             // Generate autosuggestion if the input is not empty (user had type-ahead).
             self.maybe_generate_autosuggestion(ctx);
         }
@@ -8022,12 +7636,6 @@ impl Input {
                 .block_list()
                 .is_bootstrapping_precmd_done()
         {
-            // When a bootstrap block is completed and the session is now
-            // post-bootstrap, post-precmd, we know that the active block ID
-            // is the block ID that we want to key input updates off of
-            // (the block IDs during bootstrap are meaningless).
-            self.refresh_deferred_remote_operations(ctx);
-
             // If the user typed ahead during bootstrap, the autosuggestion and
             // completions-as-you-type requests were silently skipped (history
             // wasn't queryable, session ID was absent). Now that bootstrap is
@@ -8254,13 +7862,7 @@ impl Input {
             |data_source, ctx| {
                 data_source.set_active_repo_root(repo_path, ctx);
             }
-        });
-        if let Some(data_source) = self.cloud_mode_composer_slash_command_data_source.as_ref() {
-            data_source.update(ctx, |data_source, ctx| {
-                data_source.set_active_repo_root(repo_path, ctx);
-            });
-        }
-    }
+        });    }
 
     fn active_session_path_if_local(&self, ctx: &ViewContext<Self>) -> Option<&Path> {
         self.active_block_session_id().and_then(|session_id| {
@@ -8316,11 +7918,6 @@ impl Input {
         if self.attachment_chips.is_empty() {
             None
         } else {
-            let chips = self
-                .attachment_chips
-                .iter()
-                .map(|chip| self.render_attached_chip(chip, appearance));
-
             Some(
                 Wrap::row()
                     .with_run_spacing(spacing::UDI_CHIP_MARGIN)
@@ -8627,9 +8224,7 @@ impl View for Input {
         // Keep Input's keymap context in sync with TerminalView's context for AgentView-related
         // bindings (e.g. cmd-i).
         if FeatureFlag::AgentView.is_enabled() {
-            ctx.set.insert(flags::AGENT_VIEW_ENABLED);
-            let agent_view_state = self.agent_view_controller.as_ref(app).agent_view_state();
-            if agent_view_state.is_fullscreen() {
+            ctx.set.insert(flags::AGENT_VIEW_ENABLED);            if agent_view_state.is_fullscreen() {
                 ctx.set.insert(flags::ACTIVE_AGENT_VIEW);
             } else if agent_view_state.is_inline() {
                 ctx.set.insert(flags::ACTIVE_INLINE_AGENT_VIEW);
@@ -8697,9 +8292,6 @@ impl View for Input {
 
         
         let model_lock = self.model.lock();
-        ctx.set
-            .insert(model_lock.shared_session_status().as_keymap_context());
-
         if model_lock
             .block_list()
             .active_block()
@@ -8712,20 +8304,7 @@ impl View for Input {
             ctx.set.insert("TerminalView_EmptyBlockList");
         } else {
             ctx.set.insert("TerminalView_NonEmptyBlockList");
-        }
-
-        // Only enable keybindings for passive code diffs when there is one pending in the
-        // blocklist that is undismissed (i.e. keybindings are shown in the banner/block).
-        // This is to prevent any keybinding conflicts (with actions such as split pane
-        // down on non-Macs).
-        let has_undismissed_passive_code_diff = model_lock
-            .block_list()
-            .last_non_hidden_ai_block_handle(app)
-            .is_some_and(|ai_block| {
-                let block = ai_block.as_ref(app);
-                block.is_passive_conversation() && block.find_undismissed_code_diff(app).is_some()
-            });
-        if has_undismissed_passive_code_diff {
+        }        if has_undismissed_passive_code_diff {
             ctx.set.insert(flags::PASSIVE_CODE_DIFF_KEYBINDINGS_ENABLED);
         }
 
@@ -8740,22 +8319,9 @@ impl View for Input {
         if CLIAgentSessionsModel::as_ref(app).is_input_open(self.terminal_view_id) {
             return self.render_cli_agent_input(app);
         }
-        let is_universal_input = self.should_show_universal_developer_input(app);
-        let should_show_status_footer =
-            self.ambient_agent_view_model()
-                .is_some_and(|ambient_agent_model| {
-                    ambient_agent_model.as_ref(app).should_show_status_footer()
-                });
-
-        if FeatureFlag::CloudMode.is_enabled() && should_show_status_footer {
-            self.render_ambient_agent_status_footer(app)
-        } else if FeatureFlag::AgentView.is_enabled()
-            && !self.agent_view_controller.as_ref(app).is_active()
-            && !should_render_ps1_prompt(&self.model.lock(), app)
+        if FeatureFlag::AgentView.is_enabled() && !should_render_ps1_prompt(&self.model.lock(), app)
         {
             self.render_terminal_input(app)
-        } else if !FeatureFlag::AgentView.is_enabled() && is_universal_input {
-            self.render_universal_developer_input(app)
         } else {
             self.render_classic_input(app)
         }

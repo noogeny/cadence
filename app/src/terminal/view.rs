@@ -6576,7 +6576,7 @@ impl TerminalView {
                         )),
                         ctx,
                     );
-                } else if !self.try_begin_cloud_shell_recovery(*status, ctx) {
+                } else {
                     self.model
                         .lock()
                         .finalize_exit(ExitReason::ShellProcessExited { status: *status });
@@ -16786,17 +16786,7 @@ impl TypedActionView for TerminalView {
                 {
                     return;
                 }
-                if self
-                    .model
-                    .lock()
-                    .block_list()
-                    .active_block()
-                    .is_eligible_to_tag_in_agent()
                 {
-                    if FeatureFlag::AgentView.is_enabled() {
-                    }
-                    self.tag_in_agent_for_user_long_running_command(ctx);
-                } else {
                     self.input.update(ctx, |input, ctx| {
                         input.set_input_mode_agent(false, ctx);
                     });
@@ -16810,23 +16800,7 @@ impl TypedActionView for TerminalView {
                 {
                     return;
                 }
-                if self
-                    .model
-                    .lock()
-                    .block_list()
-                    .active_block()
-                    .is_agent_tagged_in()
                 {
-                    self.tag_out_agent_for_user_long_running_command(ctx);
-
-                    if FeatureFlag::AgentView.is_enabled()
-                        && self.agent_view_controller.as_ref(ctx).is_inline()
-                    {
-                        self.agent_view_controller.update(ctx, |controller, ctx| {
-                            controller.exit_agent_view(ctx);
-                        });
-                    }
-                } else {
                     self.input.update(ctx, |input, ctx| {
                         input.set_input_mode_terminal(true, ctx);
                     });
@@ -17061,13 +17035,10 @@ impl View for TerminalView {
             }
             (input_mode, _, _) => {
                 {
-                    let is_view_pending_clause = model.shared_session_status().is_view_pending()
-                        && !self.is_ambient_agent_session(app);
+                    let is_view_pending_clause = false;
                     let is_loading_transcript = model.is_loading_conversation_transcript();
                     let should_show_loading = is_view_pending_clause || is_loading_transcript;
-                    let output_area = if self.orchestration_child_live_unavailable {
-                        self.render_orchestration_child_live_unavailable(app)
-                    } else if should_show_loading {
+                    let output_area = if should_show_loading {
                         self.render_viewer_loading(app)
                     } else if is_alt_screen_active {
                         did_wrap_terminal_size = true;
@@ -17090,7 +17061,6 @@ impl View for TerminalView {
                     // so the outer footer would just stack on top of it. Other
                     // full-screen TUIs (vim, htop, …) still get the footer.
                     if model.is_alt_screen_active()
-                        && !self.is_running_warp_tui(&model, app)
                         && self.should_render_use_agent_footer(&model, app)
                     {
                         column.add_child(ChildView::new(&self.use_agent_footer).finish());
@@ -17099,7 +17069,6 @@ impl View for TerminalView {
                     let input_box_visible = self.is_input_box_visible(&model, app);
                     if input_box_visible {
                         column.add_child(self.render_input());
-                    } else if self.should_render_legacy_ambient_agent_loading_footer(&model, app) {
                     } else if self.show_remote_server_loading_footer(&model, app) {
                         column.add_child(
                             self.render_remote_server_loading_footer(&model, appearance, app),

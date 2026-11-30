@@ -3356,7 +3356,7 @@ impl ServerModel {
         // authenticated with the user's forwarded bearer token.
         let ai_client = msg
             .autogenerate_content
-            .then(|| ServerApiProvider::handle(ctx).as_ref(ctx).get_ai_client());
+            .then();
         let path_future = Self::interactive_path_future(ctx);
         let request_id_for_response = request_id.clone();
         let handle = self.spawn_request_handler(

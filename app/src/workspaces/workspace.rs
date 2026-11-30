@@ -952,12 +952,9 @@ pub struct AiAutonomySettings {
 
 impl AiAutonomySettings {
     pub fn has_any_overrides(&self) -> bool { self.read_files_allowlist.is_some()
-            || self.execute_commands_setting.is_some()
             || self.execute_commands_allowlist.is_some()
             || self.execute_commands_denylist.is_some()
-            || self.write_to_pty_setting.is_some()
-            || self.computer_use_setting.is_some()
-    }
+            }
 
     pub fn has_override_for_code_diffs(&self) -> bool {
         self.apply_code_diffs_setting.is_some()
