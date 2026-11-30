@@ -4187,16 +4187,7 @@ impl Input {
 
         // Image context is available whenever the feature flag is enabled and we're in AI input
         // mode, including cloud mode
-        let image_context_options = if FeatureFlag::ImageAsContext.is_enabled()
-            && matches!(ai_input_model.input_type(), InputType::AI)
-        {
-            ImageContextOptions::Enabled {
-                unsupported_model: !vision_supported,
-                is_processing_attached_images: self.is_processing_attached_images,
-                num_images_attached,
-                num_images_in_conversation,
-            }
-        } else {
+        let image_context_options = {
             ImageContextOptions::Disabled
         };
 
@@ -6318,28 +6309,7 @@ impl Input {
         };
         self.abort_latest_autosuggestion_future();
 
-        if FeatureFlag::PartialNextCommandSuggestions.is_enabled() && is_next_command_enabled(ctx) {
-            let Some(session) = self.active_session(ctx) else {
-                return;
-            };
-            let context = execution_context_for_session(&session);
-            if let Some(last_user_block_completed) =
-                completer_data.last_user_block_completed.clone()
-            {
-                self.next_command_model.update(ctx, |model, ctx| {
-                    model.generate_next_command_suggestion_with_prefix(
-                        Some(buffer_text),
-                        last_user_block_completed,
-                        context,
-                        completer_data,
-                        None,
-                        None,
-                        ctx,
-                    );
-                });
-                return;
-            }
-        }
+        
 
         let completion_context = completer_data.completion_session_context(ctx);
         let completion_session = completion_context
@@ -6426,20 +6396,7 @@ impl Input {
                             for (most_likely_next_command, _) in
                                 history_next_command_counts.k_most_common_ordered(5)
                             {
-                                if is_command_valid(
-                                    &most_likely_next_command,
-                                    completion_context.as_ref(),
-                                    session_env_vars.as_ref(),
-                                )
-                                .await
-                                {
-                                    return AutoSuggestionResult {
-                                        buffer_text,
-                                        autosuggestion_result: Some(
-                                            most_likely_next_command.clone(),
-                                        ),
-                                    };
-                                }
+                                
                             }
                         }
                     }
@@ -10223,13 +10180,7 @@ impl Input {
                 .is_some_and(|ambient_agent_model| {
                     ambient_agent_model.as_ref(ctx).is_third_party_harness()
                 });
-        let should_queue = !is_third_party_harness
-            && is_cloud_agent_pre_first_exchange(
-                self.ambient_agent_view_model(),
-                &self.agent_view_controller,
-                &self.model.lock(),
-                ctx,
-            );
+        let should_queue = false;
         if !should_queue {
             return false;
         }
@@ -11076,17 +11027,7 @@ impl Input {
         .with_close_button(close_button)
         .build();
 
-        if matches!(chip.attachment_type, AttachmentType::Image) {
-            let preview_chip_index = chip.index;
-            EventHandler::new(attachment_chip.finish())
-                .on_left_mouse_down(move |ctx, _, _| {
-                    ctx.dispatch_typed_action(TerminalAction::OpenAttachmentLightbox {
-                        index: preview_chip_index,
-                    });
-                    DispatchEventResult::StopPropagation
-                })
-                .finish()
-        } else {
+        {
             attachment_chip.finish()
         }
     }
@@ -11190,8 +11131,7 @@ impl Input {
 
     /// Returns whether the buffer contains any attachment patterns (blocks, drive objects, or diffs).
     /// These patterns indicate the user is referencing context that requires AI mode.
-    fn buffer_contains_attachment_patterns(buffer_text: &str) -> bool { DRIVE_OBJECT_ATTACHMENT_REGEX.is_match(buffer_text)
-            || DIFF_HUNK_ATTACHMENT_REGEX.is_match(buffer_text)
+    fn buffer_contains_attachment_patterns(buffer_text: &str) -> bool { DIFF_HUNK_ATTACHMENT_REGEX.is_match(buffer_text)
     }
 
     /// Shows the AI command search panel.
