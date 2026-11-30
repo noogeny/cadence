@@ -268,10 +268,7 @@ pub(crate) fn create_terminal_view_surface(
             colors,
             model_event_sender,
             prompt_type.clone(),
-            initial_input_config,
-            conversation_restoration,
             Some(inactive_pty_reads_rx),
-            false,
             ctx,
         )
     });
