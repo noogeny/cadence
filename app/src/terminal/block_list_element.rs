@@ -54,8 +54,8 @@ use super::model::terminal_model::{SelectedBlocks, WithinBlock, WithinModel};
 
 
 use super::view::{
-    BLOCK_BANNER_HEIGHT, BlocklistAIRenderContext, InlineBannerId, RichContentMetadata,
-    SeparatorId, SharedSessionBanners, TerminalEditor, TerminalViewRenderContext,
+    BLOCK_BANNER_HEIGHT, InlineBannerId, RichContentMetadata,
+    SeparatorId, TerminalEditor, TerminalViewRenderContext,
 };
 use super::warpify::render::{draw_flag_pole, render_subshell_flag};
 use super::{HEIGHT_FUDGE_FACTOR_LINES, TerminalModel, heights_approx_eq};
@@ -713,14 +713,11 @@ pub struct BlockListElement {
     rich_content_elements: HashMap<EntityId, Box<dyn Element>>,
     rich_content_metadata: HashMap<EntityId, RichContentMetadata>,
 
-    shared_session_banner_state: SharedSessionBanners,
 
     presence_avatars: HashMap<ParticipantId, Box<dyn Element>>,
 
     horizontal_clipped_scroll_state: ClippedScrollStateHandle,
 
-    /// Information about blocks and AI blocks used to render blocklist AI-specific decoration.
-    ai_render_context: Rc<RefCell<BlocklistAIRenderContext>>,
 
     /// The last laid out size of the input view.
     input_size_at_last_frame: Vector2F,
@@ -877,7 +874,6 @@ impl BlockListElement {
         cli_subagent_views: HashMap<BlockId, Box<dyn Element>>,
         selection_ranges: Option<Vec1<SelectionRange>>,
         block_banner: Option<Box<dyn Element>>,
-        shared_session_banners: SharedSessionBanners,
         input_size_at_last_frame: Vector2F,
         inline_menu_positioner: ModelHandle<InlineMenuPositioner>,
         cursor_hint_text_element: Option<Box<dyn Element>>,
@@ -952,12 +948,10 @@ impl BlockListElement {
             filtered_blocks: None,
             rich_content_elements: HashMap::new(),
             rich_content_metadata: HashMap::new(),
-            shared_session_banner_state: shared_session_banners,
             
             presence_avatars: HashMap::new(),
             horizontal_clipped_scroll_state: terminal_view_render_context
                 .horizontal_clipped_scroll_state,
-            ai_render_context: terminal_view_render_context.ai_render_context,
             input_size_at_last_frame,
             block_footer_elements: HashMap::new(),
             cursor_hint_text_element,
@@ -1014,11 +1008,7 @@ impl BlockListElement {
             self.size
                 .expect("Cannot construct ViewportState prior to element layout."),
             self.input_size_at_last_frame,
-            if self.ai_render_context.borrow().has_active_conversation() {
-                AutoscrollBehavior::WhenScrolledToEnd
-            } else {
-                AutoscrollBehavior::Always
-            },
+            AutoscrollBehavior::Always,
             self.inline_menu_positioner.clone(),
         )
     }
@@ -2278,7 +2268,6 @@ impl BlockListElement {
         warp_theme: &WarpTheme,
         block_borders_enabled: bool,
         snackbar_header: &Option<SnackbarHeader>,
-        ai_render_context: &BlocklistAIRenderContext,
         transcript_scope: &TranscriptScope,
         ctx: &mut PaintContext,
     ) {
@@ -2294,15 +2283,6 @@ impl BlockListElement {
                 .with_background(warp_theme.restored_blocks_overlay());
         }
 
-        let mut did_render_ai_stripe = false;
-        if !FeatureFlag::AgentView.is_enabled()
-            && let Some(ai_context_stripe_color) =
-                ai_render_context.context_color_for_block(block, warp_theme)
-        {
-            draw_flag_pole(grid_origin, block_height, ai_context_stripe_color, ctx);
-            did_render_ai_stripe = true;
-        }
-
         if block.has_failed() {
             ctx.scene
                 .draw_rect_with_hit_recording(RectF::new(
@@ -2311,7 +2291,7 @@ impl BlockListElement {
                 ))
                 .with_background(warp_theme.failed_block_color().with_opacity(10));
 
-            if !is_selected_by_anyone && !did_render_ai_stripe {
+            if !is_selected_by_anyone {
                 draw_flag_pole(
                     grid_origin,
                     block_height,
@@ -2381,7 +2361,6 @@ impl BlockListElement {
         snackbar_header: &Option<SnackbarHeader>,
         terminal_view_id: EntityId,
         draw_border_between_blocks: bool,
-        ai_render_context: &BlocklistAIRenderContext,
         cursor_hint_text: Option<&mut Box<dyn Element>>,
         image_metadata: &HashMap<u32, StoredImageMetadata>,
         transcript_scope: &TranscriptScope,
@@ -2397,7 +2376,6 @@ impl BlockListElement {
             &block_grid_params.grid_render_params.warp_theme,
             block_borders_enabled,
             snackbar_header,
-            ai_render_context,
             transcript_scope,
             ctx,
         );
@@ -3094,11 +3072,7 @@ impl Element for BlockListElement {
                     self.horizontal_clipped_scroll_state.clone(),
                     constraint.max,
                     self.input_size_at_last_frame,
-                    if self.ai_render_context.borrow().has_active_conversation() {
-                        AutoscrollBehavior::WhenScrolledToEnd
-                    } else {
-                        AutoscrollBehavior::Always
-                    },
+                    AutoscrollBehavior::Always,
                     self.inline_menu_positioner.clone(),
                 )
             };
@@ -3748,9 +3722,6 @@ impl Element for BlockListElement {
                             is_bottom_of_continuous_selection,
                         );
 
-                        let can_be_ai_context = self.ai_render_context.borrow().is_ai_input_enabled
-                            && block.can_be_ai_context(transcript_scope);
-
                         ctx.scene
                             .draw_rect_with_hit_recording(RectF::new(
                                 header_origin,
@@ -3761,12 +3732,7 @@ impl Element for BlockListElement {
                                     selection_height,
                                 ),
                             ))
-                            .with_background(if can_be_ai_context {
-                                self.warp_theme
-                                    .block_selection_as_context_background_color()
-                            } else {
-                                self.warp_theme.block_selection_color()
-                            })
+                            .with_background(self.warp_theme.block_selection_color())
                             .with_border(
                                 Border::new(border_info.border_width)
                                     .with_sides(
@@ -3775,11 +3741,7 @@ impl Element for BlockListElement {
                                         border_info.has_bottom_border,
                                         true,
                                     )
-                                    .with_border_fill(if can_be_ai_context {
-                                        self.warp_theme.block_selection_as_context_border_color()
-                                    } else {
-                                        self.warp_theme.accent()
-                                    }),
+                                    .with_border_fill(self.warp_theme.accent()),
                             );
                     }
 
@@ -3935,7 +3897,6 @@ impl Element for BlockListElement {
                         &snackbar_header,
                         self.terminal_view_id,
                         draw_border_above_block,
-                        self.ai_render_context.borrow().deref(),
                         self.cursor_hint_text_element.as_mut(),
                         &model.image_id_to_metadata,
                         transcript_scope,
@@ -4157,21 +4118,7 @@ impl Element for BlockListElement {
                         banner.paint(grid_origin, ctx, app);
                     }
 
-                    // Since the shared session banner gives a border effect,
-                    // we want to avoid drawing a border between the banner and the next block.
-                    // Specifically, if there is a banner, we want to draw the border
-                    // iff it's not a shared session banner.
-                    draw_border_above_block = match self.shared_session_banner_state {
-                        SharedSessionBanners::None => true,
-                        SharedSessionBanners::ActiveShare {
-                            started_banner_id, ..
-                        } => *banner_id != started_banner_id,
-                        SharedSessionBanners::LastShared {
-                            started_banner_id,
-                            ended_banner_id,
-                            ..
-                        } => *banner_id != started_banner_id && *banner_id != ended_banner_id,
-                    };
+                    draw_border_above_block = true;
 
                     grid_origin += vec2f(0., *height);
                 }
@@ -4195,21 +4142,6 @@ impl Element for BlockListElement {
                         rich_content.paint(grid_origin, ctx, app);
                     }
 
-                    if !FeatureFlag::AgentView.is_enabled() {
-                        let ai_render_context = self.ai_render_context.borrow();
-                        if let Some(ai_context_color) = self
-                            .rich_content_metadata
-                            .get(view_id)
-                            .and_then(|metadata| {
-                                ai_render_context
-                                    .context_color_for_rich_content(metadata, &self.warp_theme)
-                            })
-                        {
-                            ctx.scene.start_layer(ClipBounds::ActiveLayer);
-                            draw_flag_pole(block_origin, *height_px, ai_context_color, ctx);
-                            ctx.scene.stop_layer();
-                        }
-                    }
 
                     // Don't draw a border below session headers (i.e. above the next block).
                     draw_border_above_block = !matches!(
@@ -4235,17 +4167,7 @@ impl Element for BlockListElement {
                 .iter()
                 .flat_map(|selection| self.segment_blocklist_selection(selection, block_list));
 
-            let text_selection_color = if self
-                .ai_render_context
-                .borrow()
-                .has_pending_context_selected_text
-            {
-                self.warp_theme
-                    .text_selection_as_context_color()
-                    .into_solid()
-            } else {
-                self.warp_theme.text_selection_color().into_solid()
-            };
+            let text_selection_color = self.warp_theme.text_selection_color().into_solid();
 
             for current_range in selection_ranges {
                 self.render_selection(
