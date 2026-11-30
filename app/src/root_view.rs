@@ -329,6 +329,10 @@ pub fn init(app: &mut AppContext) {
         "root_view:open_conversation_viewer",
         open_conversation_viewer,
     );
+    app.add_action(
+        "root_view:open_cloud_conversation_in_existing_window",
+        RootView::open_cloud_conversation_in_existing_window,
+    );
 
     app.add_global_action("root_view:create_environment", create_environment);
     app.add_global_action(

@@ -1401,6 +1401,7 @@ pub(crate) fn initialize_app(
     let auth_state = Arc::new(auth_state);
     timer.mark_interval_end("AUTH_MANAGER_SET_USER");
 
+    let agent_source = determine_agent_source(launch_mode);
 
     // NetworkLogModel must be registered before ServerApiProvider so that
     // `NetworkLogModel::install_on_clients` can reach it when forwarding items
@@ -1425,8 +1426,26 @@ pub(crate) fn initialize_app(
         );
     }
 
+    let server_api_provider = ctx.add_singleton_model({
+        let auth_state = auth_state.clone();
+        let iap_state = iap_state.clone();
+        move |ctx| ServerApiProvider::new(auth_state, agent_source, iap_state, ctx)
+    });
 
     let server_api = server_api_provider.as_ref(ctx).get();
+    // Parse the ambient-agent task id once. A set-but-unparseable OZ_RUN_ID is
+    // treated as absent everywhere: it identifies no task and must not enable the
+    // runner-context IAP WIF mint below.
+    #[cfg(not(target_family = "wasm"))]
+    let ambient_agent_task_id: Option<AmbientAgentTaskId> = std::env::var(warp_cli::OZ_RUN_ID_ENV)
+        .ok()
+        .and_then(|run_id| match run_id.parse() {
+            Ok(task_id) => Some(task_id),
+            Err(err) => {
+                log::warn!("Ignoring invalid {}: {err}", warp_cli::OZ_RUN_ID_ENV);
+                None
+            }
+        });
     #[cfg(all(not(target_family = "wasm"), feature = "crash_reporting"))]
     if matches!(launch_mode, LaunchMode::CommandLine { .. })
         && let Some(task_id) = ambient_agent_task_id
@@ -1592,6 +1611,11 @@ pub(crate) fn initialize_app(
         );
     }
 
+    // Initialize a global model to track server-side experiment state.
+    // This depends on the [`GlobalResourceHandlesProvider`] and so it must
+    // be initialized after it.
+
+    ctx.add_singleton_model(|ctx| AIRequestUsageModel::new(ai_client, ctx));
 
     ctx.add_singleton_model(|ctx| {
         UserWorkspaces::new(
@@ -1609,11 +1633,15 @@ pub(crate) fn initialize_app(
         let mut manager = ::ai::api_keys::ApiKeyManager::new(ctx);
         #[cfg(not(target_family = "wasm"))]
         if matches!(launch_mode, LaunchMode::Tui { .. }) {
+            manager.subscribe_to_tui_api_key_changes(ctx);
         }
+        #[cfg(not(target_family = "wasm"))]
+        manager.subscribe_to_settings_changes(ctx);
         // Gemini Enterprise (GEAP) credential refresh triggers: workspace
         // settings saves / team changes and the member's enablement toggle.
         #[cfg(not(target_family = "wasm"))]
         if FeatureFlag::GeminiEnterprise.is_enabled() {
+            manager.subscribe_to_geap_settings_changes(ctx);
         }
         // The Grok subscription refresher (`ai::grok_subscription`) has no
         // visibility into workspace policy, so wire the BYO API key policy in
@@ -1642,19 +1670,30 @@ pub(crate) fn initialize_app(
                 | UserWorkspacesEvent::AiOveragesUpdated
                 | UserWorkspacesEvent::PurchaseAddonCreditsSuccess
         ) {
+            AIRequestUsageModel::handle(ctx).update(ctx, |usage_model, ctx| {
+                usage_model.request_availability_refresh(ctx);
+            });
         }
     });
     ctx.subscribe_to_model(
         &::ai::api_keys::ApiKeyManager::handle(ctx),
         |_, event, ctx| {
             if let ::ai::api_keys::ApiKeyManagerEvent::KeysUpdated = event {
+                AIRequestUsageModel::handle(ctx).update(ctx, |usage_model, ctx| {
+                    usage_model.request_availability_refresh(ctx);
+                });
             }
         },
     );
     if FeatureFlag::ChatGPTSubscription.is_enabled() {
         let ai_client = server_api_provider.as_ref(ctx).get_ai_client();
+        ctx.add_singleton_model(|_| ChatGPTSubscriptionModel::new(ai_client));
+        ChatGPTSubscriptionModel::handle(ctx).update(ctx, |model, ctx| model.refresh(ctx));
         ctx.subscribe_to_model(&AuthManager::handle(ctx), |_, event, ctx| {
             if matches!(event, AuthManagerEvent::AuthComplete) {
+                ChatGPTSubscriptionModel::handle(ctx).update(ctx, |model, ctx| {
+                    model.refresh(ctx);
+                });
             }
         });
     }
@@ -1691,6 +1730,9 @@ pub(crate) fn initialize_app(
     App::record_last_active_timestamp();
 
     ctx.add_singleton_model(|_| SettingsPaneManager::new());
+    ctx.add_singleton_model(|_| AIFactManager::new());
+    ctx.add_singleton_model(|_| RecordingController::new());
+    ctx.add_singleton_model(|_| ExecutionProfileEditorManager::default());
     ctx.add_singleton_model(|_| NetworkLogPaneManager::default());
 
     #[cfg(target_os = "macos")]
@@ -1894,7 +1936,7 @@ pub(crate) fn initialize_app(
     timer.mark_interval_end("INITIALIZE_TELEMETRY_COLLECTION");
 
     // Register initial keybindings prior to creating menus
-    agent_notifications::init(ctx);
+    ai::init(ctx);
     app_services::init(ctx);
     // // TODO: Temporarily disabling keybindings for WASM builds. Will be implemented in future WASM support.
     #[cfg(not(target_family = "wasm"))]
@@ -1914,11 +1956,16 @@ pub(crate) fn initialize_app(
     auth::init(ctx);
     crate::view_components::find::init(ctx);
     prompt::editor_modal::init(ctx);
+    ai::blocklist::agent_view::editor::init(ctx);
     undo_close::init(ctx);
     tab_configs::new_worktree_modal::init(ctx);
     tab_configs::params_modal::init(ctx);
+    ai::blocklist::init(ctx);
+    ai::blocklist::block::status_bar::init(ctx);
+    ai_assistant::panel::init(ctx);
     context_chips::display_menu::init(ctx);
     context_chips::node_version_popup::init(ctx);
+    ai::agent::todos::popup::init(ctx);
     terminal::view::init_environment::mode_selector::init(ctx);
     coding_entrypoints::project_buttons::init(ctx);
     if FeatureFlag::CodeReviewSaveChanges.is_enabled() {
@@ -1929,8 +1976,10 @@ pub(crate) fn initialize_app(
     ctx.add_singleton_model(|_| DisplayCount(display_count));
 
     ctx.add_singleton_model(|_| ChangelogModel::new(server_api.clone()));
+    ctx.add_singleton_model(|_| GitHubAuthNotifier::new());
     ctx.add_singleton_model(|_| NetworkStatus::new());
     ctx.add_singleton_model(|_| SystemStats::new());
+    workspace::auto_handoff::init(ctx);
     ctx.add_singleton_model(|_| KeybindingChangedNotifier::new());
     ctx.add_singleton_model(|_| TabShortcutModifierState::new());
     ctx.add_singleton_model(|_| search::command_palette::SelectedItems::new());
@@ -1940,6 +1989,9 @@ pub(crate) fn initialize_app(
     ctx.add_singleton_model(|_| ToastStack);
     ctx.add_singleton_model(|_| GlobalCodeReviewModel);
     ctx.add_singleton_model(workspace::OneTimeModalModel::new);
+    ctx.add_singleton_model(
+        workspace::bonus_grant_notification_model::BonusGrantNotificationModel::new,
+    );
     #[cfg(feature = "local_fs")]
     ctx.add_singleton_model(FileModel::new);
     ctx.add_singleton_model(GlobalBufferModel::new);
@@ -1954,7 +2006,24 @@ pub(crate) fn initialize_app(
         VoiceTranscriber::new(Arc::new(ServerVoiceTranscriber::new(server_api.clone())))
     });
 
+    ctx.add_singleton_model(ai::cloud_environments::CloudEnvironmentCatalog::new);
 
+    // Seed the orchestration pin set from persisted conversation data
+    // before the conversations vec is consumed by the singletons below.
+    // Each conversation's `AgentConversationData.pinned` is the source of
+    // truth; the singleton mirrors them in memory for fast cross-pane lookups.
+    let initial_pinned_conversations: HashSet<AIConversationId> = multi_agent_conversations
+        .iter()
+        .filter_map(|conv| {
+            let data =
+                serde_json::from_str::<AgentConversationData>(&conv.conversation.conversation_data)
+                    .ok()?;
+            if !data.pinned {
+                return None;
+            }
+            AIConversationId::try_from(conv.conversation.conversation_id.clone()).ok()
+        })
+        .collect();
     {
         let conversations = &multi_agent_conversations;
         ctx.add_singleton_model(move |_| {
@@ -1968,14 +2037,46 @@ pub(crate) fn initialize_app(
             BlocklistAIHistoryModel::new(ai_queries, nld_prompts, conversations)
         });
     }
+    // Per-conversation queued prompts. Registered after the history model
+    // since it subscribes to history events for cleanup.
+    ctx.add_singleton_model(ai::blocklist::QueuedQueryModel::new);
+    // Cross-pane UI state for the orchestration pill bar. Registered
+    // after the history model since it subscribes to history events.
+    ctx.add_singleton_model(move |ctx| {
+        ai::blocklist::agent_view::orchestration_pill_bar_model::OrchestrationPillBarModel::new(
+            initial_pinned_conversations,
+            ctx,
+        )
+    });
+    // Conversations restore lazily from the local DB on demand; startup only
+    // loads metadata.
+    ctx.add_singleton_model(|_| RestoredAgentConversations::new());
     ctx.add_singleton_model(|_| CLIAgentSessionsModel::new());
     ctx.add_singleton_model(cockpit::LocalCockpitModel::new);
+    // ActiveAgentViewsModel is used to track active agent conversations and notify listeners when they change.
+    ctx.add_singleton_model(|_| ActiveAgentViewsModel::new());
     ctx.add_singleton_model(AgentNotificationsModel::new);
+    ctx.add_singleton_model(BlocklistAIPermissions::new);
     // The hook runtime reads the registry handle, so the registry is registered first.
     ctx.add_singleton_model(|_| HookRegistry::new());
+    ctx.add_singleton_model(|ctx| {
+        HookRuntime::new(Arc::new(UnavailableRunner), Arc::new(LogOnlyMessenger), ctx)
+    });
+    ctx.add_singleton_model(ai::blocklist::orchestration_events::OrchestrationEventService::new);
+    ctx.add_singleton_model(
+        ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel::new,
+    );
+    ctx.add_singleton_model(
+        ai::blocklist::pending_cli_harness_prompt_queue::PendingCliHarnessPromptQueue::new,
+    );
+    ctx.add_singleton_model(
+        ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer::new,
+    );
 
     if launch_mode.supports_indexing() {
+        ctx.add_singleton_model(RepoOutlines::new);
     } else {
+        ctx.add_singleton_model(|ctx| RepoOutlines::new_with_indexing_enabled(false, ctx));
     }
     ctx.add_singleton_model(|ctx| {
         warp_core::sync_queue::SyncQueue::<SyncTask>::new_with_rate_limit(
@@ -2001,17 +2102,37 @@ pub(crate) fn initialize_app(
     });
 
     let toml_file_path = settings::user_preferences_toml_file_path();
+    ai::custom_endpoints::init(launch_mode, ctx);
 
     // LogManager must be registered before any subsystem (e.g. MCP, LSP) that creates file-based loggers.
     ctx.add_singleton_model(|_| simple_logger::manager::LogManager::new());
 
+    // FileMCPWatcher must be registered before FileBasedMCPManager, which subscribes to it.
+    ctx.add_singleton_model(FileMCPWatcher::new);
+    ctx.add_singleton_model(FileBasedMCPManager::new);
 
+    // TemplatableMCPServerManager must be registered after FileBasedMCPManager so it can receive
+    // file-based server updates.
+    ctx.add_singleton_model(|ctx| {
+        TemplatableMCPServerManager::new(
+            persisted_mcp_server_installations,
+            mcp_servers_to_restore,
+            ctx,
+        )
+    });
 
+    // MCPGalleryManager subscribes to UpdateManager so that it can be notified when gallery items are updated.
+    // The registration of this singleton must be after UpdateManager is registered.
+    ctx.add_singleton_model(MCPGalleryManager::new);
 
     // SkillManager is used to cache SKILL.md files for all active terminal views and their working directories
     ctx.add_singleton_model(SkillManager::new);
 
+    // AIDocumentModel subscribes to UpdateManager so that it can be notified when notebooks are created on the server.
+    ctx.add_singleton_model(AIDocumentModel::new);
 
+    // AgentConversationsModel subscribes to UpdateManager for RTC task updates.
+    ctx.add_singleton_model(AgentConversationsModel::new);
 
     // ByoLlmAuthBannerSessionState tracks dismissal of the BYO LLM auth banner (e.g., AWS Bedrock login).
     ctx.add_singleton_model(ByoLlmAuthBannerSessionState::new);
@@ -2026,6 +2147,9 @@ pub(crate) fn initialize_app(
     {
         ctx.add_singleton_model(LocalShellState::new);
         ctx.add_singleton_model(system::SystemInfo::new);
+        // Hook processes want the login shell's PATH, so the runner is installed once
+        // `LocalShellState` is available to capture it.
+        HookRuntime::install_command_runner(ctx);
     }
 
     // In a sandboxed Oz runner, mint IAP tokens by self-minting via Workload
@@ -2108,9 +2232,20 @@ pub(crate) fn initialize_app(
     // Add a singleton model for resizable modals whose size should be persisted through restarts.
     ctx.add_singleton_model(|_| ResizableData::default());
 
+    // Add a singleton model to maintain state of shared session across all windows.
+    ctx.add_singleton_model(terminal::shared_session::manager::Manager::new);
 
+    ctx.add_singleton_model(
+        terminal::shared_session::permissions_manager::SessionPermissionsManager::new,
+    );
 
+    ctx.add_singleton_model(LLMPreferences::new);
+    ctx.add_singleton_model(HarnessAvailabilityModel::new);
+    ctx.add_singleton_model(ConnectedSelfHostedWorkersModel::new);
 
+    let tip_model_handle = ctx.add_singleton_model(|ctx| {
+        ai::agent_tips::AITipModel::<ai::AgentTip>::new_for_agent_tips(ctx)
+    });
     {
         // Rebuild the tip pool when AI settings change so tips whose applicability
         // depends on AI settings appear/disappear without waiting for the next cooldown cycle.
@@ -2145,6 +2280,7 @@ pub(crate) fn initialize_app(
 
     ctx.add_singleton_model(move |_| timer);
 
+    ctx.add_singleton_model(|ctx| AIExecutionProfilesModel::new(launch_mode, ctx));
 
     ctx.add_singleton_model(DefaultTerminal::new);
 
@@ -2158,6 +2294,7 @@ pub(crate) fn initialize_app(
             vec![]
         };
 
+        let codebase_limits = AIRequestUsageModel::as_ref(ctx).codebase_context_limits();
         let mut codebase_index_config = CodebaseIndexManagerConfig::new(
             indices_to_restore,
             codebase_limits.max_indices_allowed,
@@ -2194,6 +2331,7 @@ pub(crate) fn initialize_app(
     ProjectContextModel::handle(ctx).update(ctx, |me, ctx| me.index_global_rules(ctx));
     #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
     {
+        ctx.add_singleton_model(ai::remote_agent_context::RemoteAgentContext::new);
     }
 
     ctx.add_singleton_model(|ctx| {

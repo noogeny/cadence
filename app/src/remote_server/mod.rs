@@ -33,6 +33,7 @@ pub mod unix;
 fn current_codebase_index_limits(
     ctx: &warpui::AppContext,
 ) -> remote_server::proto::CodebaseIndexLimits {
+    let limits = AIRequestUsageModel::as_ref(ctx).codebase_context_limits();
     remote_server::proto::CodebaseIndexLimits {
         max_indices_allowed: limits.max_indices_allowed.map(|limit| limit as u64),
         max_files_per_repo: limits.max_files_per_repo as u64,

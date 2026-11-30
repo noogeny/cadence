@@ -1901,23 +1901,54 @@ impl PaneGroup {
                             content,
                             title,
                         } => {
+                            // Parse the document_id from string to AIDocumentId
+                            let doc_id = match AIDocumentId::try_from(document_id.as_str()) {
+                                Ok(id) => id,
+                                Err(err) => {
+                                    log::warn!("Failed to parse AI document ID: {err:#}");
+                                    continue;
+                                }
+                            };
 
                             // Apply persisted SQLite content on top of conversation-restored
                             // content. This handles user edits that weren't part of the
                             // conversation, and the cross-tab edge case where conversation
                             // restoration hasn't run yet.
                             if let Some(persisted_content) = &content {
+                                AIDocumentModel::handle(ctx).update(ctx, |model, ctx| {
+                                    model.apply_persisted_content(
+                                        doc_id,
+                                        persisted_content,
+                                        title.as_deref(),
+                                        ctx,
+                                    );
+                                });
                             }
 
+                            let doc_version = AIDocumentVersion(version as usize);
 
+                            let document_view = ctx.add_typed_action_view(|view_ctx| {
+                                AIDocumentView::new(doc_id, doc_version, view_ctx)
+                            });
 
+                            // Create the AIDocumentPane
+                            let pane: Box<dyn AnyPaneContent + 'static> =
+                                Box::new(AIDocumentPane::new(document_view.clone(), ctx));
 
+                            let real_id = pane.as_pane().id();
                             result.0.replace_pane(placeholder_id, real_id, false);
                             if result.1.focused_pane == Some(placeholder_id) {
                                 result.1.focused_pane = Some(real_id);
                             }
                             if let Some(title) = custom_vertical_tabs_title.as_deref() {
+                                pane.as_pane().pane_configuration().update(
+                                    ctx,
+                                    |configuration, ctx| {
+                                        configuration.set_custom_vertical_tabs_title(title, ctx);
+                                    },
+                                );
                             }
+                            pane_contents.insert(real_id, pane);
                         }
                     }
                 }
@@ -2134,6 +2165,11 @@ impl PaneGroup {
 
 
     pub fn close_all_ai_document_panes(&mut self, ctx: &mut ViewContext<Self>) {
+        let pane_ids: Vec<_> = self
+            .visible_ai_document_panes(ctx)
+            .into_iter()
+            .map(|(pane_id, _)| pane_id)
+            .collect();
         self.close_panes(pane_ids, ctx);
     }
 
@@ -2512,10 +2548,14 @@ impl PaneGroup {
             },
         );
 
+        let share_session_modal = ctx.add_typed_action_view(ShareSessionModal::new);
         ctx.subscribe_to_view(&share_session_modal, |me, _, event, ctx| {
+            me.handle_share_session_modal_event(event, ctx);
         });
 
+        let shared_session_role_change_modal = ctx.add_view(RoleChangeModal::new);
         ctx.subscribe_to_view(&shared_session_role_change_modal, |me, _, event, ctx| {
+            me.handle_shared_session_role_change_modal_event(event, ctx);
         });
 
         ctx.subscribe_to_model(&UndoCloseStack::handle(ctx), |me, _, event, ctx| {
@@ -2523,7 +2563,35 @@ impl PaneGroup {
             me.discard_pane(*pane_id, ctx);
         });
 
+        ctx.subscribe_to_model(
+            &OrchestrationEventStreamer::handle(ctx),
+            |me, streamer, event, ctx| {
+                if let OrchestrationEventStreamerEvent::LocalChildHistoryPrepared {
+                    installation,
+                    conversation,
+                } = event
+                {
+                    me.install_local_child_history(&streamer, *installation, conversation, ctx);
+                }
+            },
+        );
 
+        // Catch-up share for children that existed before the parent
+        // started sharing — `inherit_share_for_local_child` only fires at
+        // child-pane creation time.
+        #[cfg(not(target_family = "wasm"))]
+        ctx.subscribe_to_model(
+            &BlocklistAIHistoryModel::handle(ctx),
+            |me, _, event, ctx| {
+                if let BlocklistAIHistoryEvent::LocalSharedSessionEstablished {
+                    conversation_id,
+                    ..
+                } = event
+                {
+                    me.transitively_share_existing_local_children(*conversation_id, ctx);
+                }
+            },
+        );
 
         let active_file_model = ctx.add_model(|_| ActiveFileModel::new());
 
@@ -2541,9 +2609,9 @@ impl PaneGroup {
             dragged_border: None,
             user_default_shell_changed_banner,
             terminal_with_open_share_session_modal: None,
-            
+            share_session_modal,
             terminal_with_shared_session_role_change_modal_open: None,
-            
+            shared_session_role_change_modal,
             active_file_model,
             terminal_with_open_summarization_dialog: None,
             pane_with_open_environment_setup_mode_selector: None,
@@ -2552,16 +2620,16 @@ impl PaneGroup {
             right_panel_open: false,
             left_panel_open: false,
             is_right_panel_maximized: false,
-            
-            
-            
+            pending_ambient_agent_conversation_restorations: HashMap::new(),
+            pending_child_hydrations: HashMap::new(),
+            pending_parent_child_seeds: HashMap::new(),
             passive_child_seeding_released: !FeatureFlag::RestoreLocalSubtree.is_enabled()
                 || !warp_core::execution_mode::AppExecutionMode::as_ref(ctx).is_autonomous(),
             #[cfg(test)]
             parent_child_seed_fetch_dispatch_count: 0,
-            
+            failed_viewer_child_sessions: HashMap::new(),
             pending_ambient_restoration_subscription_installed: false,
-            
+            child_agent_panes: HashMap::new(),
             transitively_shared_child_panes: HashMap::new(),
             child_agent_origin: None,
             custom_title: None,
@@ -2648,7 +2716,9 @@ impl PaneGroup {
             return;
         }
         self.pending_ambient_restoration_subscription_installed = true;
+        let conversations_model = AgentConversationsModel::handle(ctx);
         ctx.subscribe_to_model(&conversations_model, |me, _, event, ctx| {
+            me.handle_pending_ambient_restoration_event(event, ctx);
         });
     }
 
@@ -2691,6 +2761,21 @@ impl PaneGroup {
         ctx: &mut ViewContext<Self>,
     ) -> (PaneData, InitialFocus) {
         let uuid = Uuid::new_v4();
+        let (view, terminal_manager) = PaneGroup::create_session(
+            options.initial_directory,
+            options.env_vars,
+            uuid.as_bytes(),
+            options.is_shared_session_creator,
+            resources,
+            None,
+            options.conversation_restoration,
+            unsupported_banner_model_handle,
+            view_bounds.size(),
+            model_event_sender.clone(),
+            options.shell,
+            None,
+            ctx,
+        );
 
         let pane_data = TerminalPane::new(
             uuid.as_bytes().to_vec(),
@@ -2998,6 +3083,14 @@ impl PaneGroup {
         chosen_shell: Option<AvailableShell>,
         ctx: &mut ViewContext<Self>,
     ) -> TerminalPaneId {
+        let new_pane_id = self.add_session(
+            direction,
+            Some(self.focused_pane_id(ctx)),
+            self.active_session_id(ctx),
+            chosen_shell,
+            None, /* conversation_restoration */
+            ctx,
+        );
         ctx.emit(Event::AppStateChanged);
         new_pane_id
     }
@@ -3009,6 +3102,15 @@ impl PaneGroup {
         chosen_shell: Option<AvailableShell>,
         ctx: &mut ViewContext<Self>,
     ) -> TerminalPaneId {
+        let new_pane_id = self.add_session_with_default_session_mode_behavior(
+            direction,
+            Some(self.focused_pane_id(ctx)),
+            self.active_session_id(ctx),
+            chosen_shell,
+            None, /* conversation_restoration */
+            DefaultSessionModeBehavior::Ignore,
+            ctx,
+        );
         ctx.emit(Event::AppStateChanged);
         new_pane_id
     }
@@ -3024,6 +3126,14 @@ impl PaneGroup {
         let base_session_id = base_pane_id
             .as_terminal_pane_id()
             .or(self.active_session_id(ctx));
+        let new_pane_id = self.add_session(
+            direction,
+            Some(base_pane_id),
+            base_session_id,
+            chosen_shell,
+            None, /* conversation_restoration */
+            ctx,
+        );
         ctx.emit(Event::AppStateChanged);
         new_pane_id
     }
@@ -3048,10 +3158,17 @@ impl PaneGroup {
             let Some(terminal_view) = self.terminal_view_from_pane_id(child_pane_id, ctx) else {
                 continue;
             };
+            let is_sharing = terminal_view
+                .as_ref(ctx)
+                .model
+                .lock()
+                .shared_session_status()
+                .is_sharer();
             if !is_sharing {
                 continue;
             }
             terminal_view.update(ctx, |view, ctx| {
+                view.stop_sharing_session(SharedSessionActionSource::NonUser, ctx);
             });
         }
     }
@@ -3443,6 +3560,21 @@ impl PaneGroup {
         };
         let closing_view_id = terminal_view.id();
 
+        let history_handle = BlocklistAIHistoryModel::handle(ctx);
+        let transfers: Vec<(AIConversationId, EntityId)> = history_handle
+            .as_ref(ctx)
+            .all_live_conversations_for_terminal_surface(closing_view_id)
+            .filter_map(|conversation| {
+                let parent_id = conversation.parent_conversation_id()?;
+                let parent_owner = history_handle
+                    .as_ref(ctx)
+                    .terminal_surface_id_for_conversation(&parent_id)?;
+                if parent_owner == closing_view_id {
+                    return None;
+                }
+                Some((conversation.id(), parent_owner))
+            })
+            .collect();
 
         if transfers.is_empty() {
             return;
@@ -3506,11 +3638,29 @@ impl PaneGroup {
         parent_terminal_view_id: EntityId,
         ctx: &mut ViewContext<Self>,
     ) {
+        let children = self.child_pane_ids_for_parent(parent_terminal_view_id, ctx);
         for (conv_id, child_pane_id) in children {
+            self.child_agent_panes.remove(&conv_id);
+            self.failed_viewer_child_sessions.remove(&conv_id);
+            self.pending_child_hydrations
+                .retain(|_, child_id| *child_id != conv_id);
             self.panes.remove_hidden_pane(child_pane_id);
             self.discard_pane(child_pane_id, ctx);
         }
+        // Drop any pending parent seed for the view being removed, aborting
+        // its retry timer so it can't fire after the pane is gone.
+        let parent_task_ids_to_remove: Vec<AmbientAgentTaskId> = self
+            .pending_parent_child_seeds
+            .iter()
+            .filter(|(_, seed)| {
+                BlocklistAIHistoryModel::as_ref(ctx)
+                    .terminal_surface_id_for_conversation(&seed.parent_conversation_id)
+                    .is_some_and(|tv_id| tv_id == parent_terminal_view_id)
+            })
+            .map(|(parent_task_id, _)| *parent_task_id)
+            .collect();
         for parent_task_id in parent_task_ids_to_remove {
+            self.remove_pending_parent_child_seed(parent_task_id);
         }
     }
 
@@ -4785,6 +4935,15 @@ impl PaneGroup {
         ModelHandle<Box<dyn TerminalManager>>,
     ) {
         let window_id = ctx.window_id();
+        let terminal_init = shared_session::viewer::TerminalManager::new(
+            session_id,
+            resources,
+            initial_size,
+            window_id,
+            enable_orchestration_polling,
+            is_ambient_agent,
+            ctx,
+        );
         let viewer_manager = terminal_init.manager;
         let terminal_view = terminal_init.view;
         let terminal_manager =
@@ -4800,6 +4959,13 @@ impl PaneGroup {
             .cloned()
         {
             Some(view_model) => {
+                // Upfront ambient viewer (attach-to-running / restore): the model already
+                // exists at construction, so wire it immediately.
+                crate::terminal::view::ambient_agent::wire_ambient_agent_session_events(
+                    &terminal_manager,
+                    &view_model,
+                    ctx,
+                );
             }
             _ => {
                 if enable_orchestration_polling {
@@ -4811,6 +4977,12 @@ impl PaneGroup {
                     // and view alive via this dormant subscription.
                     let weak_terminal_manager = terminal_manager.downgrade();
                     ctx.subscribe_to_view(&terminal_view, move |_, terminal_view, event, ctx| {
+                        if !matches!(
+                            event,
+                            crate::terminal::view::Event::AmbientAgentViewModelCreated
+                        ) {
+                            return;
+                        }
                         let Some(terminal_manager) = weak_terminal_manager.upgrade(ctx) else {
                             return;
                         };
@@ -4821,6 +4993,11 @@ impl PaneGroup {
                         else {
                             return;
                         };
+                        crate::terminal::view::ambient_agent::wire_ambient_agent_session_events(
+                            &terminal_manager,
+                            &view_model,
+                            ctx,
+                        );
                     });
                 }
             }
@@ -4842,6 +5019,19 @@ impl PaneGroup {
         ViewHandle<TerminalView>,
         ModelHandle<Box<dyn TerminalManager>>,
     ) {
+        let terminal_init = MockTerminalManager::create_model(
+            ShellLaunchState::ShellSpawned {
+                available_shell: None,
+                display_name: ShellName::blank(),
+                shell_type: ShellType::Zsh,
+            },
+            resources,
+            None, // No restored blocks
+            None, // No conversation restoration
+            view_bounds_size,
+            window_id,
+            ctx,
+        );
         let terminal_manager = terminal_init.manager;
         let terminal_view = terminal_init.view;
 
@@ -5812,8 +6002,19 @@ impl PaneGroup {
     }
 
     fn remove_transferred_child_agent_panes(&mut self, ctx: &mut ViewContext<Self>) {
+        let transferred_children = self
+            .child_agent_panes
+            .iter()
+            .filter_map(|(conversation_id, pane_id)| {
+                let owner = BlocklistAIHistoryModel::as_ref(ctx)
+                    .terminal_surface_id_for_conversation(conversation_id)?;
+                let terminal_view = self.terminal_view_from_pane_id(*pane_id, ctx)?;
+                (owner != terminal_view.id()).then_some(*conversation_id)
+            })
+            .collect_vec();
 
         for conversation_id in transferred_children {
+            self.discard_child_agent_pane_for_conversation(conversation_id, ctx);
         }
     }
 

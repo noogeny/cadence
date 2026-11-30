@@ -211,6 +211,7 @@ impl TerminalView {
         let is_ambient_agent = self.is_ambient_agent_session(app);
         let has_parent_terminal = (is_ambient_agent && self.is_nested_cloud_mode(app))
             || (!is_ambient_agent && !is_transcript_viewer);
+        let is_fullscreen_agent_view = self.agent_view_controller.as_ref(app).is_fullscreen();
 
         if in_nav_stack || (is_fullscreen_agent_view && has_parent_terminal) {
             Flex::row()
@@ -333,6 +334,8 @@ impl TerminalView {
         app: &AppContext,
     ) -> (Box<dyn Element>, f32) {
         let appearance = Appearance::as_ref(app);
+        let is_fullscreen_agent_view = FeatureFlag::AgentView.is_enabled()
+            && self.agent_view_controller.as_ref(app).is_fullscreen();
         let icon_color = Some(
             appearance
                 .theme()
@@ -348,6 +351,13 @@ impl TerminalView {
 
         let mut icon_button_count: u32 = 0;
 
+        // Cloud-mode-only ambient agent cancel button is shown while we're waiting
+        // for the session to be ready.
+        let is_waiting_for_session = FeatureFlag::CloudMode.is_enabled()
+            && self
+                .ambient_agent_view_model
+                .as_ref()
+                .is_some_and(|model| model.as_ref(app).is_waiting_for_session());
         // The gate and the render path are split by target: on desktop the panel is pane-level
         // and `can_show_conversation_details_ui` is correct. On WASM the panel is
         // workspace-level; the pane-header button is shown only for surfaces that lack a tab-bar
@@ -416,7 +426,19 @@ impl TerminalView {
     }
 
     fn render_parent_conversation_header_card(&self, app: &AppContext) -> Option<Box<dyn Element>> {
+        if !(FeatureFlag::AgentView.is_enabled()
+            && self.agent_view_controller.as_ref(app).is_fullscreen())
+        {
+            return None;
+        }
 
+        let active_conversation_id = self
+            .agent_view_controller
+            .as_ref(app)
+            .agent_view_state()
+            .active_conversation_id()?;
+        let active_conversation =
+            BlocklistAIHistoryModel::as_ref(app).conversation(&active_conversation_id)?;
         parent_conversation_navigation_card(
             active_conversation,
             self.mouse_states.parent_conversation_header_link.clone(),
@@ -460,6 +482,8 @@ impl TerminalView {
         header_ctx: &view::HeaderRenderContext,
         app: &AppContext,
     ) -> Box<dyn Element> {
+        let is_fullscreen_agent_view = FeatureFlag::AgentView.is_enabled()
+            && self.agent_view_controller.as_ref(app).is_fullscreen();
         let parent_conversation_header_card = self.render_parent_conversation_header_card(app);
 
         let left = self.maybe_render_header_back_button(app);
@@ -537,13 +561,20 @@ impl BackingView for TerminalView {
     ) -> Vec<MenuItem<Self::PaneHeaderOverflowMenuAction>> {
         let model = self.model.lock();
         let mut items = vec![];
+        let source = SharedSessionActionSource::PaneHeader;
 
+        // Shared-session related items.
+        let shared_session_status = model.shared_session_status();
         let is_ambient_agent = self.is_ambient_agent_session(ctx);
         if shared_session_status.is_sharer_or_viewer() {
             if !is_ambient_agent {
+                // Disable the item (rather than silently no-op) when the Manager does not yet
+                // have a session id (e.g. during ViewPending while the session is still setting up).
+                let has_session_link =
+                    Manager::as_ref(ctx).has_session_link(&self.view_id, shared_session_status);
                 items.push(
                     MenuItemFields::new("Copy link")
-                        .with_on_select_action(TerminalAction::CopySharedSessionLink { })
+                        .with_on_select_action(TerminalAction::CopySharedSessionLink { source })
                         .with_disabled(!has_session_link)
                         .into_item(),
                 );
@@ -552,7 +583,7 @@ impl BackingView for TerminalView {
             if shared_session_status.is_sharer() {
                 items.push(
                     MenuItemFields::new("Stop sharing session")
-                        .with_on_select_action(TerminalAction::StopSharingCurrentSession { })
+                        .with_on_select_action(TerminalAction::StopSharingCurrentSession { source })
                         .into_item(),
                 );
             }
@@ -561,7 +592,7 @@ impl BackingView for TerminalView {
         {
             items.push(
                 MenuItemFields::new("Share session")
-                    .with_on_select_action(TerminalAction::OpenShareSessionModal { })
+                    .with_on_select_action(TerminalAction::OpenShareSessionModal { source })
                     .into_item(),
             );
         }
@@ -588,6 +619,13 @@ impl BackingView for TerminalView {
     }
 
     fn should_render_header(&self, app: &AppContext) -> bool {
+        let is_shared = self
+            .model
+            .lock()
+            .shared_session_status()
+            .is_sharer_or_viewer();
+        let is_fullscreen_agent_view = FeatureFlag::AgentView.is_enabled()
+            && self.agent_view_controller.as_ref(app).is_fullscreen();
         is_shared
             || is_fullscreen_agent_view
             || FeatureFlag::ContextWindowUsageV2.is_enabled()

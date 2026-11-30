@@ -36,7 +36,20 @@ pub(crate) fn terminal_view_agent_icon_variant(
 ) -> Option<IconWithStatusVariant> {
     let cli_agent_session = CLIAgentSessionsModel::as_ref(app).session(terminal_view.id());
 
+    // Ambient task id from a restored cloud transcript's server metadata. This is a genuine
+    // cloud signal (unlike an orchestrator task id on a `User` share's `source_task_id`).
+    let server_ambient_task_id = terminal_view
+        .selected_conversation_server_metadata(app)
+        .and_then(|m| m.ambient_agent_task_id);
 
+    // Resolve the ambient task id from [`TerminalView::ambient_agent_task_id_for_details_panel`],
+    // falling back to the server metadata above. Used only to look up task data for status; the
+    // cloud-vs-local treatment is decided by `is_cloud` below.
+    let ambient_task_id = terminal_view
+        .ambient_agent_task_id_for_details_panel(app)
+        .or(server_ambient_task_id);
+    let task_data = ambient_task_id
+        .and_then(|task_id| AgentConversationsModel::as_ref(app).get_task_data(&task_id));
 
     // Local orchestration children are dispatched as server tasks (so they carry an ambient
     // task id) but execute on the user's machine, so they must not get the cloud treatment.
@@ -54,6 +67,7 @@ pub(crate) fn terminal_view_agent_icon_variant(
     if cli_agent_session.is_none()
         && let Some(task) = task_data.as_ref()
     {
+        let status = AgentRunDisplayStatus::from_task(task, app).to_conversation_status();
         let harness = task
             .agent_config_snapshot
             .as_ref()
@@ -71,7 +85,9 @@ pub(crate) fn terminal_view_agent_icon_variant(
             status: session.status.to_conversation_status(),
             supports_rich_status: session.supports_rich_status(),
         }),
-        
+        selected_third_party_cli_agent: terminal_view
+            .ambient_agent_view_model()
+            .and_then(|model| model.as_ref(app).selected_third_party_cli_agent()),
         selected_conversation_status: terminal_view.selected_conversation_status_for_display(app),
         has_selected_conversation: terminal_view
             .selected_conversation_display_title(app)

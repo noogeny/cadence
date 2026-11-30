@@ -243,7 +243,7 @@ impl DataSourceStore {
                 // For now, return None as projects aren't expected in the regular command palette.
                 None
             }
-            ItemSummary::Conversation { } => conversations::DataSource::query_result(id, app),
+            ItemSummary::Conversation { id } => conversations::DataSource::query_result(id, app),
 
             ItemSummary::NewConversation => {
                 // The new conversation item should not show up in the recent command list,

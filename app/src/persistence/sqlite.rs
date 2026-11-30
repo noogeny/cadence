@@ -600,7 +600,7 @@ fn handle_model_event(event: ModelEvent, connection: &mut SqliteConnection) -> a
             clear_user_profiles(connection).context("error clearing user profiles")
         }
 
-        ModelEvent::UpsertAIQuery { } => {
+        ModelEvent::UpsertAIQuery { query } => {
             upsert_ai_query(connection, query).context("error upserting AI query")
         }
         ModelEvent::DeleteAIConversation { conversation_id } => {
@@ -659,7 +659,7 @@ fn handle_model_event(event: ModelEvent, connection: &mut SqliteConnection) -> a
         } => remove_ignored_suggestion(connection, suggestion, suggestion_type)
             .context("error removing ignored suggestion"),
         ModelEvent::UpsertMCPServerInstallation {
-            
+            mcp_server_installation,
         } => upsert_mcp_server_installation(connection, mcp_server_installation),
         ModelEvent::DeleteMCPServerInstallations { installation_uuids } => {
             delete_mcp_server_installations(connection, installation_uuids)
@@ -1089,7 +1089,14 @@ fn save_pane_state(
 
     match &snapshot.contents {
         LeafContents::Terminal(terminal_snapshot) => {
-            let conversation_ids = {
+            let conversation_ids = if terminal_snapshot.conversation_ids_to_restore.is_empty() {
+                None
+            } else {
+                let ids: Vec<String> = terminal_snapshot
+                    .conversation_ids_to_restore
+                    .iter()
+                    .map(|id| id.to_string())
+                    .collect();
                 serde_json::to_string(&ids).ok()
             };
 
@@ -1102,11 +1109,19 @@ fn save_pane_state(
                     .shell_launch_data
                     .as_ref()
                     .and_then(|shell| serde_json::to_string(shell).ok()),
-                
-                
-                
+                input_config: terminal_snapshot
+                    .input_config
+                    .as_ref()
+                    .and_then(|config| serde_json::to_string(config).ok()),
+                llm_model_override: terminal_snapshot.llm_model_override.clone(),
+                active_profile_id: terminal_snapshot
+                    .active_profile_id
+                    .as_ref()
+                    .map(|id| id.as_str().to_owned()),
                 conversation_ids,
-                
+                active_conversation_id: terminal_snapshot
+                    .active_conversation_id
+                    .map(|id| id.to_string()),
             };
 
             diesel::insert_into(schema::terminal_panes::dsl::terminal_panes)
@@ -1228,7 +1243,7 @@ fn save_pane_state(
             let ambient_agent_pane = model::NewAmbientAgentPane {
                 id,
                 uuid: snapshot.uuid.clone(),
-                
+                task_id: snapshot.task_id.map(|t| t.to_string()),
             };
 
             diesel::insert_into(schema::ambient_agent_panes::dsl::ambient_agent_panes)
@@ -1913,7 +1928,17 @@ fn read_node(conn: &mut SqliteConnection, node: model::PaneNode) -> Result<PaneN
                     let input_config = terminal_pane
                         .input_config
                         .and_then(|config_str| serde_json::from_str(&config_str).ok());
+                    let active_profile_id = terminal_pane
+                        .active_profile_id
+                        .and_then(ExecutionProfileId::parse);
+                    // Don't provide a fallback here - let the higher-level code with AppContext handle it
 
+                    let conversation_ids_to_restore =
+                        parse_conversation_ids(&terminal_pane.conversation_ids);
+
+                    let active_conversation_id = terminal_pane
+                        .active_conversation_id
+                        .and_then(|id_str| AIConversationId::try_from(id_str).ok());
 
                     LeafContents::Terminal(TerminalPaneSnapshot {
                         uuid: terminal_pane.uuid,
@@ -2039,6 +2064,9 @@ fn read_node(conn: &mut SqliteConnection, node: model::PaneNode) -> Result<PaneN
                         .select(model::AmbientAgentPane::as_select())
                         .first(conn)?;
 
+                    let task_id = pane
+                        .task_id
+                        .and_then(|id_str| id_str.parse::<AmbientAgentTaskId>().ok());
 
                     LeafContents::AmbientAgent(AmbientAgentPaneSnapshot {
                         uuid: pane.uuid,
@@ -2098,6 +2126,24 @@ fn read_sqlite_data(
     data_scope: PersistedDataScope,
 ) -> Result<PersistedData, Error> {
     if matches!(data_scope, PersistedDataScope::CodebaseIndicesOnly) {
+        return Ok(PersistedData {
+            app_state: None,
+            workspaces: Default::default(),
+            current_workspace_uid: None,
+            command_history: Default::default(),
+            user_profiles: Default::default(),
+            ai_queries: Default::default(),
+            nld_prompts: Default::default(),
+            codebase_indices: get_all_codebase_index_metadata(conn)?,
+            workspace_language_servers: Default::default(),
+            multi_agent_conversations: Default::default(),
+            projects: Default::default(),
+            project_rules: Default::default(),
+            ignored_suggestions: Default::default(),
+            mcp_server_installations: Default::default(),
+            mcp_servers_to_restore: Default::default(),
+            conversation_summary_backfills: Default::default(),
+        });
     }
 
     let app_state = if data_scope.session_restoration() {
@@ -2337,6 +2383,35 @@ fn read_sqlite_data(
         .map(|ts| (ts.team_id, ts.settings_json))
         .collect();
 
+    let teams: Vec<TeamMetadata> = db_teams
+        .into_iter()
+        .map(|team| {
+            let team_settings = settings_by_team_id
+                .get(&team.id)
+                .and_then(|json| serde_json::from_str(json).ok());
+
+            let billing_metadata = team
+                .billing_metadata_json
+                .as_ref()
+                .and_then(|json| serde_json::from_str(json).ok());
+
+            let members = members_by_team_id.get(&team.id).cloned();
+
+            let feature_model_choice = team
+                .feature_model_choice_json
+                .as_ref()
+                .and_then(|json| serde_json::from_str(json).ok());
+
+            TeamMetadata::from_local_cache(
+                ServerId::from_string_lossy(team.server_uid),
+                team.name,
+                team_settings,
+                billing_metadata,
+                members,
+                feature_model_choice,
+            )
+        })
+        .collect();
 
     let workspace_teams: Vec<model::WorkspaceTeam> = schema::workspace_teams::dsl::workspace_teams
         .load_iter::<model::WorkspaceTeam, DefaultLoadingMode>(conn)?
@@ -2406,17 +2481,28 @@ fn read_sqlite_data(
         Vec::new()
     };
 
+    // Seed up-arrow prompt history and (optionally) NLD prompt-history matching from a single
+    // SQLite read, deriving both from the same in-memory query vector instead of reading twice.
+    // TODO: Once up-arrow prompt history supports pagination, drop the 100-row up-arrow cap and
+    // serve both up-arrow and NLD matching from one consolidated query list.
+    let recent_ai_queries = read_recent_ai_queries(conn)?;
     let nld_prompts = if FeatureFlag::NldPromptHistoryMatch.is_enabled() {
         process_ai_queries_for_nld_history_match(&recent_ai_queries)
     } else {
         Vec::new()
     };
+    let ai_queries = process_ai_queries_for_uparrow_prompt(recent_ai_queries);
 
     let codebase_indices = get_all_codebase_index_metadata(conn)?;
     let workspace_language_servers = get_all_workspace_language_servers_by_workspace(conn)?;
+    // Load conversation metadata only; task payloads are hydrated lazily
+    // per-conversation via `read_agent_conversation_by_id`.
+    let (multi_agent_conversations, conversation_summary_backfills) =
+        read_agent_conversation_metadata(conn)?;
     let projects = get_all_projects(conn)?;
     let project_rules = get_all_project_rules(conn)?;
     let ignored_suggestions = get_all_ignored_suggestions(conn)?;
+    let mcp_server_installations = get_all_mcp_server_installations(conn)?;
     let mcp_servers_to_restore = get_mcp_servers_to_restore(conn)?;
 
     Ok(PersistedData {

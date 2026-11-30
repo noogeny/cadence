@@ -42,7 +42,21 @@ pub struct TuiSlashCommandDataSource {
 
 impl TuiSlashCommandDataSource {
     pub fn new(args: TuiDataSourceArgs, ctx: &mut ModelContext<Self>) -> Self {
+        let TuiDataSourceArgs {
+            active_session,
+            cli_subagent_controller,
+            terminal_view_id,
+            terminal_model,
+            team_context_resolver,
+        } = args;
 
+        subscribe_to_shared_dependencies(
+            &active_session,
+            &cli_subagent_controller,
+            terminal_view_id,
+            Self::recompute_active_commands,
+            ctx,
+        );
 
         #[cfg(feature = "voice_input")]
         {
@@ -59,7 +73,12 @@ impl TuiSlashCommandDataSource {
         }
 
         let mut me = Self {
-            
+            state: SlashCommandDataSourceState::new(
+                active_session,
+                cli_subagent_controller,
+                terminal_view_id,
+                team_context_resolver,
+            ),
             terminal_model,
         };
         me.recompute_active_commands(ctx);

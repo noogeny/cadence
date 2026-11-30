@@ -69,7 +69,7 @@ impl HistoryItemIdentity {
     fn from_item(item: &AcceptHistoryItem) -> Self {
         match item {
             AcceptHistoryItem::Conversation {
-                 ..
+                conversation_id, ..
             } => Self::Conversation(*conversation_id),
             AcceptHistoryItem::Command { command, .. } => Self::Command(command.clone()),
             AcceptHistoryItem::AIPrompt { query_text } => Self::AIPrompt(query_text.clone()),

@@ -3174,6 +3174,14 @@ impl CodeReviewView {
                     );
                     return;
                 };
+                let base = self.get_diff_base(ctx).ok();
+                let head = self.get_current_head(ctx);
+                let comment_with_file_context = AttachedReviewComment::from_editor_review_comment(
+                    comment.clone(),
+                    file_location,
+                    base,
+                    head,
+                );
                 self.update_review_comment(comment_with_file_context, ctx);
                 ctx.notify();
             }
@@ -4016,6 +4024,7 @@ impl CodeReviewView {
             .repo_path()
             .and_then(LocalOrRemotePath::to_local_path)
             .map(|path| {
+                let has_steps = InitProjectModel::should_have_available_steps(path, app);
                 let is_terminal_in_correct_dir = self
                     .focused_terminal(app)
                     .and_then(|view| {

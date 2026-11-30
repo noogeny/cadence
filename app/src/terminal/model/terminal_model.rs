@@ -2276,6 +2276,12 @@ impl TerminalModel {
             },
             self.block_list.active_block_index(),
         );
+        let was_entered_during_agent_requested_command =
+            completed_block_index.is_some_and(|index| {
+                self.block_list
+                    .block_at(index)
+                    .is_some_and(|block| block.agent_interaction_metadata().is_some())
+            });
         if was_entered_during_agent_requested_command {
             return None;
         }

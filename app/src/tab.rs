@@ -1095,6 +1095,7 @@ impl TabStyles {
         let active_tab_bar_color: Option<ThemeFill> =
             tab_color.map(|color| color.to_ansi_color(&theme.terminal_colors().normal).into());
         let error_color = theme.ui_error_color();
+        let sharing_color = shared_session_indicator_color(appearance);
         let background = active_tab_bar_color.map(|color| {
             ThemeFill::VerticalGradient(VerticalGradient::new(
                 theme.background().into(),
@@ -1275,6 +1276,8 @@ impl<'a> TabComponent<'a> {
         let terminal_view = tab.pane_group.as_ref(app).focused_session_view(app)?;
         let terminal_view_ref = terminal_view.as_ref(app);
         let is_long_running = terminal_view_ref.is_long_running();
+        let conversation =
+            BlocklistAIHistoryModel::as_ref(app).active_conversation(terminal_view_ref.id())?;
 
         // Show in-progress indicator when a shell command is running in the AgentView.
         // This matches vertical-tab behavior.
@@ -1353,6 +1356,7 @@ impl<'a> TabComponent<'a> {
             .as_ref(ctx)
             .focused_session_view(ctx)
             .map(|view| view.id())?;
+        let ai_history_model = BlocklistAIHistoryModel::as_ref(ctx);
         let conversation = ai_history_model.active_conversation(terminal_view_id)?;
 
         // Don't show tooltip for passive conversations

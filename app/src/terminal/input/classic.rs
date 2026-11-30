@@ -34,6 +34,13 @@ impl Input {
         let menu_positioning = self.menu_positioning(app);
 
         let model = self.model.lock();
+        let should_render_prompt_using_editor_decorator_elements =
+            should_render_prompt_using_editor_decorator_elements(
+                false,
+                &self.ai_input_model,
+                &model,
+                app,
+            );
 
         // We should likely rework this stack to not need to use `with_constrain_absolute_children`,
         // by reworking the positioning of the children to not depend on this.
@@ -103,7 +110,19 @@ impl Input {
 
         column.add_children([prompt_top_padding_row.finish(), prompt_row.finish()]);
 
+        let ai_input_model = self.ai_input_model.as_ref(app);
 
+        if FeatureFlag::ImageAsContext.is_enabled()
+            && matches!(ai_input_model.input_type(), InputType::AI)
+            && !FeatureFlag::AgentView.is_enabled()
+            && let Some(images) = self.render_attachment_chips(appearance)
+        {
+            column.add_child(
+                Container::new(images)
+                    .with_padding_bottom(spacing::CLASSIC_PROMPT_ATTACH_IMAGES_BOTTOM_PADDING)
+                    .finish(),
+            );
+        }
 
         column.add_child(self.render_input_box(show_vim_status, appearance, app));
 
@@ -317,6 +336,7 @@ impl Input {
                 if is_slash_commands && !should_render_below {
                     column.add_child(ChildView::new(&self.inline_slash_commands_view).finish());
                 } else if is_conversation_menu && !should_render_below {
+                    column.add_child(ChildView::new(&self.inline_conversation_menu_view).finish());
                 } else if FeatureFlag::ListSkills.is_enabled()
                     && is_skill_menu
                     && !should_render_below
@@ -325,13 +345,17 @@ impl Input {
                 } else if is_inline_history_menu && !should_render_below {
                     column.add_child(ChildView::new(&self.inline_history_menu_view).finish());
                 } else if is_repos_menu && !should_render_below {
+                    column.add_child(ChildView::new(&self.inline_repos_menu_view).finish());
                 }
 
+                column.add_children([ChildView::new(&self.agent_status_view).finish(), input]);
 
                 if is_model_selector && should_render_below {
+                    column.add_child(ChildView::new(&self.inline_model_selector_view).finish());
                 } else if is_slash_commands && should_render_below {
                     column.add_child(ChildView::new(&self.inline_slash_commands_view).finish());
                 } else if is_conversation_menu && should_render_below {
+                    column.add_child(ChildView::new(&self.inline_conversation_menu_view).finish());
                 } else if FeatureFlag::ListSkills.is_enabled()
                     && is_skill_menu
                     && should_render_below
@@ -340,6 +364,7 @@ impl Input {
                 } else if is_inline_history_menu && should_render_below {
                     column.add_child(ChildView::new(&self.inline_history_menu_view).finish());
                 } else if is_repos_menu && should_render_below {
+                    column.add_child(ChildView::new(&self.inline_repos_menu_view).finish());
                 }
             }
         }

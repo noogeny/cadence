@@ -2102,24 +2102,42 @@ impl Input {
             completer_data.completion_session_context(ctx)
         };
 
+        let is_shared_session_viewer = model.lock().shared_session_status().is_viewer();
+        let handoff_compose_state = ctx.add_model(|_ctx| HandoffComposeState::default());
         ctx.subscribe_to_model(&handoff_compose_state, |me, _, _, ctx| {
             me.set_zero_state_hint_text(ctx);
             ctx.notify();
         });
 
         let footer_display_chip_config = DisplayChipConfig {
-            
-            
+            ai_input_model: ai_input_model.clone(),
+            ai_context_model: ai_context_model.clone(),
             terminal_view_id,
             menu_positioning_provider: menu_positioning_provider.clone(),
             session_context: initial_session_context.clone(),
             current_repo_path: current_repo_path.clone(),
             model_events: model_events.clone(),
             is_shared_session_viewer,
-            
-            
+            agent_view_controller: agent_view_controller.clone(),
+            // Wired post-construction via `attach_ambient_agent_view_model` (single wiring point).
+            ambient_agent_view_model: None,
         };
 
+        let prompt_view = ctx.add_typed_action_view(|ctx| {
+            PromptDisplay::new(
+                current_prompt.clone(),
+                ai_input_model.clone(),
+                ai_context_model.clone(),
+                terminal_view_id,
+                menu_positioning_provider.clone(),
+                initial_session_context.clone(),
+                current_repo_path.clone(),
+                model_events.clone(),
+                agent_view_controller.clone(),
+                is_shared_session_viewer,
+                ctx,
+            )
+        });
         ctx.subscribe_to_view(&prompt_view, |me, _, event, ctx| {
             me.handle_prompt_event(event, ctx);
         });
@@ -2142,7 +2160,24 @@ impl Input {
             }
         });
         ctx.subscribe_to_model(&agent_view_controller, |me, _, event, ctx| {
+            use crate::ai::blocklist::agent_view::AgentViewControllerEvent;
+            if let AgentViewControllerEvent::EnteredAgentView { origin, .. } = event {
+                me.close_suggestion_modes_for_new_conversation(ctx);
+                // Entering Agent View can remove multiline same-line prompt decorator content in a
+                // single render pass. Reset shrink-delay so we don't hold onto stale input height
+                // for one frame (which shows up as extra bottom padding/jitter).
+                me.editor.update(ctx, |editor, ctx| {
+                    editor.reset_height_shrink_delay(ctx);
+                });
 
+                if *origin == AgentViewEntryOrigin::CloudAgent {
+                    // By default, shared session viewers cannot edit the input - override that for composing ambient agent queries.
+                    me.editor.update(ctx, |editor, ctx| {
+                        editor.set_interaction_state(InteractionState::Editable, ctx);
+                    });
+                    me.set_zero_state_hint_text(ctx);
+                }
+            }
             ctx.notify();
         });
 
@@ -2153,11 +2188,37 @@ impl Input {
         let input_render_state_model_handle: ModelHandle<InputRenderStateModel> =
             ctx.add_model(|_| InputRenderStateModel::new(false, size_info));
 
+        let universal_developer_input_button_bar = ctx.add_typed_action_view(|ctx| {
+            UniversalDeveloperInputButtonBar::new(
+                menu_positioning_provider.clone(),
+                terminal_view_id,
+                ai_input_model.clone(),
+                cli_subagent_controller.clone(),
+                ambient_agent_view_model.clone(),
+                model.clone(),
+                ctx,
+            )
+        });
         ctx.subscribe_to_view(
             &universal_developer_input_button_bar,
             |me, _, event, ctx| {
+                me.handle_universal_developer_input_button_bar_event(event, ctx);
             },
         );
+        let agent_input_footer = ctx.add_typed_action_view(|ctx| {
+            AgentInputFooter::new(
+                menu_positioning_provider.clone(),
+                terminal_view_id,
+                ai_input_model.clone(),
+                model.clone(),
+                // Wired post-construction via `attach_ambient_agent_view_model`.
+                None,
+                handoff_compose_state.clone(),
+                current_prompt.clone(),
+                footer_display_chip_config.clone(),
+                ctx,
+            )
+        });
 
         // Ambient view state (harness / host / auth selectors) is built in
         // `attach_ambient_agent_view_model`, the single wiring point shared by this constructor
@@ -2169,16 +2230,111 @@ impl Input {
                 AgentInputFooterEvent::ToggleVoiceInput(from) => {
                     me.toggle_voice_input(from, ctx);
                 }
+                AgentInputFooterEvent::SelectFile => {
+                    me.select_image(ctx);
+                }
+                AgentInputFooterEvent::StartRemoteControl
+                | AgentInputFooterEvent::StopRemoteControl => {
+                    // Handled by UseAgentToolbar's subscription, not here.
+                }
+                // These events are handled by UseAgentToolbar's subscription.
+                // The UseAgentToolbar shares this same AgentInputFooter instance,
+                // so its subscriber always fires alongside ours for every chip click.
+                AgentInputFooterEvent::WriteToPty(_)
+                | AgentInputFooterEvent::InsertIntoCLIPty(_)
+                | AgentInputFooterEvent::InsertIntoCLIRichInput(_)
+                | AgentInputFooterEvent::ToggleCodeReviewPane(_)
+                | AgentInputFooterEvent::ToggleFileExplorer(_)
+                | AgentInputFooterEvent::OpenRichInput
+                | AgentInputFooterEvent::HideRichInput => {}
+                AgentInputFooterEvent::ToggledChipMenu { open } => {
+                    me.handle_prompt_event(&PromptDisplayEvent::ToggleMenu { open: *open }, ctx);
+                }
+                AgentInputFooterEvent::TryExecuteChipCommand(cmd) => {
+                    me.handle_prompt_event(
+                        &PromptDisplayEvent::TryExecuteCommand(cmd.clone()),
+                        ctx,
+                    );
+                }
+                AgentInputFooterEvent::PromptAlert(prompt_alert_event) => {
+                    me.handle_prompt_alert(prompt_alert_event, ctx);
+                }
+                AgentInputFooterEvent::ModelSelectorOpened => {
+                    me.close_overlays(false, ctx);
+                }
+                AgentInputFooterEvent::ModelSelectorClosed
+                | AgentInputFooterEvent::EnvironmentSelectorClosed => {
+                    me.focus_input_box(ctx);
+                }
+                AgentInputFooterEvent::ToggleInlineModelSelector { initial_tab } => {
+                    me.toggle_inline_model_selector_from_chip(*initial_tab, ctx);
+                }
+                AgentInputFooterEvent::OpenSettings(section) => {
+                    ctx.emit(Event::OpenSettings(*section));
+                }
+                AgentInputFooterEvent::OpenCodeReview => {
+                    ctx.emit(Event::OpenCodeReviewPane);
+                }
+                AgentInputFooterEvent::OpenAIDocument {
+                    document_id,
+                    document_version,
+                } => {
+                    ctx.emit(Event::ToggleAIDocumentPane {
+                        document_id: *document_id,
+                        document_version: *document_version,
+                    });
+                }
+                AgentInputFooterEvent::ShowContextMenu { position } => {
+                    let position_id = format!("prompt_area_{}", me.view_id);
+                    let offset = if let Some(prompt_rect) = ctx.element_position_by_id(&position_id)
+                    {
+                        *position - prompt_rect.origin()
+                    } else {
+                        *position
+                    };
+                    ctx.dispatch_typed_action(&TerminalAction::PromptContextMenu {
+                        position_offset_from_prompt: offset,
+                    });
+                }
+                AgentInputFooterEvent::OpenEnvironmentManagementPane => {
+                    ctx.emit(Event::OpenEnvironmentManagementPane);
+                }
+                AgentInputFooterEvent::PluginInstalled(agent) => {
+                    ctx.emit(Event::RegisterPluginListener(*agent));
+                }
+                #[cfg(not(target_family = "wasm"))]
+                AgentInputFooterEvent::OpenPluginInstructionsPane(agent, kind) => {
+                    ctx.emit(Event::OpenPluginInstructionsPane(*agent, *kind));
+                }
+                AgentInputFooterEvent::HandoffChipClicked => {
+                    #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
+                    if me.block_cloud_handoff_if_model_unsupported(ctx) {
+                        return;
+                    }
 
-                
-                
-                
-                
-                
-                
-                
-                
-                
+                    // Auto-handoff only when the input buffer is empty and the
+                    // source conversation has content. Otherwise enter `&`
+                    // compose mode so any in-flight prompt is preserved and
+                    // the user can refine before forking.
+                    #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
+                    let auto_handoff = me.editor.as_ref(ctx).buffer_text(ctx).trim().is_empty()
+                        && me.source_conversation_has_content(ctx);
+                    #[cfg(not(all(feature = "local_fs", not(target_family = "wasm"))))]
+                    let auto_handoff = false;
+
+                    if auto_handoff {
+                        #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
+                        ctx.dispatch_typed_action_deferred(
+                            WorkspaceAction::OpenLocalToCloudHandoffPane {
+                                launch: None,
+                                environment_id: None,
+                                entry_point: HandoffEntryPoint::FooterChip,
+                            },
+                        );
+                    } else {
+                        me.activate_cloud_handoff_compose(HandoffEntryPoint::FooterChip, ctx);
+                    }
+                }
             }
         });
         ctx.subscribe_to_model(&CLIAgentSessionsModel::handle(ctx), |me, _, event, ctx| {
@@ -2220,6 +2376,13 @@ impl Input {
             // Set the CLI agent flag after the mode switch so that
             // refresh_categories_state sees the correct is_ai_or_autodetect_mode.
             let is_cli_agent_input = matches!(new_input_state, CLIAgentInputState::Open { .. });
+            me.editor.update(ctx, |editor, ctx| {
+                if let Some(ai_context_menu) = editor.ai_context_menu() {
+                    ai_context_menu.update(ctx, |menu, ctx| {
+                        menu.set_is_cli_agent_input(is_cli_agent_input, ctx);
+                    });
+                }
+            });
             // Sync the editor text colors with the (now active or inactive)
             // alt-screen CLI agent background so input text stays legible.
             me.update_cli_agent_editor_text_colors(ctx);
@@ -2229,8 +2392,25 @@ impl Input {
             ctx.notify();
         });
 
+        let prompt_render_helper = PromptRenderHelper::new(
+            sessions.clone(),
+            prompt_view,
+            prompt_selection_state_handle,
+            view_id,
+            input_render_state_model_handle.clone(),
+            ai_input_model.clone(),
+        );
 
+        let next_command_model = ctx.add_model(|_| {
+            NextCommandModel::new(
+                sessions.clone(),
+                model.clone(),
+                server_api.clone(),
+                ai_controller.clone(),
+            )
+        });
         ctx.subscribe_to_model(&next_command_model, |me, _, event, ctx| {
+            me.handle_next_command_model_event(event, ctx);
         });
 
         let ai_follow_up_icon_mouse_state = MouseStateHandle::default();
@@ -2275,7 +2455,77 @@ impl Input {
                     use_settings_line_height_ratio: true,
                     render_decorator_elements: Some(Box::new(
                         move |app| -> EditorDecoratorElements {
-                            },
+                            let terminal_model = model_clone.lock();
+                            let prompt_block = terminal_model
+                                .prompt_block()
+                                .unwrap_or_else(|| terminal_model.block_list().active_block());
+
+                            let mut editor_decorator_elements = EditorDecoratorElements::default();
+
+                            let is_universal_developer_input_enabled = InputSettings::as_ref(app)
+                                .is_universal_developer_input_enabled(app);
+
+                            if (!FeatureFlag::AgentView.is_enabled()
+                                || !agent_view_controller_clone.as_ref(app).is_active())
+                                && should_render_prompt_using_editor_decorator_elements(
+                                    is_universal_developer_input_enabled,
+                                    &ai_input_model,
+                                    &terminal_model,
+                                    app,
+                                )
+                            {
+                                let SameLinePromptElements {
+                                    lprompt_top,
+                                    lprompt_bottom,
+                                    rprompt,
+                                } = prompt_render_helper_clone.render_same_line_prompt_areas(
+                                    &terminal_model,
+                                    Appearance::as_ref(app),
+                                    app,
+                                );
+
+                                editor_decorator_elements.top_section = lprompt_top;
+                                editor_decorator_elements.left_notch = lprompt_bottom;
+                                editor_decorator_elements.right_notch = rprompt;
+                                editor_decorator_elements.right_notch_offset_px = Some(
+                                    prompt_block.rprompt_render_offset(
+                                        &input_render_state_model_handle_clone
+                                            .as_ref(app)
+                                            .size_info,
+                                    ),
+                                )
+                            }
+
+                            // Render the AI mode indicator to the left of the editor if we're in AI mode or the AI suggested a command.
+                            // Also renders the reply icon when following up in an existing conversation.
+                            if let Some(ai_input_indicator) = maybe_render_ai_input_indicators(
+                                &ai_input_model,
+                                &ai_context_model_clone,
+                                &agent_view_controller_clone,
+                                &handoff_compose_state_for_decorator,
+                                ai_follow_up_icon_mouse_state_clone.clone(),
+                                terminal_view_id,
+                                app,
+                            ) {
+                                editor_decorator_elements.left_notch =
+                                    match editor_decorator_elements.left_notch {
+                                        Some(left_notch) => {
+                                            // If there is already a left notch, place the  to
+                                            // the right of the notch to keep the pill immediately
+                                            // to the left of the editor.
+                                            Some(
+                                                Flex::row()
+                                                    .with_child(left_notch)
+                                                    .with_child(ai_input_indicator)
+                                                    .finish(),
+                                            )
+                                        }
+                                        None => Some(ai_input_indicator),
+                                    }
+                            }
+
+                            editor_decorator_elements
+                        },
                     )),
                     cursor_colors_fn: Box::new(move |app| {
                         let is_ai_input_enabled =
@@ -2320,6 +2570,21 @@ impl Input {
                             .set
                             .insert(flags::TERMINAL_INPUT_PAGE_KEYS_HANDLED_BY_INPUT);
 
+                        // When ctrl-enter is bound to accepting prompt suggestions and there's
+                        // a pending passive code diff, suggested prompt, or prompt suggestion
+                        // banner, set a flag so the editor's ctrl-enter binding doesn't match
+                        // (allowing the terminal-level binding to handle it).
+                        if is_accept_prompt_suggestion_bound_to_ctrl_enter(app)
+                            && (has_pending_code_or_unit_test_prompt_suggestion(
+                                &terminal_model_for_keymap_context.lock(),
+                                app,
+                            ) || has_prompt_suggestion_banner_for_keymap
+                                .load(Ordering::Relaxed))
+                        {
+                            context
+                                .set
+                                .insert(flags::CTRL_ENTER_ACCEPTS_PROMPT_SUGGESTION);
+                        }
 
                         if FeatureFlag::AgentView.is_enabled() {
                             context.set.insert(flags::AGENT_VIEW_ENABLED);
@@ -2352,17 +2617,65 @@ impl Input {
             format!("terminal_content_element_{terminal_view_id}");
         let input_save_position_id = format!("status_free_input_{}", ctx.view_id());
         let window_id = ctx.window_id();
+        let inline_terminal_menu_positioner = ctx.add_model(|ctx| {
+            InlineMenuPositioner::new(
+                &suggestions_mode_model,
+                &agent_view_controller,
+                terminal_content_element_position_id,
+                input_save_position_id,
+                size_info,
+                window_id,
+                ctx,
+            )
+        });
 
+        let inline_history_menu_view = ctx.add_view({
+            let active_session = active_session.clone();
+            let buffer_model = buffer_model.clone();
+            |ctx| {
+                inline_history::InlineHistoryMenuView::new(
+                    terminal_view_id,
+                    active_session,
+                    &suggestions_mode_model,
+                    agent_view_controller.clone(),
+                    &inline_terminal_menu_positioner,
+                    buffer_model,
+                    ctx,
+                )
+            }
+        });
         if FeatureFlag::InlineHistoryMenu.is_enabled() {
             ctx.subscribe_to_view(&inline_history_menu_view, |me, _, event, ctx| {
+                if me.is_cloud_mode_input_v2_composing(ctx) {
+                    return;
+                }
                 me.handle_inline_history_menu_event(event, ctx);
             });
         }
         let inline_history_model = inline_history_menu_view.as_ref(ctx).model().clone();
 
         let cloud_mode_v2_history_menu_view = if FeatureFlag::CloudModeInputV2.is_enabled() {
+            let view = ctx.add_view({
+                let active_session = active_session.clone();
+                let buffer_model = buffer_model.clone();
+                let agent_view_controller = agent_view_controller.clone();
+                |ctx| {
+                    CloudModeV2HistoryMenuView::new(
+                        terminal_view_id,
+                        active_session,
+                        &suggestions_mode_model,
+                        agent_view_controller,
+                        &inline_terminal_menu_positioner,
+                        buffer_model,
+                        ctx,
+                    )
+                }
+            });
             if FeatureFlag::InlineHistoryMenu.is_enabled() {
                 ctx.subscribe_to_view(&view, |me, _, event, ctx| {
+                    if !me.is_cloud_mode_input_v2_composing(ctx) {
+                        return;
+                    }
                     me.handle_inline_history_menu_event(event, ctx);
                 });
             }
@@ -2371,7 +2684,21 @@ impl Input {
             None
         };
 
+        let terminal_input_message_bar = ctx.add_typed_action_view(|ctx| {
+            TerminalInputMessageBar::new(
+                model.clone(),
+                ai_input_model.clone(),
+                buffer_model.clone(),
+                ai_context_model.clone(),
+                suggestions_mode_model.clone(),
+                inline_history_model,
+                ctx,
+            )
+        });
 
+        let agent_shortcut_view_model = ctx.add_model(|ctx| {
+            AgentShortcutViewModel::new(buffer_model.clone(), agent_view_controller.clone(), ctx)
+        });
         ctx.subscribe_to_model(&agent_shortcut_view_model, |_, _, _, ctx| {
             ctx.notify();
         });
@@ -2379,6 +2706,12 @@ impl Input {
         current_prompt.update(ctx, |prompt_type, ctx| {
             if let PromptType::Dynamic { prompt } = prompt_type {
                 prompt.update(ctx, |current_prompt, ctx| {
+                    current_prompt.subscribe_to_input_editor(
+                        editor.clone(),
+                        agent_view_controller.clone(),
+                        terminal_view_id,
+                        ctx,
+                    );
                 });
             }
         });
@@ -2446,17 +2779,54 @@ impl Input {
         );
 
         ctx.subscribe_to_model(&ai_controller, |me, _, event, ctx| match event {
-            
-            
+            BlocklistAIControllerEvent::SentRequest {
+                contains_user_query: is_user_initiated,
+                is_queued_prompt,
+                ..
+            } => {
+                // Skip the buffer clear for queued prompts. The user may have typed new
+                // input while the agent was busy and we don't want to wipe it on auto-send.
+                if *is_user_initiated && !*is_queued_prompt {
+                    me.editor.update(ctx, |editor, ctx| {
+                        editor.system_clear_buffer(true, ctx);
+                    });
+                    ctx.notify();
+                }
+            }
+            BlocklistAIControllerEvent::ExportConversationToFile {
+                #[cfg_attr(target_family = "wasm", allow(unused))]
+                filename,
+            } => {
+                #[cfg(not(target_family = "wasm"))]
+                {
+                    me.export_conversation_to_file(filename.clone(), ctx);
+                }
+                #[cfg(target_family = "wasm")]
+                {
+                    log::warn!("Export to file is not supported on WASM");
+                }
+            }
             _ => {}
         });
 
         ctx.subscribe_to_model(&suggestions_mode_model, |me, _, event, ctx| {
+            let InputSuggestionsModeEvent::ModeChanged {
+                buffer_to_restore,
+                input_config_to_restore,
+            } = event;
             if let Some(buffer_state) = buffer_to_restore {
                 me.restore_buffer_state(buffer_state, ctx);
             }
             if let Some(input_config) = input_config_to_restore {
                 let is_buffer_empty = me.editor.as_ref(ctx).buffer_text(ctx).is_empty();
+                me.ai_input_model.update(ctx, |ai_input_model, ctx| {
+                    ai_input_model.set_input_config(
+                        *input_config,
+                        is_buffer_empty,
+                        Some(InputTypeAutoDetectionSource::RestoreSavedConfig),
+                        ctx,
+                    );
+                });
             }
 
             me.set_zero_state_hint_text(ctx);
@@ -2491,20 +2861,152 @@ impl Input {
             }
 
             me.editor.update(ctx, |editor, ctx| {
+                editor.maybe_populate_intelligent_autosuggestion(config.input_type, ctx);
             });
             me.set_zero_state_hint_text(ctx);
             ctx.notify();
         });
+        // Re-render the input's placeholder/hint text when any history event that could
+        // change `selected_conversation_status_for_hint` fires — the selected conversation
+        // swapping, its status changing, its title being set/unset, it becoming non-empty,
+        // or its being cleared. Mirrors the set used by
+        // `agent_conversation_event_affects_vertical_tabs` in `workspace/view.rs` that keeps
+        // vertical tab progress indicators in sync.
+        ctx.subscribe_to_model(
+            &BlocklistAIHistoryModel::handle(ctx),
+            move |me, _, event, ctx| {
+                let affects_hint = matches!(
+                    event,
+                    BlocklistAIHistoryEvent::UpdatedConversationStatus { .. }
+                        | BlocklistAIHistoryEvent::SetActiveConversation { .. }
+                        | BlocklistAIHistoryEvent::ClearedActiveConversation { .. }
+                        | BlocklistAIHistoryEvent::ClearedConversationsForTerminalSurface { .. }
+                        | BlocklistAIHistoryEvent::StartedNewConversation { .. }
+                        | BlocklistAIHistoryEvent::SplitConversation { .. }
+                        | BlocklistAIHistoryEvent::AppendedExchange { .. }
+                        | BlocklistAIHistoryEvent::UpdatedStreamingExchange { .. }
+                        | BlocklistAIHistoryEvent::UpdatedConversationTitle { .. }
+                        | BlocklistAIHistoryEvent::UpdatedConversationMetadata { .. }
+                        | BlocklistAIHistoryEvent::RestoredConversations { .. }
+                );
+                if !affects_hint {
+                    return;
+                }
+                if event.terminal_surface_id() != Some(terminal_view_id) {
+                    return;
+                }
+                me.set_zero_state_hint_text(ctx);
+                ctx.notify();
+            },
+        );
+        ctx.subscribe_to_model(&QueuedQueryModel::handle(ctx), |me, _, event, ctx| {
+            let affects_hint = match event {
+                QueuedQueryEvent::QueueNextPromptToggled { conversation_id } => me
+                    .ai_context_model
+                    .as_ref(ctx)
+                    .selected_conversation_id(ctx)
+                    .is_some_and(|selected_id| selected_id == *conversation_id),
+                QueuedQueryEvent::DefaultModeChanged => true,
+                _ => false,
+            };
+            if affects_hint {
+                me.set_zero_state_hint_text(ctx);
+                ctx.notify();
+            }
+        });
 
+        // Refresh the ghost text when control of a long-running command changes hands —
+        // queue mode is auto-enabled while the agent holds control, so the steer/queue
+        // hint must track the control state.
+        ctx.subscribe_to_model(&cli_subagent_controller, |me, _, event, ctx| {
+            if matches!(
+                event,
+                CLISubagentEvent::SpawnedSubagent { .. }
+                    | CLISubagentEvent::UpdatedControl { .. }
+                    | CLISubagentEvent::FinishedSubagent { .. }
+                    | CLISubagentEvent::ControlHandedBackAfterTransfer
+            ) {
+                me.set_zero_state_hint_text(ctx);
+                ctx.notify();
+            }
+        });
 
         ctx.subscribe_to_model(&ai_context_model, |me, context_model, event, ctx| {
             match event {
-                
-                
+                BlocklistAIContextEvent::PendingQueryStateUpdated => {
+                    me.remove_excess_images(ctx);
+                    me.update_image_context_options(ctx);
+                    me.set_zero_state_hint_text(ctx);
+                    // If buffer empty and autodetect enabled, set the underlying input type to AI.
+                    // Visually to the user, empty buffer is really a separate unclassified state. But since we don't support a third state
+                    // in the model right now, we set the type to AI to make sure conversation block context is rendered when a conversation is selected
+                    // on empty buffer. The actual underlying type doesn't otherwise matter on an empty buffer.
+                    let is_empty_buffer = me.editor().as_ref(ctx).buffer_text(ctx).is_empty();
+                    if is_empty_buffer {
+                        me.ai_input_model.update(ctx, |ai_input_model, ctx| {
+                            let is_auto_detection_enabled = !ai_input_model.is_input_type_locked();
+                            if is_auto_detection_enabled {
+                                ai_input_model.set_input_type(
+                                    InputType::AI,
+                                    Some(InputTypeAutoDetectionSource::ConversationContextRender),
+                                    ctx,
+                                );
+                            }
+                        });
+                    }
+                    // The editor view renders the follow up icon, so we need to re-render the editor view.
+                    me.editor().update(ctx, |_, ctx| {
+                        ctx.notify();
+                    })
+                }
+                BlocklistAIContextEvent::UpdatedPendingContext { .. } => {
+                    me.update_image_context_options(ctx);
+                    me.attachment_chips = context_model
+                        .as_ref(ctx)
+                        .pending_attachments()
+                        .iter()
+                        .enumerate()
+                        .map(|(i, attachment)| AttachmentChip {
+                            file_name: attachment.file_name().to_string(),
+                            mouse_state_handle: Default::default(),
+                            attachment_type: attachment.attachment_type(),
+                            index: i,
+                        })
+                        .collect_vec();
+                }
             }
             ctx.notify();
         });
 
+        ctx.subscribe_to_model(&LLMPreferences::handle(ctx), |me, _, event, ctx| {
+            if let LLMPreferencesEvent::UpdatedActiveAgentModeLLM = event {
+                // If the new model doesn't support vision and we had image chips,
+                // the context model already cleared them — show a toast.
+                let has_image_chips = me
+                    .attachment_chips
+                    .iter()
+                    .any(|c| matches!(c.attachment_type, AttachmentType::Image));
+                let scope = ResolvedTeamScope::from_scope(
+                    &UserWorkspaces::as_ref(ctx).team_context_for_view(ctx),
+                );
+                let vision_supported = LLMPreferences::as_ref(ctx)
+                    .vision_supported(&scope, ctx, Some(me.terminal_view_id));
+                if has_image_chips && !vision_supported {
+                    let window_id = ctx.window_id();
+                    ToastStack::handle(ctx).update(ctx, |ts, ctx| {
+                        ts.add_ephemeral_toast(
+                            DismissibleToast::error(
+                                "Attached images were removed — the selected model does not support images.".to_string(),
+                            ),
+                            window_id,
+                            ctx,
+                        );
+                    });
+                }
+                me.update_image_context_options(ctx);
+                ctx.notify();
+            }
+        });
 
         ctx.subscribe_to_model(&AISettings::handle(ctx), |me, _, event, ctx| {
             me.handle_ai_settings_changed_event(event, ctx)
@@ -2517,7 +3019,10 @@ impl Input {
             },
         );
 
+        let prompt_suggestions_view = ctx
+            .add_typed_action_view(|ctx| PromptSuggestionsView::new(ai_input_model.clone(), ctx));
         ctx.subscribe_to_view(&prompt_suggestions_view, move |me, _, event, ctx| {
+            me.handle_prompt_suggestions_event(event, ctx);
         });
 
         let slash_command_team_context_resolver =
@@ -2525,10 +3030,11 @@ impl Input {
         let slash_command_data_source = ctx.add_model(|ctx| {
             let args = slash_commands::GuiDataSourceArgs {
                 active_session: active_session.clone(),
-                
-                
+                agent_view_controller: agent_view_controller.clone(),
+                cli_subagent_controller: cli_subagent_controller.clone(),
                 terminal_view_id,
-                
+                // Wired post-construction via `attach_ambient_agent_view_model`.
+                ambient_agent_view_model: None,
                 team_context_resolver: slash_command_team_context_resolver.clone(),
             };
             GuiSlashCommandDataSource::new(args, ctx)
@@ -2545,49 +3051,165 @@ impl Input {
             if FeatureFlag::CloudModeInputV2.is_enabled() {
                 let args = slash_commands::GuiDataSourceArgs {
                     active_session: active_session.clone(),
-                    
-                    
+                    agent_view_controller: agent_view_controller.clone(),
+                    cli_subagent_controller: cli_subagent_controller.clone(),
                     terminal_view_id,
-                    
+                    // Wired post-construction via `attach_ambient_agent_view_model`.
+                    ambient_agent_view_model: None,
                     team_context_resolver: slash_command_team_context_resolver,
                 };
                 Some(ctx.add_model(|ctx| GuiSlashCommandDataSource::for_cloud_mode_v2(args, ctx)))
             } else {
                 None
             };
+        let slash_command_model = ctx.add_model(|ctx| {
+            SlashCommandModel::new(
+                &buffer_model,
+                &ai_input_model,
+                slash_command_data_source.clone(),
+                ctx,
+            )
+        });
+        ctx.subscribe_to_model(&slash_command_model, move |me, _, event, ctx| {
+            me.handle_slash_command_model_event(event, ctx);
+        });
 
+        let inline_conversation_menu_view = ctx.add_view(|ctx| {
+            InlineConversationMenuView::new(
+                suggestions_mode_model.clone(),
+                agent_view_controller.clone(),
+                conversation_selection,
+                &buffer_model,
+                &inline_terminal_menu_positioner,
+                active_session.clone(),
+                ctx,
+            )
+        });
         if FeatureFlag::AgentView.is_enabled() {
             ctx.subscribe_to_view(&inline_conversation_menu_view, |me, _, event, ctx| {
+                me.handle_conversation_menu_event(event, ctx);
             });
             ctx.subscribe_to_model(&inline_terminal_menu_positioner, |_, _, _, ctx| {
                 ctx.notify();
             });
         }
 
+        let inline_repos_menu_view = ctx.add_view(|ctx| {
+            InlineReposMenuView::new(
+                suggestions_mode_model.clone(),
+                agent_view_controller.clone(),
+                &buffer_model,
+                &inline_terminal_menu_positioner,
+                ctx,
+            )
+        });
         ctx.subscribe_to_view(&inline_repos_menu_view, |me, _, event, ctx| {
+            me.handle_repos_menu_event(event, ctx);
         });
 
+        let inline_model_selector_view = ctx.add_view(|ctx| {
+            InlineModelSelectorView::new(
+                terminal_view_id,
+                // Wired post-construction via `attach_ambient_agent_view_model`.
+                None,
+                suggestions_mode_model.clone(),
+                agent_view_controller.clone(),
+                &buffer_model,
+                cli_subagent_controller.clone(),
+                &inline_terminal_menu_positioner,
+                ctx,
+            )
+        });
         ctx.subscribe_to_view(&inline_model_selector_view, |me, _, event, ctx| {
+            me.handle_inline_model_selector_event(event, ctx);
         });
 
+        let inline_profile_selector_view = ctx.add_view(|ctx| {
+            InlineProfileSelectorView::new(
+                terminal_view_id,
+                suggestions_mode_model.clone(),
+                agent_view_controller.clone(),
+                &buffer_model,
+                &inline_terminal_menu_positioner,
+                ctx,
+            )
+        });
         ctx.subscribe_to_view(&inline_profile_selector_view, |me, _, event, ctx| {
+            me.handle_inline_profile_selector_event(event, ctx);
         });
 
+        let inline_skill_selector_view = ctx.add_view(|ctx| {
+            InlineSkillSelectorView::new(
+                suggestions_mode_model.clone(),
+                agent_view_controller.clone(),
+                &buffer_model,
+                &inline_terminal_menu_positioner,
+                active_session,
+                terminal_view_id,
+                // Wired post-construction via `attach_ambient_agent_view_model`.
+                None,
+                ctx,
+            )
+        });
         ctx.subscribe_to_view(&inline_skill_selector_view, |me, _, event, ctx| {
             me.handle_inline_skill_selector_event(event, ctx);
         });
 
+        let user_query_menu_view = ctx.add_view(|ctx| {
+            UserQueryMenuView::new(
+                AIConversationId::default(),
+                suggestions_mode_model.clone(),
+                agent_view_controller.clone(),
+                &inline_terminal_menu_positioner,
+                &buffer_model,
+                ctx,
+            )
+        });
         if FeatureFlag::AgentView.is_enabled() {
             ctx.subscribe_to_view(&user_query_menu_view, |me, _, event, ctx| {
+                me.handle_user_query_menu_event(event, ctx);
             });
         }
 
+        let inline_plan_menu_view = ctx.add_view(|ctx| {
+            InlinePlanMenuView::new(
+                AIConversationId::default(),
+                suggestions_mode_model.clone(),
+                agent_view_controller.clone(),
+                &inline_terminal_menu_positioner,
+                &buffer_model,
+                ctx,
+            )
+        });
         ctx.subscribe_to_view(&inline_plan_menu_view, |me, _, event, ctx| {
+            me.handle_plan_menu_event(event, ctx);
         });
 
+        let rewind_menu_view = ctx.add_view(|ctx| {
+            RewindMenuView::new(
+                AIConversationId::default(),
+                suggestions_mode_model.clone(),
+                agent_view_controller.clone(),
+                &inline_terminal_menu_positioner,
+                &buffer_model,
+                ctx,
+            )
+        });
         ctx.subscribe_to_view(&rewind_menu_view, |me, _, event, ctx| {
+            me.handle_rewind_menu_event(event, ctx);
         });
 
+        let inline_slash_commands_view = ctx.add_view(|ctx| {
+            InlineSlashCommandView::new(
+                &slash_command_model,
+                &inline_terminal_menu_positioner,
+                slash_command_data_source.clone(),
+                suggestions_mode_model.clone(),
+                agent_view_controller.clone(),
+                buffer_model.clone(),
+                ctx,
+            )
+        });
         ctx.subscribe_to_view(&inline_slash_commands_view, |me, _, event, ctx| {
             me.handle_slash_commands_menu_event(event, ctx);
         });
@@ -2595,6 +3217,15 @@ impl Input {
         let cloud_mode_v2_slash_commands_view =
             match cloud_mode_composer_slash_command_data_source.clone() {
                 Some(v2_data_source) => {
+                    let view = ctx.add_typed_action_view(|ctx| {
+                        CloudModeV2SlashCommandView::new(
+                            &slash_command_model,
+                            v2_data_source,
+                            suggestions_mode_model.clone(),
+                            buffer_model.clone(),
+                            ctx,
+                        )
+                    });
                     ctx.subscribe_to_view(&view, |me, _, event, ctx| {
                         me.handle_slash_commands_menu_event(event, ctx);
                     });
@@ -2605,10 +3236,22 @@ impl Input {
 
         ctx.subscribe_to_model(&ai_input_model, move |me, _, event, ctx| {
             match event {
-
+                BlocklistAIInputEvent::InputTypeChanged { .. }
+                | BlocklistAIInputEvent::LockChanged { .. } => {
+                    // Close slash command menu if we're now in locked shell mode
+                    if me.is_locked_in_shell_mode(ctx)
+                        && me.suggestions_mode_model.as_ref(ctx).is_slash_commands()
+                    {
+                        me.suggestions_mode_model.update(ctx, |m, ctx| {
+                            m.set_mode(InputSuggestionsMode::Closed, ctx);
+                        });
+                        ctx.notify();
+                    }
+                }
             }
         });
 
+        let ai_req_usage_model = AIRequestUsageModel::handle(ctx);
         ctx.subscribe_to_model(&ai_req_usage_model, |_, _, _, ctx| {
             ctx.notify();
         });
@@ -2616,12 +3259,48 @@ impl Input {
             ctx.notify();
         });
 
+        let agent_status_view = ctx.add_typed_action_view(|ctx| {
+            BlocklistAIStatusBar::new(
+                ai_controller.clone(),
+                agent_view_controller.clone(),
+                cli_subagent_controller.clone(),
+                ai_action_model.clone(),
+                ai_context_model.clone(),
+                ai_input_model.clone(),
+                buffer_model,
+                &model_events,
+                model.clone(),
+                agent_shortcut_view_model.clone(),
+                // Wired post-construction via `attach_ambient_agent_view_model`.
+                None,
+                suggestions_mode_model.clone(),
+                slash_command_model.clone(),
+                ephemeral_message_model.clone(),
+                handoff_compose_state.clone(),
+                terminal_view_id,
+                ctx,
+            )
+        });
 
         let queued_prompts_panel = FeatureFlag::QueueSlashCommand.is_enabled().then(|| {
             let cli_subagent_controller = cli_subagent_controller.clone();
             let host_editor = editor.clone();
-            ctx.subscribe_to_view(&panel, |me, _, event, ctx| {
+            let panel = ctx.add_typed_action_view(|ctx| {
+                QueuedPromptsPanelView::new(
+                    terminal_view_id,
+                    suggestions_mode_model.clone(),
+                    cli_subagent_controller,
+                    host_editor,
+                    ctx,
+                )
             });
+            ctx.subscribe_to_view(&panel, |me, _, event, ctx| {
+                me.handle_queued_prompts_panel_event(event, ctx);
+            });
+            // Seed the host-pushed send permission; later changes flow through the
+            // shared-session role-change push in `TerminalView::on_self_role_updated`. Input
+            // emptiness is not pushed: the panel reads the host editor live.
+            let can_send_prompt = !model.lock().shared_session_status().is_reader();
             panel.update(ctx, |panel, ctx| {
                 panel.set_can_send_prompt(can_send_prompt, ctx);
             });
@@ -2661,14 +3340,14 @@ impl Input {
             autosuggestions_abort_handle: None,
             completions_abort_handle: None,
             menu_positioning_provider,
-            
+            universal_developer_input_button_bar,
             terminal_input_message_bar,
             prompt_render_helper,
             prompt_type: current_prompt,
-            
-            
-            
-            
+            ai_controller,
+            ai_context_model,
+            ai_input_model,
+            ai_action_model,
             ai_follow_up_icon_mouse_state: MouseStateHandle::default(),
             enable_autosuggestions_setting: *editor_settings_handle
                 .as_ref(ctx)
@@ -2676,12 +3355,12 @@ impl Input {
             latest_buffer_operations: Vec::new(),
             deferred_remote_operations,
             shared_session_input_state: None,
-            
-            
+            shared_session_presence_manager: None,
+            prompt_suggestions_banner_state: None,
             has_prompt_suggestion_banner,
             was_intelligent_autosuggestion_accepted: false,
             last_intelligent_autosuggestion_result: None,
-            
+            next_command_model,
             last_user_block_completed: None,
             hoverable_handle: Default::default(),
             terminal_view_id,
@@ -2690,35 +3369,35 @@ impl Input {
             predict_am_queries_future_handle: None,
             attachment_chips: Default::default(),
             is_processing_attached_images: false,
-            
-            
-            
+            prompt_suggestions_view,
+            handoff_compose_state,
+            slash_command_model,
             inline_slash_commands_view,
-            
-            
-            
-            
-            
-            
+            cloud_mode_v2_slash_commands_view,
+            inline_conversation_menu_view,
+            inline_plan_menu_view,
+            inline_repos_menu_view,
+            inline_model_selector_view,
+            inline_profile_selector_view,
             inline_skill_selector_view,
             skill_selector_should_invoke: false,
-            
-            
+            user_query_menu_view,
+            rewind_menu_view,
             inline_history_menu_view,
-            
+            cloud_mode_v2_history_menu_view,
             inline_terminal_menu_positioner,
             cached_agent_mode_hint_text: None,
             is_editor_empty_on_last_edit: is_editor_empty,
             weak_view_handle: ctx.handle(),
-            
-            
-            
-            
-            
+            agent_status_view,
+            queued_prompts_panel,
+            agent_view_controller,
+            agent_input_footer,
+            agent_shortcut_view_model,
             ambient_agent_view_state,
             slash_command_data_source,
             cloud_mode_composer_slash_command_data_source,
-            
+            ephemeral_message_model,
             input_contents_before_prompt_chip_command: None,
             pending_shell_widget_handoff: None,
         };
@@ -2730,7 +3409,11 @@ impl Input {
             input.conn = Some(Arc::new(Mutex::new(conn)));
         }
 
-        {
+        if input.model.lock().shared_session_status().is_viewer() {
+            input.editor.update(ctx, |editor, ctx| {
+                editor.set_interaction_state(InteractionState::Selectable, ctx);
+            });
+        } else {
             input.set_zero_state_hint_text(ctx);
         }
 
@@ -2741,6 +3424,7 @@ impl Input {
         // Ambient wiring goes through the single setter path (`attach_ambient_agent_view_model`)
         // so construction and the lazy shared-session viewer attach share one implementation.
         if let Some(ambient_agent_view_model) = ambient_agent_view_model {
+            input.attach_ambient_agent_view_model(ambient_agent_view_model, ctx);
         }
         input
     }
@@ -2772,6 +3456,7 @@ impl Input {
     }
 
     fn update_ai_context_menu(&mut self, ctx: &mut ViewContext<Self>) {
+        let ai_input_model = self.ai_input_model.as_ref(ctx);
         let is_ai_input = ai_input_model.input_type().is_ai();
         self.check_and_update_ai_context_menu_disabled_state(ctx);
         self.editor.update(ctx, move |editor, ctx| {
@@ -2836,13 +3521,109 @@ impl Input {
             return false;
         }
 
+        // Scoped to an attached ambient live viewer, the case where unresolved eligibility
+        // would otherwise fall through to the ordinary `LiveRemoteVm` path.
+        let is_attached_ambient_viewer = {
+            let model = self.model.lock();
+            model.shared_session_status().is_active_viewer()
+                && (model.is_shared_ambient_agent_session()
+                    || self
+                        .ambient_agent_view_model()
+                        .is_some_and(|m| m.as_ref(ctx).is_ambient_agent()))
+        };
+        if self.block_submission_while_ambient_task_unresolved(
+            is_attached_ambient_viewer
+                .then(|| self.ambient_agent_task_id(ctx))
+                .flatten(),
+            ctx,
+        ) {
+            return true;
+        }
 
+        // Route by the shared source of truth. A live shared-session viewer forwards to the sharer
+        // (an ambient cloud run or a shared local session); the other arms cover panes that are not
+        // attached to a live session.
+        let ai_query_routing = {
+            let model = self.model.lock();
+            resolve_ai_query_routing(
+                self.terminal_view_id,
+                self.ambient_agent_view_model(),
+                &model,
+                ctx,
+            )
+        };
         match ai_query_routing {
-            
-            
-            
-            
-            
+            AIQueryRouting::Local => false,
+            AIQueryRouting::LiveRemoteVm {
+                is_executor: true, ..
+            } => {
+                // Returns false for local-action slash commands (e.g. /fork), which should still
+                // run on the viewer's own machine; the caller then proceeds to local submission.
+                self.submit_viewer_ai_query(ctx)
+            }
+            AIQueryRouting::LiveRemoteVm {
+                is_executor: false, ..
+            } => {
+                if self.model.lock().shared_session_status().is_active_viewer() {
+                    // Connected to the live session but without an executor role.
+                    log::warn!("Viewer tried to submit AI query without executor role");
+                    self.show_ephemeral_error_toast(
+                        "Cannot send queries as a read-only viewer.",
+                        ctx,
+                    );
+                } else {
+                    // The Oz run has a live execution this pane never attached to (a new execution
+                    // was started for the run while this pane was open from earlier), so there is
+                    // no live shared session to forward the prompt to.
+                    // TODO: instead of blocking, connect to the live shared session
+                    // and submit the prompt to the running remote VM. Or, auto close and reopen the link.
+                    self.show_ephemeral_error_toast(
+                        "This pane is out of date. Reopen the Oz session link in a new pane and try submitting again.",
+                        ctx,
+                    );
+                }
+                true
+            }
+            AIQueryRouting::NewCloudVm { task_id } => {
+                if FeatureFlag::HandoffCloudCloud.is_enabled() {
+                    let prompt = self.editor.as_ref(ctx).buffer_text(ctx).trim().to_owned();
+                    let pending_attachments = self
+                        .ai_context_model
+                        .as_ref(ctx)
+                        .pending_attachments()
+                        .to_vec();
+                    if Self::should_upload_cloud_followup_attachments(&pending_attachments) {
+                        self.freeze_input_in_loading_state(ctx);
+                        self.upload_files_then_submit_cloud_followup(
+                            task_id,
+                            prompt,
+                            pending_attachments,
+                            ctx,
+                        );
+                    } else {
+                        if !pending_attachments.is_empty() {
+                            log::warn!(
+                                "Cannot upload cloud follow-up attachments: CloudModeImageContext is disabled"
+                            );
+                        }
+                        ctx.emit(Event::SubmitCloudFollowup { prompt });
+                    }
+                } else {
+                    // Cloud-to-cloud follow-up is unavailable; block rather than run locally.
+                    self.show_ephemeral_error_toast(
+                        "This cloud conversation can't continue on your local machine.",
+                        ctx,
+                    );
+                }
+                true
+            }
+            AIQueryRouting::UnconnectedReadOnly => {
+                self.show_ephemeral_error_toast(
+                    "This cloud conversation can't continue on your local machine.",
+                    ctx,
+                );
+                true
+            }
         }
     }
 
@@ -2885,6 +3666,8 @@ impl Input {
 
 
     fn prefix_mode(&self, ctx: &AppContext) -> InputPrefixMode {
+        let is_handoff_active = self.handoff_compose_state.as_ref(ctx).is_active();
+        let ai_input_model = self.ai_input_model.as_ref(ctx);
         let is_shell_active =
             ai_input_model.is_input_type_locked() && !ai_input_model.input_type().is_ai();
 
@@ -2909,6 +3692,8 @@ impl Input {
             return;
         };
 
+        let handoff_compose_state = self.handoff_compose_state.clone();
+        let suggestion = suggest_handoff_environment(pwd, ctx);
         ctx.spawn(
             async move {
                 suggestion
@@ -3054,22 +3839,39 @@ impl Input {
                 return true;
             }
 
+            let environment_id = self
+                .handoff_compose_state
+                .as_ref(ctx)
+                .selected_environment_id()
+                .cloned();
+            let entry_point = self.handoff_compose_state.as_ref(ctx).entry_point();
             self.exit_cloud_handoff_compose_and_clear_prompt(ctx);
             ctx.dispatch_typed_action_deferred(WorkspaceAction::OpenLocalToCloudHandoffPane {
-                
+                launch: None,
                 environment_id,
-                
+                entry_point,
             });
             return true;
         }
 
+        let attachments = self.collect_cloud_launch_attachments(ctx);
+        let environment_id = self
+            .handoff_compose_state
+            .as_ref(ctx)
+            .selected_environment_id()
+            .cloned();
+        let entry_point = self.handoff_compose_state.as_ref(ctx).entry_point();
+        let launch = PendingCloudLaunch {
+            prompt,
+            attachments,
+        };
 
         self.exit_cloud_handoff_compose_and_clear_prompt(ctx);
 
         ctx.dispatch_typed_action_deferred(WorkspaceAction::OpenLocalToCloudHandoffPane {
-            
+            launch: Some(launch),
             environment_id,
-            
+            entry_point,
         });
         true
     }
@@ -3202,9 +4004,19 @@ impl Input {
                 });
             }
 
+            // Update AI context menu input mode based on current state
+            // Show AI categories if we're in AI mode OR if autodetection is enabled (not locked)
+            let ai_input_model = self.ai_input_model.as_ref(ctx);
             let is_ai_or_autodetect_mode =
                 ai_input_model.input_type().is_ai() || !ai_input_model.is_input_type_locked();
 
+            self.editor.update(ctx, |editor, ctx| {
+                if let Some(ai_context_menu) = editor.ai_context_menu() {
+                    ai_context_menu.update(ctx, |menu, ctx| {
+                        menu.set_input_mode(is_ai_or_autodetect_mode, ctx);
+                    });
+                }
+            });
 
             self.suggestions_mode_model.update(ctx, |m, ctx| {
                 m.set_mode(
@@ -3219,6 +4031,7 @@ impl Input {
             // Emit telemetry for @ menu opened
             let is_udi_enabled =
                 InputSettings::as_ref(ctx).is_universal_developer_input_enabled(ctx);
+            let current_input_mode = self.ai_input_model.as_ref(ctx).input_type();
         } else if self.suggestions_mode_model.as_ref(ctx).is_ai_context_menu() {
             self.close_ai_context_menu(ctx);
         }
@@ -3394,7 +4207,7 @@ impl Input {
         ctx: &mut ViewContext<Self>,
     ) {
         match event {
-            inline_history::InlineHistoryMenuEvent::NavigateToConversation { } => {
+            inline_history::InlineHistoryMenuEvent::NavigateToConversation { conversation_id } => {
                 if self
                     .suggestions_mode_model
                     .as_ref(ctx)
@@ -3406,6 +4219,13 @@ impl Input {
                     ctx.notify();
                 }
                 self.clear_buffer_and_reset_undo_stack(ctx);
+                self.agent_view_controller.update(ctx, |controller, ctx| {
+                    let _ = controller.try_enter_agent_view(
+                        Some(*conversation_id),
+                        AgentViewEntryOrigin::InlineHistoryMenu,
+                        ctx,
+                    );
+                });
             }
             inline_history::InlineHistoryMenuEvent::AcceptCommand { command, .. } => {
                 if self
@@ -3444,9 +4264,27 @@ impl Input {
                     editor.set_buffer_text_ignoring_undo(command, ctx);
                 });
 
+                // In fullscreen agent view, lock to Shell mode so the '!' indicator is
+                // rendered while cycling through shell command history.
+                let is_agent_view_fullscreen =
+                    self.agent_view_controller.as_ref(ctx).is_fullscreen();
                 self.ai_input_model.update(ctx, |ai_input_model, ctx| {
                     if is_agent_view_fullscreen {
+                        ai_input_model.set_input_config(
+                            InputConfig {
+                                input_type: InputType::Shell,
+                                is_locked: true,
+                            },
+                            false,
+                            Some(InputTypeAutoDetectionSource::FullscreenInlineHistoryCycling),
+                            ctx,
+                        );
                     } else {
+                        ai_input_model.set_input_type(
+                            InputType::Shell,
+                            Some(InputTypeAutoDetectionSource::HistorySelection),
+                            ctx,
+                        );
                     }
                 });
             }
@@ -3455,6 +4293,13 @@ impl Input {
                     editor.set_buffer_text_ignoring_undo(query_text, ctx);
                 });
 
+                self.ai_input_model.update(ctx, |ai_input_model, ctx| {
+                    ai_input_model.set_input_type(
+                        InputType::AI,
+                        Some(InputTypeAutoDetectionSource::HistorySelection),
+                        ctx,
+                    );
+                });
             }
             inline_history::InlineHistoryMenuEvent::SelectConversation => {
                 self.editor.update(ctx, |editor, ctx| {
@@ -3574,6 +4419,8 @@ impl Input {
             return;
         }
 
+        // Don't open inline history menu if a chip menu or model selector is already open
+        let agent_footer = self.agent_input_footer.as_ref(ctx);
         if self.prompt_render_helper.has_open_chip_menu(ctx)
             || agent_footer.has_open_chip_menu(ctx)
             || agent_footer.is_model_selector_open(ctx)
@@ -3581,10 +4428,11 @@ impl Input {
             return;
         }
 
+        let original_input_config = self.ai_input_model.as_ref(ctx).input_config();
         self.suggestions_mode_model.update(ctx, |m, ctx| {
             m.set_mode(
                 InputSuggestionsMode::InlineHistoryMenu {
-                    
+                    original_input_config: Some(original_input_config),
                 },
                 ctx,
             );
@@ -3702,6 +4550,7 @@ impl Input {
         filename_arg: Option<String>,
         ctx: &mut ViewContext<Self>,
     ) {
+        let history = BlocklistAIHistoryModel::handle(ctx);
         let Some(conversation) = history
             .as_ref(ctx)
             .active_conversation(self.terminal_view_id)
@@ -3721,7 +4570,45 @@ impl Input {
             .map(str::to_owned);
         let conversation_title = conversation.title();
 
+        let action_model = self.ai_action_model.as_ref(ctx);
         let conversation_text = conversation.export_to_markdown(Some(action_model));
+        match export_conversation_markdown(
+            current_directory.as_deref(),
+            filename_arg.as_deref(),
+            conversation_title.as_deref(),
+            &conversation_text,
+        ) {
+            Ok(export) => {
+                let window_id = ctx.window_id();
+                let display_path = export.path().display().to_string();
+                ToastStack::handle(ctx).update(ctx, move |toast_stack, ctx| {
+                    if export.overwrote_existing() {
+                        let toast = DismissibleToast::default(format!(
+                            "File {display_path} already exists and will be overwritten"
+                        ));
+                        toast_stack.add_ephemeral_toast(toast, window_id, ctx);
+                    }
+                    let toast = DismissibleToast::default(format!(
+                        "Conversation exported to {display_path}"
+                    ));
+                    toast_stack.add_ephemeral_toast(toast, window_id, ctx);
+                });
+            }
+            Err(error) => {
+                let user_message = error.user_message();
+                let path = error.path().to_path_buf();
+
+                log::error!(
+                    "Failed to write conversation to file {}: {error}",
+                    path.display()
+                );
+                let window_id = ctx.window_id();
+                ToastStack::handle(ctx).update(ctx, move |toast_stack, ctx| {
+                    let toast = DismissibleToast::default(user_message);
+                    toast_stack.add_ephemeral_toast(toast, window_id, ctx);
+                });
+            }
+        }
         self.editor.update(ctx, |editor, ctx| {
             editor.clear_buffer(ctx);
         });
@@ -3729,16 +4616,28 @@ impl Input {
     /// When the active conversation is changed, the number of attached images may exceed the
     /// limit of images for a conversation
     pub fn remove_excess_images(&mut self, ctx: &mut ViewContext<Self>) {
+        let num_images_attached = self.ai_context_model.as_ref(ctx).pending_images().len();
 
         let Some(conversation) = self.ai_context_model.as_ref(ctx).selected_conversation(ctx)
         else {
             return;
         };
 
+        let num_images_in_conversation = conversation
+            .get_root_task()
+            .into_iter()
+            .flat_map(|task| {
+                task.all_contexts()
+                    .filter(|context| matches!(context, AIAgentContext::Image(_)))
+            })
+            .count();
 
         let excess_images = (num_images_in_conversation + num_images_attached)
             .saturating_sub(MAX_IMAGES_PER_CONVERSATION);
 
+        let images_removed = self.ai_context_model.update(ctx, |context_model, ctx| {
+            context_model.remove_last_pending_images(excess_images, ctx)
+        });
 
         if images_removed > 0 {
             let window_id = ctx.window_id();
@@ -3756,18 +4655,39 @@ impl Input {
     }
 
     pub fn update_image_context_options(&mut self, ctx: &mut ViewContext<Self>) {
+        let ai_input_model = self.ai_input_model.as_ref(ctx);
 
+        let llm_prefs = LLMPreferences::as_ref(ctx);
 
         let scope =
             ResolvedTeamScope::from_scope(&UserWorkspaces::as_ref(ctx).team_context_for_view(ctx));
         let vision_supported = llm_prefs.vision_supported(&scope, ctx, Some(self.terminal_view_id));
 
+        let num_images_attached = self.ai_context_model.as_ref(ctx).pending_images().len();
 
+        let conversation = self.ai_context_model.as_ref(ctx).selected_conversation(ctx);
 
+        let num_images_in_conversation = conversation
+            .and_then(|conversation| conversation.get_root_task())
+            .into_iter()
+            .flat_map(|task| {
+                task.all_contexts()
+                    .filter(|context| matches!(context, AIAgentContext::Image(_)))
+            })
+            .count();
 
         // Image context is available whenever the feature flag is enabled and we're in AI input
         // mode, including cloud mode
-        let image_context_options = {
+        let image_context_options = if FeatureFlag::ImageAsContext.is_enabled()
+            && matches!(ai_input_model.input_type(), InputType::AI)
+        {
+            ImageContextOptions::Enabled {
+                unsupported_model: !vision_supported,
+                is_processing_attached_images: self.is_processing_attached_images,
+                num_images_attached,
+                num_images_in_conversation,
+            }
+        } else {
             ImageContextOptions::Disabled
         };
 
@@ -4042,15 +4962,84 @@ impl Input {
     // enabled (the feature flag, not the specific AI input mode). This method ensures that hint text
     // is cached when needed for new conversations.
     fn agent_mode_hint_text(&mut self, app: &AppContext) -> String {
+        let input_model = self.ai_input_model.as_ref(app);
         let is_udi_enabled = InputSettings::as_ref(app).is_universal_developer_input_enabled(app);
+        let selected_conversation_id = self
+            .ai_context_model
+            .as_ref(app)
+            .selected_conversation_id(app);
+        let is_queue_next_prompt_enabled = FeatureFlag::QueueSlashCommand.is_enabled()
+            && selected_conversation_id.is_some_and(|conversation_id| {
+                let terminal_model = self.model.lock();
+                QueuedQueryModel::as_ref(app).is_queue_next_prompt_enabled(
+                    conversation_id,
+                    terminal_model.block_list().active_block(),
+                    app,
+                )
+            });
 
         match (
             input_model.input_type(),
             input_model.should_run_input_autodetection(app),
         ) {
-            
-            
-            
+            (InputType::Shell, false) => {
+                AGENT_MODE_AI_DISABLED_AUTODETECTION_DISABLED_HINT_TEXT.to_owned()
+            }
+            (InputType::Shell, true) => {
+                // Ensure hint text is cached for new conversations
+                get_stable_agent_mode_hint_text(&mut self.cached_agent_mode_hint_text).to_owned()
+            }
+            (InputType::AI, _) => {
+                if let Some(conversation) =
+                    self.ai_context_model.as_ref(app).selected_conversation(app)
+                    && conversation.is_child_agent_conversation()
+                {
+                    let agent_name = conversation.agent_name().unwrap_or("child");
+                    if conversation.status().is_in_progress() {
+                        if is_queue_next_prompt_enabled {
+                            return format!("Queue a follow up for the {agent_name} agent");
+                        }
+                        return format!("Steer the {agent_name} agent");
+                    }
+                    return format!("Ask the {agent_name} agent a follow up");
+                }
+
+                // Follow the `agent_indicator` pattern (see `app/src/tab.rs`):
+                //  * `None` (no conversation, empty, passive, or untitled) => new conversation => "Warp anything"
+                //  * `InProgress`                                           => agent running    => "Steer"
+                //  * Any other status                                       => finished         => "Ask a follow up"
+                match self
+                    .ai_context_model
+                    .as_ref(app)
+                    .selected_conversation_status_for_hint(app)
+                {
+                    Some(status) if status.is_in_progress() => {
+                        if is_queue_next_prompt_enabled {
+                            if is_udi_enabled {
+                                AGENT_MODE_AI_ENABLED_QUEUE_HINT_TEXT_UDI.to_owned()
+                            } else {
+                                AGENT_MODE_AI_ENABLED_QUEUE_HINT_TEXT_CLASSIC.to_owned()
+                            }
+                        } else if is_udi_enabled {
+                            AGENT_MODE_AI_ENABLED_STEER_HINT_TEXT_UDI.to_owned()
+                        } else {
+                            AGENT_MODE_AI_ENABLED_STEER_HINT_TEXT_CLASSIC.to_owned()
+                        }
+                    }
+                    Some(_) => {
+                        if is_udi_enabled {
+                            AGENT_MODE_AI_ENABLED_FOLLOW_UP_HINT_TEXT_UDI.to_owned()
+                        } else {
+                            AGENT_MODE_AI_ENABLED_FOLLOW_UP_HINT_TEXT_CLASSIC.to_owned()
+                        }
+                    }
+                    None => {
+                        // Ensure hint text is cached for new conversations
+                        get_stable_agent_mode_hint_text(&mut self.cached_agent_mode_hint_text)
+                            .to_owned()
+                    }
+                }
+            }
         }
     }
 
@@ -4669,6 +5658,7 @@ impl Input {
         preserve_input: bool,
         ctx: &mut ViewContext<Self>,
     ) -> bool {
+        let shared_session_status = self.model.lock().shared_session_status().clone();
         if shared_session_status.is_sharer_or_viewer() && !shared_session_status.is_share_pending()
         {
             // If this is a viewer who isn't also an executor, they should not
@@ -4763,6 +5753,12 @@ impl Input {
             return false;
         }
 
+        // Save the zero state next command state before clearing it.
+        let zerostate_next_command_suggestion_info = self
+            .next_command_model
+            .as_ref(ctx)
+            .get_zero_state_suggestion_info()
+            .cloned();
         // Clear the auto-suggestion in the editor, so the height of
         // the input box is not inaccurate for its contents. Since we
         // we adjust the height of the long running block to be the same
@@ -4785,6 +5781,9 @@ impl Input {
                 editor.clear_all_placeholder_text();
                 ctx.notify();
             });
+            self.next_command_model.update(ctx, |model, _| {
+                model.clear_state();
+            });
         }
 
         let home_dir = prompt::home_dir_for_block(
@@ -4797,6 +5796,8 @@ impl Input {
             .active_block_mut()
             .set_home_dir(home_dir);
 
+        // Record whether NLD was overridden (input type manually locked) at submission time.
+        let nld_overridden = self.ai_input_model.as_ref(ctx).is_input_type_locked();
         self.model
             .lock()
             .block_list_mut()
@@ -4811,6 +5812,31 @@ impl Input {
             .active_block()
             .has_received_precmd()
         {
+            // Skip any empty blocks created by the user. Keep the last zero-state autosuggestion
+            // until the user executes a command.
+            if !command.is_empty()
+                && let Some(ZeroStateSuggestionInfo {
+                    request,
+                    response,
+                    is_from_ai,
+                    history_based_autosuggestion_state,
+                    request_duration_ms,
+                }) = zerostate_next_command_suggestion_info
+            {
+                self.last_intelligent_autosuggestion_result =
+                    Some(IntelligentAutosuggestionResult {
+                        was_suggestion_accepted: self.was_intelligent_autosuggestion_accepted,
+                        is_from_ai,
+                        predicted_command: response.most_likely_action.clone(),
+                    });
+
+                let should_collect_ugc = should_collect_ai_ugc_telemetry(
+                    ctx,
+                    PrivacySettings::as_ref(ctx).is_telemetry_enabled,
+                );
+            }
+            // Reset state for whether the user accepted the intelligent autosuggestion.
+            self.was_intelligent_autosuggestion_accepted = false;
 
             self.tips_completed.update(ctx, |tips, ctx| {
                 mark_feature_used_and_write_to_user_defaults(
@@ -5446,20 +6472,55 @@ impl Input {
     }
 
     fn editor_up(&mut self, ctx: &mut ViewContext<Self>) {
+        if self.should_show_auth_secret_ftux(ctx) {
+            if let Some(ftux_view) = self.auth_secret_ftux_view().cloned() {
+                ftux_view.update(ctx, |view, ctx| {
+                    view.select_previous_in_dropdown(ctx);
+                });
+            }
+            return;
+        }
 
+        if let Some(selector) = self.auth_secret_selector()
+            && selector.as_ref(ctx).is_menu_open()
+        {
+            let selector = selector.clone();
+            selector.update(ctx, |selector, ctx| {
+                selector.select_previous(ctx);
+            });
+            return;
+        }
 
         if self.is_editing_queued_prompt(ctx) {
             return;
         }
 
+        // History and input suggestions are not available for
+        // read-only viewers in a shared session
+        if self.model.lock().shared_session_status().is_reader() {
+            return;
+        }
 
         // For some input suggestion modes, the menu handles its own actions.
         let handled = match self.suggestions_mode_model.as_ref(ctx).mode() {
             InputSuggestionsMode::AIContextMenu { .. } => {
+                self.editor.update(ctx, |editor, ctx| {
+                    if let Some(ai_context_menu) = editor.ai_context_menu() {
+                        ai_context_menu.update(ctx, |menu, ctx| {
+                            menu.handle_action(&AIContextMenuAction::Prev, ctx);
+                        });
+                    }
+                });
                 true
             }
             InputSuggestionsMode::SlashCommands => {
-                {
+                if self.is_cloud_mode_input_v2_composing(ctx) {
+                    if let Some(view) = self.cloud_mode_v2_slash_commands_view.clone() {
+                        view.update(ctx, |view, ctx| {
+                            view.select_up(ctx);
+                        });
+                    }
+                } else {
                     self.inline_slash_commands_view.update(ctx, |view, ctx| {
                         view.select_up(ctx);
                     });
@@ -5467,24 +6528,39 @@ impl Input {
                 true
             }
             InputSuggestionsMode::ConversationMenu => {
+                self.inline_conversation_menu_view.update(ctx, |view, ctx| {
+                    view.select_up(ctx);
+                });
                 true
             }
             InputSuggestionsMode::UserQueryMenu {
                 action: UserQueryMenuAction::ForkFrom,
                 ..
             } => {
+                self.user_query_menu_view.update(ctx, |view, ctx| {
+                    view.select_up(ctx);
+                });
                 true
             }
             InputSuggestionsMode::UserQueryMenu {
                 action: UserQueryMenuAction::Rewind,
                 ..
             } => {
+                self.rewind_menu_view.update(ctx, |view, ctx| {
+                    view.select_up(ctx);
+                });
                 true
             }
             InputSuggestionsMode::ModelSelector => {
+                self.inline_model_selector_view.update(ctx, |view, ctx| {
+                    view.select_up(ctx);
+                });
                 true
             }
             InputSuggestionsMode::ProfileSelector => {
+                self.inline_profile_selector_view.update(ctx, |view, ctx| {
+                    view.select_up(ctx);
+                });
                 true
             }
             InputSuggestionsMode::SkillMenu => {
@@ -5498,9 +6574,15 @@ impl Input {
                 true
             }
             InputSuggestionsMode::IndexedReposMenu => {
+                self.inline_repos_menu_view.update(ctx, |view, ctx| {
+                    view.select_up(ctx);
+                });
                 true
             }
             InputSuggestionsMode::PlanMenu { .. } => {
+                self.inline_plan_menu_view.update(ctx, |view, ctx| {
+                    view.select_up(ctx);
+                });
                 true
             }
             InputSuggestionsMode::HistoryUp { .. }
@@ -5533,7 +6615,9 @@ impl Input {
                 return;
             }
 
-            let history = {
+            let history = if self.model.lock().shared_session_status().is_executor() {
+                self.shared_session_history(ctx)
+            } else {
                 self.collate_ai_and_command_history(ctx)
             };
             let original_buffer = self.editor.as_ref(ctx).buffer_text(ctx);
@@ -5545,13 +6629,15 @@ impl Input {
                 });
 
             let original_cursor_point = self.editor.as_ref(ctx).single_cursor_to_point(ctx);
+            let original_input_type = self.ai_input_model.as_ref(ctx).input_type();
+            let original_input_was_locked = self.ai_input_model.as_ref(ctx).is_input_type_locked();
             self.suggestions_mode_model.update(ctx, |m, ctx| {
                 m.set_mode(
                     InputSuggestionsMode::HistoryUp {
                         original_buffer,
                         original_cursor_point,
                         search_mode: HistorySearchMode::Prefix,
-                        
+                        original_input_type,
                         original_input_was_locked,
                     },
                     ctx,
@@ -5584,6 +6670,7 @@ impl Input {
             // we should not restore/revert the changes to the input on-dismiss,
             // unless we parked a prompt to search (then we restore that prompt).
             InputSuggestionsMode::ModelSelector => {
+                let view = self.inline_model_selector_view.as_ref(ctx);
                 view.prompt_parked_for_search() || view.filter_results_by_input()
             }
             _ => true,
@@ -5593,6 +6680,7 @@ impl Input {
     fn editor_escape(&mut self, ctx: &mut ViewContext<Self>) {
         let vim_mode = self.editor.as_ref(ctx).vim_mode(ctx);
         let has_attached_context = {
+            let context_model = self.ai_context_model.as_ref(ctx);
             !context_model.pending_context_block_ids().is_empty()
                 || context_model.pending_context_selected_text().is_some()
         };
@@ -5649,10 +6737,21 @@ impl Input {
             self.editor.update(ctx, |editor, editor_ctx| {
                 editor.handle_action(&EditorAction::VimEscape, editor_ctx);
             });
+        } else if FeatureFlag::AgentView.is_enabled()
+            && self.agent_view_controller.as_ref(ctx).is_active()
+            && has_attached_context
+        {
+            self.clear_attached_context(ctx);
         } else {
             if FeatureFlag::AgentView.is_enabled()
-                {
-                
+                && !self.agent_view_controller.as_ref(ctx).is_fullscreen()
+            {
+                if self.ai_input_model.as_ref(ctx).is_ai_input_enabled() {
+                    // This implies the contents of the terminal input are autodetected as an agent
+                    // prompt; overrides the autodetection by explicitly setting input mode back to
+                    // terminal.
+                    self.set_input_mode_terminal(false, ctx);
+                }
             } else {
                 self.set_input_mode_natural_language_detection(ctx);
             }
@@ -5763,6 +6862,9 @@ impl Input {
     fn maybe_generate_autosuggestion(&mut self, ctx: &mut ViewContext<Self>) {
         let editor = self.editor.as_ref(ctx);
 
+        let should_generate_autosuggestion = !editor.active_autosuggestion()
+            && self.enable_autosuggestions_setting
+            && !self.ai_input_model.as_ref(ctx).is_ai_input_enabled();
 
         if should_generate_autosuggestion {
             let buffer_text = editor.buffer_text(ctx);
@@ -5788,13 +6890,40 @@ impl Input {
         };
         self.abort_latest_autosuggestion_future();
 
-        
+        if FeatureFlag::PartialNextCommandSuggestions.is_enabled() && is_next_command_enabled(ctx) {
+            let Some(session) = self.active_session(ctx) else {
+                return;
+            };
+            let context = execution_context_for_session(&session);
+            if let Some(last_user_block_completed) =
+                completer_data.last_user_block_completed.clone()
+            {
+                self.next_command_model.update(ctx, |model, ctx| {
+                    model.generate_next_command_suggestion_with_prefix(
+                        Some(buffer_text),
+                        last_user_block_completed,
+                        context,
+                        completer_data,
+                        None,
+                        None,
+                        ctx,
+                    );
+                });
+                return;
+            }
+        }
 
         let completion_context = completer_data.completion_session_context(ctx);
         let completion_session = completion_context
             .as_ref()
             .map(|completion_context| completion_context.session.clone());
 
+        let reverse_chronological_potential_autosuggestions =
+            NextCommandModel::get_reverse_chronological_potential_autosuggestions(
+                &buffer_text,
+                &completer_data,
+                ctx,
+            );
 
         let session_env_vars = self.sessions.read(ctx, |sessions, _| {
             sessions.get_env_vars_for_session(session_id)
@@ -5839,6 +6968,17 @@ impl Input {
                         && let Some((last_command, last_serialized_block)) =
                             &last_user_block_completed_data
                     {
+                        let similar_history_contexts = {
+                            let mut conn = conn.lock();
+                            NextCommandModel::get_similar_history_context(
+                                &mut conn,
+                                last_command,
+                                &last_serialized_block.pwd,
+                                last_serialized_block.exit_code,
+                                last_serialized_block.shell_host.as_ref(),
+                                0,
+                            )
+                        };
                         if !similar_history_contexts.is_empty() {
                             let mut history_next_command_counts = counter::Counter::<String>::new();
                             // Find the most likely next command after a similar context, out of those that have a matching prefix and aren't ignored.
@@ -5858,11 +6998,43 @@ impl Input {
                             for (most_likely_next_command, _) in
                                 history_next_command_counts.k_most_common_ordered(5)
                             {
-                                
+                                if is_command_valid(
+                                    &most_likely_next_command,
+                                    completion_context.as_ref(),
+                                    session_env_vars.as_ref(),
+                                )
+                                .await
+                                {
+                                    return AutoSuggestionResult {
+                                        buffer_text,
+                                        autosuggestion_result: Some(
+                                            most_likely_next_command.clone(),
+                                        ),
+                                    };
+                                }
                             }
                         }
                     }
 
+                    // If we have no suggestion from similar historical context, fallback to the most recent
+                    // command with a matching prefix run in the same pwd (if exists, otherwise just most recent command anywhere with matching prefix).
+                    for reverse_chronological_command in
+                        reverse_chronological_potential_autosuggestions.unwrap_or_default()
+                    {
+                        if !ignored_suggestions.contains(&reverse_chronological_command.command)
+                            && is_command_valid(
+                                &reverse_chronological_command.command,
+                                completion_context.as_ref(),
+                                session_env_vars.as_ref(),
+                            )
+                            .await
+                        {
+                            return AutoSuggestionResult {
+                                buffer_text,
+                                autosuggestion_result: Some(reverse_chronological_command.command),
+                            };
+                        }
+                    }
 
                     // If we have no command anywhere in history with a matching prefix, fallback to the first completer result.
                     let Some(completion_context) = completion_context else {
@@ -6157,6 +7329,7 @@ impl Input {
 
     /// Helper function to replace "@" symbol and filter text with new text
     pub(super) fn replace_at_symbol_with_text(&mut self, text: &str, ctx: &mut ViewContext<Self>) {
+        let is_ai_mode = self.ai_input_model.as_ref(ctx).is_ai_input_enabled();
 
         // Capture the at_symbol_position before it might be cleared
         let at_symbol_position = if let InputSuggestionsMode::AIContextMenu {
@@ -6227,6 +7400,7 @@ impl Input {
 
         self.check_slash_menu_disabled_state(ctx);
 
+        let is_ai_input_enabled = self.ai_input_model.as_ref(ctx).is_ai_input_enabled();
 
         if Self::is_nl_ai_autosuggestion_triggering_event(event)
             && FeatureFlag::PredictAMQueries.is_enabled()
@@ -6284,6 +7458,7 @@ impl Input {
                     });
                 }
 
+                let is_ai_input_enabled = self.ai_input_model.as_ref(ctx).is_ai_input_enabled();
 
                 let mut short_circuit_highlighting = false;
                 let mut check_alias_expansion = false;
@@ -6333,6 +7508,11 @@ impl Input {
                 if AISettings::as_ref(ctx).is_any_ai_enabled(ctx) && edit_origin.is_user() {
                     let buffer_text = self.buffer_text(ctx);
                     if Self::buffer_contains_attachment_patterns(&buffer_text) {
+                        self.ensure_agent_mode_for_ai_features(
+                            false,
+                            Some(InputTypeAutoDetectionSource::AttachmentForcedAi),
+                            ctx,
+                        );
                     }
                 }
 
@@ -6351,9 +7531,19 @@ impl Input {
                         );
                     });
 
+                    // Update AI context menu input mode based on current state
+                    // Show AI categories if we're in AI mode OR if autodetection is enabled (not locked)
+                    let ai_input_model = self.ai_input_model.as_ref(ctx);
                     let is_ai_or_autodetect_mode = ai_input_model.input_type().is_ai()
                         || !ai_input_model.is_input_type_locked();
 
+                    self.editor.update(ctx, |editor, ctx| {
+                        if let Some(ai_context_menu) = editor.ai_context_menu() {
+                            ai_context_menu.update(ctx, |menu, ctx| {
+                                menu.set_input_mode(is_ai_or_autodetect_mode, ctx);
+                            });
+                        }
+                    });
 
                     ctx.notify();
                 }
@@ -6376,7 +7566,14 @@ impl Input {
                     if cursor_pos == *at_symbol_position + 1
                         && *edit_origin == EditOrigin::UserInitiated
                     {
-                        }
+                        self.editor.update(ctx, |editor, ctx| {
+                            if let Some(ai_context_menu) = editor.ai_context_menu() {
+                                ai_context_menu.update(ctx, |menu, ctx| {
+                                    menu.reset_menu_state(ctx);
+                                });
+                            }
+                        });
+                    }
                 }
 
                 if check_alias_expansion {
@@ -6392,25 +7589,45 @@ impl Input {
                     .is_inline_menu_open();
 
                 // NLD autodetection is irrelevant in cloud mode v2 — the input is always AI.
-                let should_run_ai_input_detection = {
+                let should_run_ai_input_detection = if self.is_cloud_mode_input_v2_composing(ctx) {
+                    false
+                } else {
                     match edit_origin {
                         // Edits made by the local user should trigger autodetection, if
                         // it is enabled.
                         EditOrigin::UserInitiated
                         | EditOrigin::UserTyped
                         | EditOrigin::SyncedTerminalInput => {
-                            false
+                            !is_inline_menu_open
+                                && self
+                                    .ai_input_model
+                                    .as_ref(ctx)
+                                    .should_run_input_autodetection(ctx)
                         }
                         // Remote edits from shared session viewers should trigger autodetection
                         // on the sharer's side, so that the sharer's input mode adjusts as viewers type.
                         EditOrigin::RemoteEdit => {
-                            false
+                            let is_sharer = self.model.lock().shared_session_status().is_sharer();
+                            !is_inline_menu_open
+                                && is_sharer
+                                && self
+                                    .ai_input_model
+                                    .as_ref(ctx)
+                                    .should_run_input_autodetection(ctx)
                         }
                         // System edits should never trigger autodetection.
                         EditOrigin::SystemEdit => false,
                     }
                 };
 
+                // Abort any autodetection work on the old buffer state.
+                self.ai_input_model.update(ctx, |controller, _| {
+                    controller.abort_in_progress_detection();
+                });
+                // Abort any inflight request to generate a Next Command suggestion.
+                self.next_command_model.update(ctx, |model, _| {
+                    model.abort_inflight_request();
+                });
 
                 if self.should_apply_decorations(ctx)
                     || should_run_ai_input_detection
@@ -6433,7 +7650,22 @@ impl Input {
                     }
                 }
 
+                if AISettings::as_ref(ctx).is_any_ai_enabled(ctx)
+                    && *InputSettings::as_ref(ctx).enable_ai_command_search_hash_trigger
+                    && self.editor_starts_with_command_search_trigger(ctx)
+                    && *edit_origin == EditOrigin::UserTyped
+                    && !self.ai_input_model.as_ref(ctx).is_ai_input_enabled()
+                {
+                    // If last buffer didn't start with '#' and current buffer does,
+                    // then show command search.
+                    let last_buffer_text = self.editor.as_ref(ctx).last_buffer_text(ctx);
+                    if !last_buffer_text.starts_with(AI_COMMAND_SEARCH_TRIGGER) {
+                        self.show_ai_command_search(ctx);
+                    }
+                    ctx.notify();
+                }
 
+                let is_input_mode_locked = self.ai_input_model.as_ref(ctx).is_input_type_locked();
                 let buffer_text = self.buffer_text(ctx);
 
                 // If the last buffer didn't start with the AI input prefix and the current buffer does, then enable AI input.
@@ -6459,8 +7691,27 @@ impl Input {
                                     editor_view.buffer_text(ctx).is_empty()
                                 });
 
+                            self.ai_input_model.update(ctx, |ai_input_model, ctx| {
+                                ai_input_model.set_input_config(
+                                    InputConfig {
+                                        input_type: InputType::AI,
+                                        is_locked: true,
+                                    },
+                                    is_input_buffer_empty,
+                                    Some(InputTypeAutoDetectionSource::AgentModePrefix),
+                                    ctx,
+                                );
+                            });
                         }
                     } else if buffer_text.is_empty() && is_input_mode_locked {
+                        self.ai_input_model.update(ctx, |input_model, ctx| {
+                            input_model.set_input_config_for_classic_mode(
+                                input_model
+                                    .input_config()
+                                    .unlocked_if_autodetection_enabled(false, ctx),
+                                ctx,
+                            );
+                        });
                     }
 
                     ctx.notify();
@@ -6471,10 +7722,50 @@ impl Input {
                     && buffer_text.is_empty()
                     && self.prefix_mode(ctx) != InputPrefixMode::CloudHandoff
                 {
+                    let last_buffer_text = self.editor.as_ref(ctx).last_buffer_text(ctx);
+                    let was_shell_mode_prefix_stripped =
+                        last_buffer_text == TERMINAL_INPUT_PREFIX && buffer_text.is_empty();
+
+                    let is_fullscreen_agent_view_active =
+                        self.agent_view_controller.as_ref(ctx).is_fullscreen();
+                    let current_input_config = self.ai_input_model.as_ref(ctx).input_config();
+
+                    // We should re-enable autodetection if the user overrode an autodetection
+                    // result:
+                    // * In agent view, this means the user overrode a mis-classified shell command
+                    //   to be an agent prompt.
+                    // * In terminal view, this eans the user overrode a mis-classified agent prompt
+                    //   to a terminal command.
+                    let is_cli_agent_input_open =
+                        CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id);
+                    let should_reenable_autodetection = (ai_settings
+                        .is_ai_autodetection_enabled(ctx)
+                        && is_fullscreen_agent_view_active
+                        && current_input_config.is_ai()
+                        && current_input_config.is_locked
+                        && !was_shell_mode_prefix_stripped)
+                        || (ai_settings.is_nld_in_terminal_enabled(ctx)
+                            && !self.agent_view_controller.as_ref(ctx).is_active()
+                            && !is_cli_agent_input_open
+                            && current_input_config.is_shell()
+                            && current_input_config.is_locked);
+                    if should_reenable_autodetection {
+                        self.ai_input_model.update(ctx, |input_model, ctx| {
+                            input_model.enable_autodetection(input_model.input_type(), ctx);
+                        });
+                        ctx.notify();
                     }
+                }
 
                 // If the last buffer didn't start with the terminal input prefix and the current buffer does, then enable terminal input and lock it.
                 let is_locked_shell_mode = !is_ai_input_enabled && is_input_mode_locked;
+                let is_agent_view_active = self.agent_view_controller.as_ref(ctx).is_active();
+                let is_agent_in_control_or_tagged_in = self
+                    .model
+                    .lock()
+                    .block_list()
+                    .active_block()
+                    .is_agent_in_control_or_tagged_in();
                 let is_cli_agent_bash_mode_input_open = CLIAgentSessionsModel::as_ref(ctx)
                     .session(self.terminal_view_id)
                     .is_some_and(|s| {
@@ -6508,6 +7799,17 @@ impl Input {
                                     editor_view.buffer_text(ctx).is_empty()
                                 });
 
+                            self.ai_input_model.update(ctx, |ai_input_model, ctx| {
+                                ai_input_model.set_input_config(
+                                    InputConfig {
+                                        input_type: InputType::Shell,
+                                        is_locked: true,
+                                    },
+                                    is_input_buffer_empty,
+                                    Some(InputTypeAutoDetectionSource::ShellPrefix),
+                                    ctx,
+                                );
+                            });
                         }
                     }
                     ctx.notify();
@@ -6691,7 +7993,14 @@ impl Input {
                         // User query menu handles its own state
                     }
                     InputSuggestionsMode::InlineHistoryMenu { .. } => {
-                        let mismatched = {
+                        let mismatched = if self.is_cloud_mode_input_v2_composing(ctx) {
+                            self.cloud_mode_v2_history_menu_view
+                                .as_ref()
+                                .and_then(|view| view.as_ref(ctx).selected_query_text(ctx))
+                                .is_some_and(|selected_text| {
+                                    selected_text != self.editor.as_ref(ctx).buffer_text(ctx)
+                                })
+                        } else {
                             self.inline_history_menu_view
                                 .as_ref(ctx)
                                 .model()
@@ -6718,11 +8027,22 @@ impl Input {
                 }
             }
             EditorEvent::BufferReplaced => {
+                let ai_input_model = self.ai_input_model.as_ref(ctx);
                 if FeatureFlag::AgentMode.is_enabled()
                     && AISettings::as_ref(ctx).is_any_ai_enabled(ctx)
                     && !ai_input_model.is_ai_input_enabled()
                     && ai_input_model.is_input_type_locked()
                 {
+                    // If this edit effectively emptied the buffer and we're in shell mode,
+                    // unlock the input so autodetection can kick in.
+                    self.ai_input_model.update(ctx, |input_model, ctx| {
+                        input_model.set_input_config_for_classic_mode(
+                            input_model
+                                .input_config()
+                                .unlocked_if_autodetection_enabled(false, ctx),
+                            ctx,
+                        );
+                    });
                     ctx.notify();
                 }
             }
@@ -6849,6 +8169,14 @@ impl Input {
                     AutosuggestionType::Command {
                         was_intelligent_autosuggestion,
                     } => {
+                        // Switch to shell input mode but preserve current lock state when accepting a command autosuggestion.
+                        self.ai_input_model.update(ctx, |input_model, ctx| {
+                            input_model.set_input_type(
+                                InputType::Shell,
+                                Some(InputTypeAutoDetectionSource::CommandAutosuggestionAccepted),
+                                ctx,
+                            );
+                        });
                         if *was_intelligent_autosuggestion {
                             self.was_intelligent_autosuggestion_accepted = true;
                         } else {
@@ -6885,6 +8213,18 @@ impl Input {
                         if *was_intelligent_autosuggestion {
                             self.was_intelligent_autosuggestion_accepted = true;
                         }
+                        // Switch to AI input mode but preserve current lock state when accepting an Agent Mode query autosuggestion.
+                        self.enter_ai_mode(
+                            Some(InputTypeAutoDetectionSource::AgentQueryAutosuggestionAccepted),
+                            ctx,
+                        );
+                        self.ai_context_model.update(ctx, |context_model, ctx| {
+                            context_model.set_pending_context_block_ids(
+                                context_block_ids.clone(),
+                                true,
+                                ctx,
+                            )
+                        });
                     }
                 };
             }
@@ -6910,6 +8250,13 @@ impl Input {
                 // If the AI context menu is open and we're at the end of the buffer,
                 // make right arrow act like enter and select the current item
                 if self.suggestions_mode_model.as_ref(ctx).is_ai_context_menu() {
+                    self.editor.update(ctx, |editor, ctx| {
+                        if let Some(ai_context_menu) = editor.ai_context_menu() {
+                            ai_context_menu.update(ctx, |menu, ctx| {
+                                menu.select_current_item(ctx);
+                            });
+                        }
+                    });
                 }
             }
             EditorEvent::Enter => self.input_enter(ctx),
@@ -6919,12 +8266,43 @@ impl Input {
             EditorEvent::CtrlC { cleared_buffer_len } => {
                 self.close_input_suggestions(/*should_focus_input=*/ true, ctx);
 
+                self.ai_input_model.update(ctx, |ai_input_model, ctx| {
+                    ai_input_model.set_input_config_for_classic_mode(
+                        InputConfig {
+                            input_type: InputType::Shell,
+                            is_locked: true,
+                        }
+                        .unlocked_if_autodetection_enabled(false, ctx),
+                        ctx,
+                    );
+                });
                 ctx.emit(Event::CtrlC {
                     cleared_buffer_len: *cleared_buffer_len,
                 });
             }
             EditorEvent::DeleteAllLeft => {
-                
+                if self.ai_input_model.as_ref(ctx).is_ai_input_enabled() {
+                    let new_input_type = InputType::Shell;
+                    self.maybe_send_autodetection_telemetry_on_manual_toggle(new_input_type, ctx);
+                    self.ai_input_model.update(ctx, |ai_input_model, ctx| {
+                        ai_input_model.set_input_config_for_classic_mode(
+                            InputConfig {
+                                input_type: new_input_type,
+                                is_locked: true,
+                            }
+                            .unlocked_if_autodetection_enabled(false, ctx),
+                            ctx,
+                        );
+                    });
+                } else if self.ai_input_model.as_ref(ctx).is_input_type_locked() {
+                    let is_cli_agent_input_open =
+                        CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id);
+                    let is_agent_view_fullscreen =
+                        self.agent_view_controller.as_ref(ctx).is_fullscreen();
+                    if is_agent_view_fullscreen || is_cli_agent_input_open {
+                        self.exit_shell_mode_to_ai(ctx);
+                    }
+                }
             }
             EditorEvent::CmdUpOnFirstRow => ctx.emit(Event::SelectRecentBlocks { count: 1 }),
             EditorEvent::Copy => ctx.emit(Event::Copy),
@@ -6938,6 +8316,10 @@ impl Input {
                 self.hide_x_ray(ctx);
             }
             EditorEvent::TryToShowXRay(token_at) => {
+                if self.ai_input_model.as_ref(ctx).is_ai_input_enabled() {
+                    // Don't show command x-ray for AI queries.
+                    return;
+                }
 
                 match token_at {
                     CommandXRayAnchor::Cursor => {
@@ -6995,6 +8377,13 @@ impl Input {
                 is_listening,
                 is_transcribing,
             } => {
+                self.universal_developer_input_button_bar
+                    .update(ctx, |button_bar, ctx| {
+                        button_bar.set_voice_is_listening(*is_listening, ctx);
+                    });
+                self.agent_input_footer.update(ctx, |footer, ctx| {
+                    footer.set_voice_is_active(*is_listening || *is_transcribing, ctx);
+                });
 
                 if *is_listening || *is_transcribing {
                     // Show voice status as placeholder when the buffer is empty.
@@ -7015,8 +8404,124 @@ impl Input {
             EditorEvent::SetAIContextMenuOpen(open) => {
                 self.set_ai_context_menu_open(*open, ctx);
             }
-            
-            
+            EditorEvent::SelectAIContextMenuCategory { .. } => {
+                // Get the at_symbol_position and clear the text
+                if let Some(at_pos) = if let InputSuggestionsMode::AIContextMenu {
+                    at_symbol_position,
+                    ..
+                } = self.suggestions_mode_model.as_ref(ctx).mode()
+                {
+                    Some(*at_symbol_position)
+                } else {
+                    None
+                } {
+                    let cursor_position = self.editor.read(ctx, |editor, ctx| {
+                        editor.start_byte_index_of_last_selection(ctx)
+                    });
+
+                    // Delete text from @ to cursor using system delete
+                    let replacement_range =
+                        ByteOffset::from(at_pos + 1)..ByteOffset::from(cursor_position.as_usize());
+                    self.editor.update(ctx, |editor, ctx| {
+                        editor.system_delete(replacement_range, ctx);
+                    });
+                }
+            }
+            EditorEvent::AcceptAIContextMenuItem(action) => {
+                // Handle different action types
+                match action {
+                    AIContextMenuSearchableAction::InsertText { text } => {
+                        // Only enter AI mode if we're in autodetect mode (not locked in terminal mode)
+                        if self
+                            .ai_input_model
+                            .as_ref(ctx)
+                            .should_run_input_autodetection(ctx)
+                        {
+                            self.enter_ai_mode(
+                                Some(InputTypeAutoDetectionSource::AtContextMenuInsert),
+                                ctx,
+                            );
+                        }
+
+                        // For InsertText, we replace the "@" and any filter text with the provided text
+                        self.replace_at_symbol_with_text(text, ctx);
+                    }
+                    AIContextMenuSearchableAction::InsertFilePath { file_path } => {
+                        // Handle file/directory path insertion
+                        let is_ai_mode = self.ai_input_model.as_ref(ctx).is_ai_input_enabled();
+                        let file_path = if is_ai_mode {
+                            file_path.to_string()
+                        } else {
+                            #[cfg(feature = "local_fs")]
+                            {
+                                // Try to get current working directory and process the file path
+                                let processed_path = self
+                                    .active_block_metadata
+                                    .as_ref()
+                                    .and_then(BlockMetadata::current_working_directory)
+                                    .and_then(|pwd| {
+                                        // Find git repo and construct absolute path
+                                        use repo_metadata::repositories::DetectedRepositories;
+                                        use warp_util::local_or_remote_path::LocalOrRemotePath;
+                                        let git_repo_path = DetectedRepositories::as_ref(ctx)
+                                            .get_root_for_path(&LocalOrRemotePath::Local(
+                                                Path::new(pwd).to_path_buf(),
+                                            ))
+                                            .and_then(|r| PathBuf::try_from(r).ok())?;
+                                        let absolute_path = git_repo_path.join(file_path);
+
+                                        // Try to get relative path if it's shorter
+                                        let is_wsl = self
+                                            .active_session(ctx)
+                                            .map(|session| session.is_wsl())
+                                            .unwrap_or(false);
+
+                                        let relative_path = warp_util::path::to_relative_path(
+                                            is_wsl,
+                                            &absolute_path,
+                                            Path::new(pwd),
+                                        );
+
+                                        match relative_path {
+                                            Some(rel)
+                                                if rel.len()
+                                                    < absolute_path.to_string_lossy().len() =>
+                                            {
+                                                Some(rel)
+                                            }
+                                            _ => Some(absolute_path.to_string_lossy().to_string()),
+                                        }
+                                    });
+
+                                processed_path.unwrap_or_else(|| file_path.to_string())
+                            }
+
+                            #[cfg(not(feature = "local_fs"))]
+                            file_path.to_string()
+                        };
+                        self.replace_at_symbol_with_text(&file_path, ctx);
+                    }
+                    AIContextMenuSearchableAction::InsertPlan { ai_document_uid } => {
+                        // For InsertPlan, format as <plan:uid> and replace the "@" and any filter text
+                        let ai_document_text = format!("<plan:{ai_document_uid}>");
+                        self.replace_at_symbol_with_text(&ai_document_text, ctx);
+                    }
+                    AIContextMenuSearchableAction::InsertConversation { conversation_id } => {
+                        let conversation_text = format!("<convo:{conversation_id}>");
+                        self.replace_at_symbol_with_text(&conversation_text, ctx);
+                    }
+                    AIContextMenuSearchableAction::InsertDiffSet { diff_mode } => {
+                        // Emit event to the TerminalView to attach the diff set
+                        ctx.emit(Event::AttachDiffSetContext {
+                            diff_mode: diff_mode.clone(),
+                        });
+                    }
+                    AIContextMenuSearchableAction::InsertSkill { name } => {
+                        self.replace_at_symbol_with_text(&format!("/{name}"), ctx);
+                    }
+                }
+                self.close_ai_context_menu(ctx);
+            }
             EditorEvent::Paste => {
                 self.process_paste_event(ctx);
             }
@@ -7075,6 +8580,14 @@ impl Input {
             return;
         }
 
+        // Shared session viewers cannot attach images unless in cloud mode
+        let is_viewer = self.model.lock().shared_session_status().is_viewer();
+        let is_cloud_mode_with_images = FeatureFlag::CloudModeImageContext.is_enabled()
+            && self
+                .ambient_agent_view_model()
+                .is_some_and(|ambient_agent_model| {
+                    ambient_agent_model.as_ref(ctx).is_ambient_agent()
+                });
         if is_viewer && !is_cloud_mode_with_images {
             self.insert_clipboard_text_content(ctx, content);
             return;
@@ -7130,6 +8643,15 @@ impl Input {
 
     /// Check if we can attach on filepaths paste or drag-drop
     fn can_attach_on_filepaths_paste_or_dragdrop(&self, ctx: &mut ViewContext<Self>) -> bool {
+        // Shared session viewers cannot attach images unless in cloud mode
+        // with the CloudModeImageContext feature enabled.
+        let is_viewer = self.model.lock().shared_session_status().is_viewer();
+        let is_cloud_mode_with_images = FeatureFlag::CloudModeImageContext.is_enabled()
+            && self
+                .ambient_agent_view_model()
+                .is_some_and(|ambient_agent_model| {
+                    ambient_agent_model.as_ref(ctx).is_ambient_agent()
+                });
         if is_viewer && !is_cloud_mode_with_images {
             return false;
         }
@@ -7148,7 +8670,12 @@ impl Input {
             return false;
         }
 
+        // Check if Agent Mode enabled, in active agent view, or if the buffer is empty
+        // (if the buffer is empty, we assume that the user wants the images to be attached).
+        let ai_input = self.ai_input_model.as_ref(ctx);
+        let in_agent_mode = matches!(ai_input.input_type(), InputType::AI);
         let is_buffer_empty = self.buffer_text(ctx).is_empty();
+        let in_active_agent_view = self.agent_view_controller.as_ref(ctx).is_active();
         in_agent_mode || is_buffer_empty || in_active_agent_view
     }
 
@@ -7199,6 +8726,7 @@ impl Input {
         }
 
         let is_buffer_empty = self.buffer_text(ctx).is_empty();
+        let in_active_agent_view = self.agent_view_controller.as_ref(ctx).is_active();
         if is_buffer_empty || in_active_agent_view {
             self.set_input_mode_agent(true, ctx);
             self.update_image_context_options(ctx);
@@ -7501,13 +9029,15 @@ impl Input {
         let original_cursor_point = editor.single_cursor_to_point(ctx);
 
         let original_buffer = editor.buffer_text(ctx);
+        let original_input_type = self.ai_input_model.as_ref(ctx).input_type();
+        let original_input_was_locked = self.ai_input_model.as_ref(ctx).is_input_type_locked();
         self.suggestions_mode_model.update(ctx, |m, ctx| {
             m.set_mode(
                 InputSuggestionsMode::HistoryUp {
                     original_buffer,
                     original_cursor_point,
                     search_mode: HistorySearchMode::Fuzzy,
-                    
+                    original_input_type,
                     original_input_was_locked,
                 },
                 ctx,
@@ -7548,6 +9078,8 @@ impl Input {
         &'a self,
         ctx: &'a ViewContext<Self>,
     ) -> Vec<HistoryInputSuggestion<'a>> {
+        let input_config = self.ai_input_model.as_ref(ctx).input_config();
+        let config = UpArrowHistoryConfig::for_input_config(&input_config);
 
         History::as_ref(ctx).up_arrow_suggestions_for_terminal_surface(
             self.terminal_view_id,
@@ -7684,11 +9216,20 @@ impl Input {
             return false;
         }
 
+        let is_disabled = AtContextMenuDisabledReason::get_disable_reason(
+            self.active_block_metadata.as_ref(),
+            self.sessions.as_ref(app),
+            &self.ai_input_model.as_ref(app).input_config(),
+            app,
+        )
+        .is_some();
 
         if is_disabled {
             return false;
         }
 
+        // Don't trigger in shell mode for common package installer prefixes, where '@' is valid input.
+        let is_shell_mode = !self.ai_input_model.as_ref(app).is_ai_input_enabled();
         let looks_like_package_install = is_shell_mode
             && command_at_cursor_has_common_package_installer_prefix(
                 buffer_text,
@@ -7776,6 +9317,7 @@ impl Input {
         ctx: &mut ViewContext<'_, Input>,
     ) {
         let buffer_text = self.buffer_text(ctx);
+        let input_type = self.ai_input_model.as_ref(ctx).input_type();
 
         let comp_sources = {
             let input_settings = InputSettings::as_ref(ctx);
@@ -9217,6 +10759,9 @@ impl Input {
             return false;
         }
 
+        // A shell-mode submission queues as a command; an AI-mode submission queues as a prompt.
+        // Command queueing is gated on the V2 surface.
+        let is_command = !self.ai_input_model.as_ref(ctx).is_ai_input_enabled();
         if is_command && !FeatureFlag::QueuedPromptsV2.is_enabled() {
             return false;
         }
@@ -9229,10 +10774,14 @@ impl Input {
             return false;
         };
 
+        let is_summarizing = BlocklistAIHistoryModel::as_ref(ctx)
+            .conversation(&conversation_id)
+            .is_some_and(|c| c.is_summarizing());
         // Summarization only routes a prompt into the queued-prompts panel under QueuedPromptsV2;
         // with the flag off, only the auto-queue toggle queues (pre-V2 behavior).
         let queue_for_summarize = is_summarizing && FeatureFlag::QueuedPromptsV2.is_enabled();
 
+        let queue_model = QueuedQueryModel::as_ref(ctx);
         let queue_head_allows_lrc = match queue_model.queue(conversation_id).first() {
             Some(row) => matches!(
                 row.origin(),
@@ -9262,7 +10811,8 @@ impl Input {
             let pending_action_id = {
                 let terminal_model = self.model.lock();
                 let active_block = terminal_model.block_list().active_block();
-                if active_block.is_active_and_long_running() {
+                if active_block.is_active_and_long_running() && !active_block.is_agent_monitoring()
+                {
                     active_block.requested_command_action_id().cloned()
                 } else {
                     None
@@ -9279,6 +10829,15 @@ impl Input {
             return false;
         }
 
+        let conversation_in_progress = BlocklistAIHistoryModel::as_ref(ctx)
+            .conversation(&conversation_id)
+            .is_some_and(|c| {
+                !c.is_empty() && (c.status().is_in_progress() || c.status().is_blocked())
+            });
+        // While a drained queued command is running the agent is idle, but the queue must keep
+        // accepting rows so FIFO order is preserved (PRODUCT §14).
+        let command_in_flight =
+            QueuedQueryModel::as_ref(ctx).has_command_in_flight(conversation_id);
         if !conversation_in_progress && !command_in_flight {
             return false;
         }
@@ -9320,6 +10879,9 @@ impl Input {
             prompt
         };
 
+        self.ai_input_model.update(ctx, |model, ctx| {
+            model.handle_input_buffer_submitted(ctx);
+        });
         self.emit_input_buffer_submitted_telemetry(ctx);
         self.editor.update(ctx, |editor, ctx| {
             editor.clear_buffer(ctx);
@@ -9338,8 +10900,13 @@ impl Input {
         let query = if is_command {
             QueuedQuery::new_command(prompt, origin)
         } else {
+            let attachments = self.ai_context_model.update(ctx, |context_model, ctx| {
+                context_model.take_pending_attachments(ctx)
+            });
             QueuedQuery::new_with_attachments(prompt, origin, attachments)
         };
+        QueuedQueryModel::handle(ctx)
+            .update(ctx, |model, ctx| model.append(conversation_id, query, ctx));
 
         true
     }
@@ -9378,6 +10945,20 @@ impl Input {
             return false;
         }
 
+        // Third-party (non-Oz) harnesses don't support prompt queueing, so leave the input
+        // alone; the submission then falls through to being blocked during setup.
+        let is_third_party_harness =
+            self.ambient_agent_view_model()
+                .is_some_and(|ambient_agent_model| {
+                    ambient_agent_model.as_ref(ctx).is_third_party_harness()
+                });
+        let should_queue = !is_third_party_harness
+            && is_cloud_agent_pre_first_exchange(
+                self.ambient_agent_view_model(),
+                &self.agent_view_controller,
+                &self.model.lock(),
+                ctx,
+            );
         if !should_queue {
             return false;
         }
@@ -9399,6 +10980,20 @@ impl Input {
 
         self.editor.update(ctx, |editor, ctx| {
             editor.clear_buffer(ctx);
+        });
+        let attachments = self.ai_context_model.update(ctx, |context_model, ctx| {
+            context_model.take_pending_attachments(ctx)
+        });
+        QueuedQueryModel::handle(ctx).update(ctx, |model, ctx| {
+            model.append(
+                conversation_id,
+                QueuedQuery::new_with_attachments(
+                    prompt,
+                    QueuedQueryOrigin::AutoQueueToggle,
+                    attachments,
+                ),
+                ctx,
+            );
         });
 
         true
@@ -9508,13 +11103,36 @@ impl Input {
         ensure_input_is_focused: bool,
         ctx: &mut ViewContext<Self>,
     ) {
+        // Don't allow input mode changes for read-only viewers in shared sessions
+        if self.model.lock().shared_session_status().is_reader() {
+            return;
+        }
 
         let is_input_buffer_empty = self.editor.as_ref(ctx).buffer_text(ctx).is_empty();
 
+        // When AgentView is enabled, reverting to AI mode in an active agent view with an empty
+        // buffer should unlock (re-enable autodetection) - semantically like clearing the "!".
+        //
+        // If there is a pending image / file attachment, do NOT unlock. The user's intent is
+        // unambiguously "talk to the agent"; letting the classifier flip the input back to
+        // shell mode would be a bug.
+        let has_locking_attachment = self.ai_context_model.as_ref(ctx).has_locking_attachment();
+        let should_unlock = FeatureFlag::AgentView.is_enabled()
+            && self.agent_view_controller.as_ref(ctx).is_fullscreen()
+            && is_input_buffer_empty
+            && AISettings::as_ref(ctx).is_ai_autodetection_enabled(ctx)
+            && !has_locking_attachment;
 
         if should_unlock {
+            self.ai_input_model.update(ctx, |ai_input_model, ctx| {
+                ai_input_model.enable_autodetection(InputType::AI, ctx);
+            });
         } else {
             self.ai_input_model.update(ctx, |ai_input_model, ctx| {
+                let new_config = InputConfig {
+                    input_type: InputType::AI,
+                    is_locked: true,
+                };
                 let decision_source = if has_locking_attachment {
                     InputTypeAutoDetectionSource::AttachmentForcedAi
                 } else {
@@ -9550,6 +11168,7 @@ impl Input {
 
     /// Returns true if the input is locked in shell mode
     fn is_locked_in_shell_mode(&self, ctx: &ViewContext<Self>) -> bool {
+        let ai_input_model = self.ai_input_model.as_ref(ctx);
         ai_input_model.is_input_type_locked() && !ai_input_model.input_type().is_ai()
     }
 
@@ -9575,6 +11194,7 @@ impl Input {
 
     /// Returns true if the input is locked in AI mode
     fn is_locked_in_ai_mode(&self, ctx: &ViewContext<Self>) -> bool {
+        let ai_input_model = self.ai_input_model.as_ref(ctx);
         ai_input_model.is_input_type_locked() && ai_input_model.input_type().is_ai()
     }
 
@@ -9679,6 +11299,17 @@ impl Input {
         // off the screen because we were forcing the long running command to be the same
         // size of the cleared input box.
         if let BlockType::User(user_block) = &block_completed_event.block_type {
+            // During cloud-mode setup (before the first exchange) the cloud agent (sharer) runs
+            // environment setup commands the viewer never requested. Each completed setup block
+            // would otherwise reinitialize the buffer and wipe a follow-up the viewer is composing,
+            // so skip the clear for that window.
+            let cloud_setup_pre_first_exchange = FeatureFlag::CloudModeSetupV2.is_enabled()
+                && is_cloud_agent_pre_first_exchange(
+                    self.ambient_agent_view_model(),
+                    &self.agent_view_controller,
+                    &self.model.lock(),
+                    ctx,
+                );
             // Only clear the input buffer for user-executed commands, not agent-executed ones.
             let should_clear_buffer = !user_block.was_part_of_agent_interaction
                 && !cloud_setup_pre_first_exchange
@@ -9767,7 +11398,29 @@ impl Input {
                 }
             }
 
+            // Make sure the viewer's interaction state is correct based on their role.
+            // We may have locked up their input if they tried to execute a command.
+            if let SharedSessionStatus::ActiveViewer { role } =
+                self.model.lock().shared_session_status()
+            {
+                self.editor.update(ctx, |editor, ctx| {
+                    editor.set_interaction_state(role.into(), ctx);
 
+                    // Also need to set the text colors back to normal.
+                    let appearance: &Appearance = Appearance::as_ref(ctx);
+                    editor.set_text_colors(TextColors::from_appearance(appearance), ctx);
+                });
+
+                if let Some(shared_session_input_state) = self.shared_session_input_state.as_mut() {
+                    shared_session_input_state.pending_command_execution_request = None;
+                };
+            }
+
+            // Update the segmented control disabled state based on the new state.
+            self.universal_developer_input_button_bar
+                .update(ctx, |button_bar, ctx| {
+                    button_bar.update_segmented_control_disabled_state(ctx);
+                });
 
             // Generate autosuggestion if the input is not empty (user had type-ahead).
             self.maybe_generate_autosuggestion(ctx);
@@ -10068,6 +11721,9 @@ impl Input {
         let constrained_banner = ConstrainedBox::new(banner)
             .with_height(2. * appearance.line_height_ratio() * appearance.monospace_font_size())
             .finish();
+        let should_use_udi_spacing = self.should_show_universal_developer_input(app)
+            || (FeatureFlag::AgentView.is_enabled()
+                && self.agent_view_controller.as_ref(app).is_active());
         let mut container: Container = Container::new(constrained_banner);
         let (suggestion_to_prompt_padding, suggestion_to_input_border_padding) =
             if should_use_udi_spacing {
@@ -10103,6 +11759,7 @@ impl Input {
                 return None;
             }
 
+            let prompt_suggestions_banner = ChildView::new(&self.prompt_suggestions_view).finish();
 
             Some(self.apply_input_banner_padding(
                 prompt_suggestions_banner,
@@ -10156,6 +11813,10 @@ impl Input {
             })
             .finish();
 
+        let icon = match chip.attachment_type {
+            AttachmentType::Image => Icon::Image,
+            AttachmentType::File => Icon::File,
+        };
 
         let attachment_chip = Chip::new(
             chip.file_name.clone(),
@@ -10184,7 +11845,17 @@ impl Input {
         .with_close_button(close_button)
         .build();
 
-        {
+        if matches!(chip.attachment_type, AttachmentType::Image) {
+            let preview_chip_index = chip.index;
+            EventHandler::new(attachment_chip.finish())
+                .on_left_mouse_down(move |ctx, _, _| {
+                    ctx.dispatch_typed_action(TerminalAction::OpenAttachmentLightbox {
+                        index: preview_chip_index,
+                    });
+                    DispatchEventResult::StopPropagation
+                })
+                .finish()
+        } else {
             attachment_chip.finish()
         }
     }
@@ -10549,20 +12220,29 @@ impl View for Input {
         let mut ctx = Self::default_keymap_context();
         let ai_settings = AISettings::as_ref(app);
 
+        if self.ai_input_model.as_ref(app).is_ai_input_enabled() {
+            ctx.set.insert("AIInput");
+        }
 
         if InputSettings::as_ref(app).is_universal_developer_input_enabled(app) {
             ctx.set.insert("UniversalDeveloperInput");
         }
 
-        {
+        if self.ai_input_model.as_ref(app).is_ai_input_enabled() {
+            ctx.set.insert(flags::AGENT_MODE_INPUT);
+        } else {
             ctx.set.insert(flags::TERMINAL_MODE_INPUT);
         }
 
+        if self.ai_input_model.as_ref(app).is_input_type_locked() {
+            ctx.set.insert(flags::LOCKED_INPUT);
+        }
 
         // Keep Input's keymap context in sync with TerminalView's context for AgentView-related
         // bindings (e.g. cmd-i).
         if FeatureFlag::AgentView.is_enabled() {
             ctx.set.insert(flags::AGENT_VIEW_ENABLED);
+            let agent_view_state = self.agent_view_controller.as_ref(app).agent_view_state();
             if agent_view_state.is_fullscreen() {
                 ctx.set.insert(flags::ACTIVE_AGENT_VIEW);
             } else if agent_view_state.is_inline() {
@@ -10600,6 +12280,29 @@ impl View for Input {
             ctx.set.insert(flags::CODE_SUGGESTIONS_FLAG);
         }
 
+        let is_profile_model_selector_open = self.should_show_universal_developer_input(app)
+            && self
+                .universal_developer_input_button_bar
+                .as_ref(app)
+                .is_profile_model_selector_open(app);
+        let is_agent_footer_model_selector_open = self
+            .agent_input_footer
+            .as_ref(app)
+            .is_model_selector_open(app);
+        let is_v2_model_selector_open = self
+            .agent_input_footer
+            .as_ref(app)
+            .is_v2_model_selector_open(app);
+        let is_v2_host_selector_open = self
+            .host_selector()
+            .is_some_and(|view| view.as_ref(app).is_menu_open());
+        let is_v2_harness_selector_open = self
+            .harness_selector()
+            .is_some_and(|view| view.as_ref(app).is_menu_open());
+        let is_v2_environment_selector_open = self
+            .agent_input_footer
+            .as_ref(app)
+            .is_v2_environment_selector_open(app);
         if is_profile_model_selector_open
             || is_agent_footer_model_selector_open
             || is_v2_model_selector_open
@@ -10610,7 +12313,18 @@ impl View for Input {
             ctx.set.insert("ProfileModelSelectorOpen");
         }
 
+        if self.prompt_render_helper.has_open_chip_menu(app)
+            || self.agent_input_footer.as_ref(app).has_open_chip_menu(app)
+        {
+            ctx.set.insert("PromptChipMenuOpen");
+        }
 
+        if BlocklistAIHistoryModel::as_ref(app)
+            .all_live_conversations_for_terminal_surface(self.terminal_view_id)
+            .any(|conversation| conversation.initial_user_query().is_some())
+        {
+            ctx.set.insert("ActiveAIConversationHasHistory");
+        }
 
         if AppEditorSettings::as_ref(app).vim_mode_enabled() {
             ctx.set.insert("VimModeEnabled");
@@ -10637,6 +12351,15 @@ impl View for Input {
             ctx.set.insert(QUEUED_PROMPT_INLINE_EDITOR_OPEN_CONTEXT);
         }
         let model_lock = self.model.lock();
+        ctx.set
+            .insert(model_lock.shared_session_status().as_keymap_context());
+        if file_attach_allowed_for_shared_session(
+            model_lock.shared_session_status(),
+            self.ambient_agent_view_model(),
+            app,
+        ) {
+            ctx.set.insert(CAN_ATTACH_FILE_KEY);
+        }
 
         if model_lock
             .block_list()
@@ -10652,6 +12375,17 @@ impl View for Input {
             ctx.set.insert("TerminalView_NonEmptyBlockList");
         }
 
+        // Only enable keybindings for passive code diffs when there is one pending in the
+        // blocklist that is undismissed (i.e. keybindings are shown in the banner/block).
+        // This is to prevent any keybinding conflicts (with actions such as split pane
+        // down on non-Macs).
+        let has_undismissed_passive_code_diff = model_lock
+            .block_list()
+            .last_non_hidden_ai_block_handle(app)
+            .is_some_and(|ai_block| {
+                let block = ai_block.as_ref(app);
+                block.is_passive_conversation() && block.find_undismissed_code_diff(app).is_some()
+            });
         if has_undismissed_passive_code_diff {
             ctx.set.insert(flags::PASSIVE_CODE_DIFF_KEYBINDINGS_ENABLED);
         }
@@ -10668,10 +12402,20 @@ impl View for Input {
             return self.render_cli_agent_input(app);
         }
         let is_universal_input = self.should_show_universal_developer_input(app);
+        let should_show_status_footer =
+            self.ambient_agent_view_model()
+                .is_some_and(|ambient_agent_model| {
+                    ambient_agent_model.as_ref(app).should_show_status_footer()
+                });
 
         if FeatureFlag::CloudMode.is_enabled() && should_show_status_footer {
             self.render_ambient_agent_status_footer(app)
         } else if FeatureFlag::AgentView.is_enabled()
+            && self.agent_view_controller.as_ref(app).is_active()
+        {
+            self.render_agent_input(app)
+        } else if FeatureFlag::AgentView.is_enabled()
+            && !self.agent_view_controller.as_ref(app).is_active()
             && !should_render_ps1_prompt(&self.model.lock(), app)
         {
             self.render_terminal_input(app)
@@ -10735,6 +12479,7 @@ fn render_prefix_mode_indicator(
     em_width: f32,
     app: &AppContext,
 ) -> Box<dyn Element> {
+    let indicator_size = ai_indicator_height(app);
     Container::new(
         ConstrainedBox::new(
             Align::new(

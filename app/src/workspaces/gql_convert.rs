@@ -862,6 +862,7 @@ impl From<warp_graphql::workspace::LlmSettings> for LlmSettings {
     fn from(gql_settings: warp_graphql::workspace::LlmSettings) -> Self {
         let mut host_configs = std::collections::HashMap::new();
         for entry in gql_settings.host_configs {
+            let host: crate::ai::llms::LLMModelHost = entry.host.into();
             if host_configs
                 .insert(host.clone(), entry.settings.into())
                 .is_some()
@@ -874,7 +875,7 @@ impl From<warp_graphql::workspace::LlmSettings> for LlmSettings {
         }
         Self {
             enabled: gql_settings.enabled,
-            
+            host_configs,
         }
     }
 }

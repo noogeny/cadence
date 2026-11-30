@@ -3720,6 +3720,9 @@ impl Element for BlockListElement {
                             is_bottom_of_continuous_selection,
                         );
 
+                        let can_be_ai_context = self.ai_render_context.borrow().is_ai_input_enabled
+                            && block.can_be_ai_context(transcript_scope);
+
                         ctx.scene
                             .draw_rect_with_hit_recording(RectF::new(
                                 header_origin,
@@ -3730,7 +3733,12 @@ impl Element for BlockListElement {
                                     selection_height,
                                 ),
                             ))
-                            .with_background(self.warp_theme.block_selection_color())
+                            .with_background(if can_be_ai_context {
+                                self.warp_theme
+                                    .block_selection_as_context_background_color()
+                            } else {
+                                self.warp_theme.block_selection_color()
+                            })
                             .with_border(
                                 Border::new(border_info.border_width)
                                     .with_sides(
@@ -3739,7 +3747,11 @@ impl Element for BlockListElement {
                                         border_info.has_bottom_border,
                                         true,
                                     )
-                                    .with_border_fill(self.warp_theme.accent()),
+                                    .with_border_fill(if can_be_ai_context {
+                                        self.warp_theme.block_selection_as_context_border_color()
+                                    } else {
+                                        self.warp_theme.accent()
+                                    }),
                             );
                     }
 
@@ -3805,12 +3817,26 @@ impl Element for BlockListElement {
                             is_current_block_selected_by_anyone = true;
                         }
                     }
+                    // Render their avatar in the top right of the block.
+                    let mut avatar_origin = vec2f(
+                        header_origin.x()
+                            + self.size_info.pane_width_px().as_f32()
+                            + self.horizontal_clipped_scroll_state.scroll_start().as_f32()
+                            - SELECTED_BLOCK_AVATAR_EDGE_OFFSET
+                            - SHARED_SESSION_AVATAR_DIAMETER,
+                        header_origin.y() - SHARED_SESSION_AVATAR_DIAMETER / 2.,
+                    );
                     // participant_ids_for_avatar_render is already sorted in reverse order,
                     // so the ordering will be consistent with the pane header as we go right to left.
                     for participant_id in participant_ids_for_avatar_render {
                         if let Some(avatar_element) = self.presence_avatars.get_mut(&participant_id)
                         {
                             avatar_element.paint(avatar_origin, ctx, app);
+                            avatar_origin.set_x(
+                                avatar_origin.x()
+                                    - SHARED_SESSION_AVATAR_DIAMETER
+                                    - SPACE_BETWEEN_SELECTED_BLOCK_AVATARS,
+                            );
                         } else {
                             log::warn!(
                                 "Should show avatar for shared session participant at selected block but avatar element was not found"
@@ -3895,6 +3921,7 @@ impl Element for BlockListElement {
                         &snackbar_header,
                         self.terminal_view_id,
                         draw_border_above_block,
+                        self.ai_render_context.borrow().deref(),
                         self.cursor_hint_text_element.as_mut(),
                         &model.image_id_to_metadata,
                         transcript_scope,
@@ -4033,7 +4060,7 @@ impl Element for BlockListElement {
                     let mut render_params = CLISubagentRenderParams {
                         block_id: block.id().clone(),
                         view_origin: None,
-                        
+                        should_clip_view: !block.is_agent_blocked(),
                     };
 
                     if let Some(cli_subagent_view) = self.cli_subagent_views.get_mut(block.id()) {
@@ -4116,7 +4143,21 @@ impl Element for BlockListElement {
                         banner.paint(grid_origin, ctx, app);
                     }
 
-                    draw_border_above_block = true;
+                    // Since the shared session banner gives a border effect,
+                    // we want to avoid drawing a border between the banner and the next block.
+                    // Specifically, if there is a banner, we want to draw the border
+                    // iff it's not a shared session banner.
+                    draw_border_above_block = match self.shared_session_banner_state {
+                        SharedSessionBanners::None => true,
+                        SharedSessionBanners::ActiveShare {
+                            started_banner_id, ..
+                        } => *banner_id != started_banner_id,
+                        SharedSessionBanners::LastShared {
+                            started_banner_id,
+                            ended_banner_id,
+                            ..
+                        } => *banner_id != started_banner_id && *banner_id != ended_banner_id,
+                    };
 
                     grid_origin += vec2f(0., *height);
                 }
@@ -4140,6 +4181,21 @@ impl Element for BlockListElement {
                         rich_content.paint(grid_origin, ctx, app);
                     }
 
+                    if !FeatureFlag::AgentView.is_enabled() {
+                        let ai_render_context = self.ai_render_context.borrow();
+                        if let Some(ai_context_color) = self
+                            .rich_content_metadata
+                            .get(view_id)
+                            .and_then(|metadata| {
+                                ai_render_context
+                                    .context_color_for_rich_content(metadata, &self.warp_theme)
+                            })
+                        {
+                            ctx.scene.start_layer(ClipBounds::ActiveLayer);
+                            draw_flag_pole(block_origin, *height_px, ai_context_color, ctx);
+                            ctx.scene.stop_layer();
+                        }
+                    }
 
                     // Don't draw a border below session headers (i.e. above the next block).
                     draw_border_above_block = !matches!(
@@ -4165,7 +4221,17 @@ impl Element for BlockListElement {
                 .iter()
                 .flat_map(|selection| self.segment_blocklist_selection(selection, block_list));
 
-            let text_selection_color = self.warp_theme.text_selection_color().into_solid();
+            let text_selection_color = if self
+                .ai_render_context
+                .borrow()
+                .has_pending_context_selected_text
+            {
+                self.warp_theme
+                    .text_selection_as_context_color()
+                    .into_solid()
+            } else {
+                self.warp_theme.text_selection_color().into_solid()
+            };
 
             for current_range in selection_ranges {
                 self.render_selection(

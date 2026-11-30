@@ -4621,6 +4621,7 @@ fn cloud_agent_working_directory_and_env(
     if !terminal_view.is_ambient_agent_session(app) {
         return None;
     }
+    let model_ref = terminal_view.ambient_agent_view_model()?.as_ref(app);
     let env_name = model_ref
         .selected_environment_id()
         .and_then(environment_by_id)

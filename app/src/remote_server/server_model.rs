@@ -2415,8 +2415,53 @@ impl ServerModel {
 
         let max_file_bytes = msg.max_file_bytes.map(|b| b as usize);
         let max_batch_bytes = msg.max_batch_bytes.map(|b| b as usize);
+        let file_locations: Vec<FileLocations> = msg
+            .files
+            .into_iter()
+            .map(|f| FileLocations {
+                name: f.path,
+                lines: f
+                    .line_ranges
+                    .into_iter()
+                    .map(|r| r.start as usize..r.end as usize)
+                    .collect(),
+            })
+            .collect();
         let request_id_for_response = request_id.clone();
 
+        let handle = self.spawn_request_handler(
+            request_id.clone(),
+            async move {
+                read_local_file_context(
+                    &file_locations,
+                    None,
+                    None,
+                    max_file_bytes,
+                    max_batch_bytes,
+                )
+                .await
+            },
+            move |me, result: anyhow::Result<ReadFileContextResult>, _ctx| {
+                let response = match result {
+                    Ok(result) => file_context_result_to_proto(result),
+                    Err(err) => ReadFileContextResponse {
+                        file_contexts: vec![],
+                        failed_files: vec![FailedFileRead {
+                            path: String::new(),
+                            error: Some(FileOperationError {
+                                message: format!("{err:#}"),
+                            }),
+                        }],
+                    },
+                };
+                me.send_server_message(
+                    Some(conn_id),
+                    Some(&request_id_for_response),
+                    server_message::Message::ReadFileContextResponse(response),
+                );
+            },
+            ctx,
+        );
 
         HandlerOutcome::Async(Some(handle))
     }
@@ -2879,6 +2924,7 @@ impl ServerModel {
         );
 
         let server_api = ServerApiProvider::handle(ctx);
+        let ai_client = server_api.as_ref(ctx).get_ai_client();
         let http = server_api.as_ref(ctx).get_http_client();
 
         // Convert proto strings → StandardizedPath at the boundary; invalid
@@ -2896,6 +2942,22 @@ impl ServerModel {
             .collect();
         let request_id_for_response = request_id.clone();
 
+        let handle = self.spawn_request_handler(
+            request_id.clone(),
+            async move {
+                super::handoff_snapshot::gather_and_upload_handoff_snapshot(paths, ai_client, &http)
+                    .await
+            },
+            move |me, result, _ctx| {
+                let response = upload_result_to_proto(result);
+                me.send_server_message(
+                    Some(conn_id),
+                    Some(&request_id_for_response),
+                    server_message::Message::UploadHandoffSnapshotResponse(response),
+                );
+            },
+            ctx,
+        );
         HandlerOutcome::Async(Some(handle))
     }
 
@@ -3287,8 +3349,45 @@ impl ServerModel {
             msg.repo_path
         );
         let branch = msg.branch;
+        // Generate the PR title/body via AI only when the client asked for it
+        // and didn't already supply them. Reuses the same helper the local
+        // dialog uses, so local and remote PRs are produced identically
+        // (AI-with-`--fill`-fallback). The daemon's `ServerApiProvider` is
+        // authenticated with the user's forwarded bearer token.
+        let ai_client = msg
+            .autogenerate_content
+            .then(|| ServerApiProvider::handle(ctx).as_ref(ctx).get_ai_client());
         let path_future = Self::interactive_path_future(ctx);
         let request_id_for_response = request_id.clone();
+        let handle = self.spawn_request_handler(
+            request_id.clone(),
+            async move {
+                let path_env = path_future.await;
+                if git::git_operation_in_progress(&repo_path) {
+                    anyhow::bail!(
+                        "another git operation is in progress (merge, rebase, cherry-pick, or a lock file is present)"
+                    );
+                }
+                git_actions::create_pr(&repo_path, &branch, ai_client.as_deref(), path_env.as_deref())
+                    .await
+            },
+            move |me, result, _ctx| {
+                let message = match result {
+                    Ok(pr) => server_message::Message::GitCreatePrResponse(GitCreatePrResponse {
+                        result: Some(git_create_pr_response::Result::Success(
+                            super::proto::PrInfo::from(&pr),
+                        )),
+                    }),
+                    Err(e) => server_message::Message::GitCreatePrResponse(GitCreatePrResponse {
+                        result: Some(git_create_pr_response::Result::Error(GitOpError {
+                            message: format!("{e:#}"),
+                        })),
+                    }),
+                };
+                me.send_server_message(Some(conn_id), Some(&request_id_for_response), message);
+            },
+            ctx,
+        );
         HandlerOutcome::Async(Some(handle))
     }
 
@@ -3367,7 +3466,42 @@ impl ServerModel {
         );
         let include_unstaged = msg.include_unstaged;
         let branch_name = msg.branch_name;
+        let ai_client = ServerApiProvider::handle(ctx).as_ref(ctx).get_ai_client();
         let request_id_for_response = request_id.clone();
+        let handle = self.spawn_request_handler(
+            request_id.clone(),
+            async move {
+                git_actions::generate_commit_message(
+                    &repo_path,
+                    &branch_name,
+                    include_unstaged,
+                    ai_client.as_ref(),
+                )
+                .await
+            },
+            move |me, result, _ctx| {
+                let message = match result {
+                    Ok(message) => server_message::Message::GitGenerateCommitMessageResponse(
+                        GitGenerateCommitMessageResponse {
+                            result: Some(git_generate_commit_message_response::Result::Message(
+                                message,
+                            )),
+                        },
+                    ),
+                    Err(e) => server_message::Message::GitGenerateCommitMessageResponse(
+                        GitGenerateCommitMessageResponse {
+                            result: Some(git_generate_commit_message_response::Result::Error(
+                                GitOpError {
+                                    message: format!("{e:#}"),
+                                },
+                            )),
+                        },
+                    ),
+                };
+                me.send_server_message(Some(conn_id), Some(&request_id_for_response), message);
+            },
+            ctx,
+        );
         HandlerOutcome::Async(Some(handle))
     }
 

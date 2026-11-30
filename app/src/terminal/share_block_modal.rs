@@ -423,6 +423,25 @@ impl ShareBlockModal {
             return;
         }
 
+        // Scope to release the mutex.
+        let request = {
+            let model = self.model.as_ref().expect("Model should be set").lock();
+            let block = match self
+                .selected_block
+                .and_then(|block_index| model.block_list().block_at(block_index))
+            {
+                None => {
+                    report_error!("Opened block share modal without block");
+                    return;
+                }
+                Some(block) => block,
+            };
+
+            let terminal_width: usize = model.block_list().size().columns;
+            let (command, output) = block.get_block_content_summary(terminal_width, 100, 200);
+
+            GenerateBlockTitleRequest { command, output }
+        };
 
         let block_client = self.block_client.clone();
         self.title_generation_future_handle = Some(ctx.spawn(

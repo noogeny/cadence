@@ -714,6 +714,16 @@ impl CommandSearchView {
                     .first_data_source_error()
                     .map(|(.., e)| e)
                 {
+                    let is_ratelimit_error = error
+                        .as_any()
+                        .downcast_ref::<GenerateCommandsFromNaturalLanguageError>()
+                        .map(|generate_commands_error| {
+                            matches!(
+                                generate_commands_error,
+                                GenerateCommandsFromNaturalLanguageError::RateLimited
+                            )
+                        })
+                        .unwrap_or(false);
                     column.add_child(self.render_error_header(
                         app,
                         error.user_facing_error(),

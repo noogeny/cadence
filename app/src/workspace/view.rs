@@ -2370,6 +2370,7 @@ impl Workspace {
 
         let server_api_provider = ServerApiProvider::as_ref(ctx);
         let server_api = server_api_provider.get();
+        let ai_client = server_api_provider.get_ai_client();
 
         // Inserting a (window, ModalSizes) pair to the ResizableData singleton. A restored window
         // reads the sizes from the window snapshot. A new window initializes with all default sizes.
@@ -2479,13 +2480,22 @@ impl Workspace {
 
         let close_session_confirmation_dialog = Self::build_close_session_confirmation_dialog(ctx);
         let rewind_confirmation_dialog = Self::build_rewind_confirmation_dialog(ctx);
+        let delete_conversation_confirmation_dialog =
+            Self::build_delete_conversation_confirmation_dialog(ctx);
+        let command_search_view =
+            ctx.add_typed_action_view(|ctx| CommandSearchView::new(ai_client.clone(), ctx));
         ctx.subscribe_to_view(&command_search_view, |me, _, event, ctx| {
             me.handle_command_search_event(event, ctx);
         });
 
+        let ai_fact_view = ctx.add_typed_action_view(AIFactView::new);
         ctx.subscribe_to_view(&ai_fact_view, move |me, _, event, ctx| {
+            me.handle_ai_fact_view_event(event, ctx);
         });
 
+        AIFactManager::handle(ctx).update(ctx, |manager, _| {
+            manager.register_view(window_id, ai_fact_view.clone());
+        });
 
         let working_directories_model =
             ctx.add_model(|_| pane_group::WorkingDirectoriesModel::new());
@@ -2519,6 +2529,8 @@ impl Workspace {
             } => window_snapshot.agent_management_filters.clone(),
             _ => None,
         };
+        let agent_management_view = ctx
+            .add_typed_action_view(|ctx| AgentManagementView::new(agent_management_filters, ctx));
 
         let notification_mailbox_view = if FeatureFlag::HOANotifications.is_enabled() {
             let view = ctx.add_typed_action_view(NotificationMailboxView::new);
@@ -2562,9 +2574,15 @@ impl Workspace {
             None
         };
 
+        let ai_assistant_panel =
+            Self::build_ai_assistant_panel_view(ctx, server_api.clone(), ai_client.clone());
 
         ctx.observe(&tips_completed, Workspace::on_tips_model_changed);
 
+        ctx.subscribe_to_model(
+            &BlocklistAIHistoryModel::handle(ctx),
+            Self::handle_history_model_event,
+        );
         ctx.subscribe_to_model(&CLIAgentSessionsModel::handle(ctx), |me, _, event, ctx| {
             me.handle_cli_agent_sessions_event(event, ctx);
         });
@@ -2663,6 +2681,7 @@ impl Workspace {
             .collect();
 
         let prompt_editor_modal = Self::build_prompt_editor_modal(ctx);
+        let agent_toolbar_editor_modal = Self::build_agent_toolbar_editor_modal(ctx);
 
         Self::observe_server_api(ctx);
 
@@ -2720,6 +2739,18 @@ impl Workspace {
             ctx.notify();
         });
 
+        ctx.subscribe_to_model(
+            &crate::workspace::bonus_grant_notification_model::BonusGrantNotificationModel::handle(
+                ctx,
+            ),
+            |me, _, event, ctx| {
+                let BonusGrantNotificationEvent::ShowNotification { message, .. } = event;
+                me.toast_stack.update(ctx, |toast_stack, ctx| {
+                    toast_stack
+                        .add_persistent_toast(DismissibleToast::success(message.clone()), ctx);
+                });
+            },
+        );
 
         let mut ws = Self {
             tabs: Vec::new(),
@@ -2771,7 +2802,7 @@ impl Workspace {
             new_worktree_modal,
             close_session_confirmation_dialog,
             rewind_confirmation_dialog,
-            
+            delete_conversation_confirmation_dialog,
             resource_center_view,
             command_search_view,
             autoupdate_unable_to_update_banner_dismissed: false,
@@ -2779,7 +2810,7 @@ impl Workspace {
             reauth_banner_dismissed: false,
             settings_file_error,
             settings_error_banner_dismissed: false,
-            
+            ai_assistant_panel,
             should_show_ai_assistant_warm_welcome,
             ai_assistant_close_warm_welcome_mouse_state_handle: Default::default(),
 
@@ -2792,7 +2823,7 @@ impl Workspace {
             update_toast_stack,
             cached_keybindings,
             prompt_editor_modal,
-            
+            agent_toolbar_editor_modal,
             header_toolbar_editor_modal: Self::build_header_toolbar_editor_modal(ctx),
             header_toolbar_context_menu: Self::build_header_toolbar_context_menu(ctx),
             show_header_toolbar_context_menu: None,
@@ -2803,7 +2834,7 @@ impl Workspace {
             user_menu,
             native_modal,
             file_upload_sessions: Default::default(),
-            
+            ai_fact_view,
             left_panel_open: false,
             vertical_tabs_panel_open: false,
             vertical_tabs_panel: Default::default(),
@@ -2828,7 +2859,7 @@ impl Workspace {
             tab_fixed_width: None,
             feature_intro_modal: feature_intro_view,
             feature_intro_tab_pane_group_id: None,
-            
+            agent_management_view,
             notification_mailbox_view,
             notification_toast_stack,
             codex_modal,
@@ -2851,7 +2882,7 @@ impl Workspace {
             tab_config_action_sidecar_mouse_states: Default::default(),
             remove_tab_config_confirmation_dialog:
                 Self::build_remove_tab_config_confirmation_dialog(ctx),
-            
+            create_auth_secret_modal: None,
         };
 
         ws.configure_new_workspace(workspace_setting, ctx);
@@ -3613,10 +3644,19 @@ impl Workspace {
     }
 
     fn subscribe_to_shared_session_manager(ctx: &mut ViewContext<Self>) {
+        use terminal::shared_session::manager::{Manager, ManagerEvent};
 
+        let manager = Manager::handle(ctx);
         ctx.subscribe_to_model(&manager, move |me, _, event, ctx| {
             match event {
-                
+                ManagerEvent::StartedShare {
+                    window_id,
+                    session_id,
+                } => {
+                    if *window_id == ctx.window_id() {
+                        me.copy_shared_session_link(session_id, ctx);
+                    }
+                }
                 #[cfg(target_family = "wasm")]
                 ManagerEvent::JoinedSession { view_id, .. } => {
                     // Check if this session is in the current window and has an ambient agent task
@@ -3639,7 +3679,8 @@ impl Workspace {
                         }
                     }
                 }
-                
+                #[cfg(not(target_family = "wasm"))]
+                ManagerEvent::JoinedSession { .. } => {}
                 _ => {}
             }
             ctx.notify();
@@ -7359,6 +7400,8 @@ impl Workspace {
         direction: Option<Direction>,
         ctx: &mut ViewContext<Self>,
     ) {
+        // Ensure there is only one AI Fact Collection pane per window
+        let manager = AIFactManager::handle(ctx);
 
         // Navigate to and focus existing pane
         if let Some(locator) = manager.as_ref(ctx).find_pane(ctx.window_id()) {
@@ -7366,6 +7409,7 @@ impl Workspace {
             return;
         }
 
+        let pane = AIFactPane::from_view(self.ai_fact_view.clone(), ctx);
         let direction = direction.unwrap_or(Direction::Left);
         self.active_tab_pane_group().update(ctx, |pane_group, ctx| {
             pane_group
@@ -7701,6 +7745,9 @@ impl Workspace {
         }
         self.current_workspace_state.is_agent_management_view_open = is_open;
         let window_id = self.window_id;
+        let view_id = self.agent_management_view.id();
+        let team_context_resolver =
+            UserWorkspaces::team_context_resolver(self.agent_management_view.downgrade());
         AgentConversationsModel::handle(ctx).update(ctx, move |model, ctx| {
             if is_open {
                 model.register_view_open(window_id, view_id, team_context_resolver, ctx);
@@ -7863,8 +7910,15 @@ impl Workspace {
             ctx,
         );
 
+        let active_conversation_id = panel_context
+            .terminal_view
+            .upgrade(ctx)
+            .and_then(|tv| BlocklistAIHistoryModel::as_ref(ctx).active_conversation_id(tv.id()));
 
         if let Some(conversation_id) = active_conversation_id {
+            BlocklistAIHistoryModel::handle(ctx).update(ctx, |history_model, _| {
+                history_model.set_has_code_review_opened_to_true(conversation_id);
+            });
         }
     }
 
@@ -9867,6 +9921,10 @@ impl Workspace {
                 .unwrap_or(DEFAULT_RIGHT_PANEL_WIDTH)
         });
 
+        let agent_management_filters = Some(
+            self.agent_management_view
+                .read(app, |view, _| view.get_filters()),
+        );
 
         WindowSnapshot {
             tabs,
@@ -12033,10 +12091,33 @@ impl Workspace {
     /// auth secret. Persists the new secret on success and dismisses the
     /// modal; cards adopt it via `HarnessAvailabilityEvent::AuthSecretCreated`.
     fn show_create_auth_secret_modal(&mut self, harness: Harness, ctx: &mut ViewContext<Self>) {
+        let body = ctx.add_typed_action_view(|ctx| {
+            AuthSecretFtuxView::new(harness, ctx)
+                .with_skip_hidden()
+                .with_compact_mode(ctx)
+        });
         ctx.subscribe_to_view(&body, |me, _, event, ctx| match event {
-
+            AuthSecretFtuxViewEvent::SecretSelected { harness, name }
+            | AuthSecretFtuxViewEvent::Created { harness, name } => {
+                let harness = *harness;
+                let name = name.clone();
+                let team_scope = UserWorkspaces::as_ref(ctx).team_context_for_operation(ctx);
+                CloudAgentSettings::handle(ctx).update(ctx, |settings, ctx| {
+                    settings.mark_harness_auth_ftux_completed(harness, ctx);
+                    settings.persist_auth_secret_preference(
+                        &team_scope,
+                        harness,
+                        Some(AuthSecretPreference::Named(name)),
+                        ctx,
+                    );
+                });
+                me.dismiss_create_auth_secret_modal(ctx);
+            }
+            AuthSecretFtuxViewEvent::Cancelled | AuthSecretFtuxViewEvent::Skipped { .. } => {
+                me.dismiss_create_auth_secret_modal(ctx);
+            }
             // Keep the modal open on Failed; the view already toasts.
-            
+            AuthSecretFtuxViewEvent::Failed { .. } => {}
         });
 
         let title = "New API key".to_string();
@@ -12052,6 +12133,7 @@ impl Workspace {
             }
         });
         ctx.focus(&modal);
+        self.create_auth_secret_modal = Some(modal);
         ctx.notify();
     }
 
@@ -12111,6 +12193,7 @@ impl Workspace {
             _ => source_view.clone(),
         };
 
+        let agent_view_controller = target.as_ref(ctx).agent_view_controller().clone();
         if agent_view_controller
             .as_ref(ctx)
             .agent_view_state()
@@ -12256,11 +12339,12 @@ impl Workspace {
             pane_group::Event::OpenSettings(section) => {
                 self.show_settings_with_section(Some(*section), ctx);
             }
+            pane_group::Event::OpenAutoReloadModal { .. } => {}
             #[cfg(not(target_family = "wasm"))]
             pane_group::Event::OpenPluginInstructionsPane(agent, kind) => {
                 self.open_plugin_instructions_pane(*agent, *kind, ctx);
             }
-            
+            pane_group::Event::AskAIAssistant(ask_type) => self.ask_ai_assistant(ask_type, ctx),
             pane_group::Event::SyncInput(input_type) => {
                 self.process_sync_event_for_all_synced_pane_groups(input_type, ctx);
             }
@@ -12277,6 +12361,9 @@ impl Workspace {
                 });
                 ctx.notify();
             }
+            pane_group::Event::InvalidatedActiveConversation => {
+                self.handle_task_status_reset(pane_group.id(), ctx);
+            }
             pane_group::Event::ExecuteCommand(execute_event) => {
                 // Clear the task status indicator as soon as the user runs a command. If a command is
                 // run as part of the task, leave the task marked as in-progress.
@@ -12284,10 +12371,21 @@ impl Workspace {
                     self.handle_task_status_reset(pane_group.id(), ctx);
                 }
             }
+            pane_group::Event::OpenAIFactCollection | pane_group::Event::OpenAddRulePane => {
+                self.open_ai_fact_collection_pane(None, ctx);
+            }
             pane_group::Event::OpenPromptEditor => {
                 self.open_prompt_editor(PromptEditorOpenSource::InputContextMenu, ctx);
             }
+            pane_group::Event::OpenAgentToolbarEditor => {
+                self.open_agent_toolbar_editor(AgentToolbarEditorMode::AgentView, ctx);
+            }
             pane_group::Event::OpenCLIAgentToolbarEditor => {
+                self.open_agent_toolbar_editor(AgentToolbarEditorMode::CLIAgent, ctx);
+            }
+            pane_group::Event::OpenMCPSettingsPage { page } => {
+                // Open the MCP servers settings page to the list page
+                self.open_mcp_servers_page(page.unwrap_or_default(), None, ctx);
             }
             #[cfg_attr(not(feature = "local_fs"), allow(unused_variables))]
             pane_group::Event::OpenFileInWarp { path, session } => {
@@ -12316,8 +12414,14 @@ impl Workspace {
                     ctx,
                 );
             }
+            pane_group::Event::OpenCodeDiff { view } => {
+                self.open_code_diff(view.clone(), ctx);
+            }
             pane_group::Event::AttachPathAsContext { path } => {
                 self.attach_path_as_context(path.clone(), ctx);
+            }
+            pane_group::Event::AttachPlanAsContext { ai_document_id } => {
+                self.attach_plan_as_context(*ai_document_id, ctx);
             }
             pane_group::Event::CDToDirectory { path } => {
                 self.cd_to_directory(path.clone(), ctx);
@@ -12333,11 +12437,30 @@ impl Workspace {
             }
             pane_group::Event::ToggleCodeReviewPane(arg) => {
                 self.toggle_right_panel(&pane_group, ctx);
+                let active_conversation_id = arg.terminal_view.upgrade(ctx).and_then(|tv| {
+                    BlocklistAIHistoryModel::as_ref(ctx).active_conversation_id(tv.id())
+                });
                 if let Some(conversation_id) = active_conversation_id {
+                    BlocklistAIHistoryModel::handle(ctx).update(ctx, |history_model, _| {
+                        history_model.set_has_code_review_opened_to_true(conversation_id);
+                    });
                 }
             }
             pane_group::Event::RunCommand { command } => {
                 self.insert_in_input(command, true, false, false, ctx);
+            }
+            pane_group::Event::CloseSharedSessionPaneRequested { pane_id } => {
+                if *SessionSettings::as_ref(ctx).should_confirm_close_session {
+                    self.show_close_session_confirmation_dialog(
+                        OpenDialogSource::ClosePane {
+                            pane_group_id: pane_group.id(),
+                            pane_id: *pane_id,
+                        },
+                        ctx,
+                    );
+                } else {
+                    self.close_pane(pane_group.id(), *pane_id, ctx);
+                }
             }
             pane_group::Event::MaximizePaneToggled => {
                 ctx.notify();
@@ -12393,6 +12516,13 @@ impl Workspace {
                         .terminal_view_from_pane_id(pane_group.focused_pane_id(ctx), ctx)
                         .map(|tv| tv.id())
                 };
+                let ambient_agent_task_id =
+                    self.ambient_agent_task_id_for_focused_terminal_view(ctx);
+                self.notify_terminal_focus_change(
+                    focused_terminal_view_id,
+                    ambient_agent_task_id,
+                    ctx,
+                );
             }
             pane_group::Event::RepoChanged => {
                 self.refresh_working_directories_for_pane_group(&pane_group, ctx);
@@ -12436,6 +12566,35 @@ impl Workspace {
             }
             #[cfg(not(feature = "local_fs"))]
             pane_group::Event::RemoteRepoNavigated { .. } => {}
+            pane_group::Event::OpenChildAgentInNewTab { conversation_id } => {
+                // Move the existing child pane into a new tab so the live
+                // session stays intact.
+                let conversation_id = *conversation_id;
+                let removed_pane = pane_group.update(ctx, |pg, ctx| {
+                    pg.take_child_agent_pane_for_split_off(conversation_id, ctx)
+                });
+                let Some(removed_pane) = removed_pane else {
+                    log::warn!(
+                        "OpenChildAgentInNewTab: no hidden child pane registered for conversation {conversation_id:?}"
+                    );
+                    return;
+                };
+                // Ensure the new tab lands at the correct index and inherits correct group.
+                let (new_tab_index, group_id) = self.new_tab_index_and_group(ctx);
+                let source_pane_group = pane_group.downgrade();
+                self.add_tab_from_existing_pane(removed_pane, new_tab_index, group_id, ctx);
+                // Mark the new tab so closing it can move the pane back.
+                if let Some(new_pane_group) =
+                    self.get_pane_group_view(self.active_tab_index).cloned()
+                {
+                    new_pane_group.update(ctx, |pg, _ctx| {
+                        pg.set_child_agent_origin(ChildAgentOrigin {
+                            source_pane_group,
+                            conversation_id,
+                        });
+                    });
+                }
+            }
             pane_group::Event::DroppedOnTabBar { origin, pane_id } => {
                 if let Some(hovered_tab_index) = self.hovered_tab_index {
                     match hovered_tab_index {
@@ -12690,6 +12849,9 @@ impl Workspace {
                 ctx.notify();
             }
             pane_group::Event::ClearHoveredTabIndex => self.hovered_tab_index = None,
+            pane_group::Event::AnonymousUserSignup => {
+                self.initiate_user_signup(AnonymousUserSignupEntrypoint::RenotificationBlock, ctx);
+            }
             pane_group::Event::OpenPalette {
                 mode,
                 source,
@@ -12840,8 +13002,19 @@ impl Workspace {
                     toast_stack.add_ephemeral_toast(toast, ctx);
                 });
             }
+            pane_group::Event::SignupAnonymousUser { entrypoint } => {
+                self.initiate_user_signup(*entrypoint, ctx);
+            }
             pane_group::Event::OpenThemeChooser => {
                 self.show_theme_chooser_for_custom_theme(ctx);
+            }
+            pane_group::Event::OpenConversationHistory => {
+                self.open_palette_action(
+                    PaletteMode::Conversations,
+                    PaletteSource::ConversationManager,
+                    None,
+                    ctx,
+                );
             }
             pane_group::Event::OpenFilesPalette { source } => {
                 self.open_palette_action(PaletteMode::Files, *source, None, ctx);
@@ -12903,6 +13076,10 @@ impl Workspace {
             pane_group::Event::FileDeleted { path } => {
                 self.close_tabs_with_file_path(path, ctx);
             }
+            pane_group::Event::OpenAgentProfileEditor { profile_id } => {
+                self.open_execution_profile_editor_pane(None, profile_id.clone(), ctx);
+            }
+            pane_group::Event::OpenEnvironmentManagementPane => {}
             pane_group::Event::OpenLspLogs { log_path } => {
                 self.open_lsp_logs(log_path, ctx);
             }
@@ -16480,6 +16657,11 @@ impl Workspace {
     }
 
     fn render_legacy_warp_ai_entrypoint_button(&self, appearance: &Appearance) -> Box<dyn Element> {
+        let (icon, action, label) = (
+            icons::Icon::AiAssistant,
+            WorkspaceAction::ClickedAIAssistantIcon,
+            AI_ASSISTANT_FEATURE_NAME.to_owned(),
+        );
 
         Align::new(
             self.render_tab_bar_icon_button(
@@ -17557,6 +17739,7 @@ impl Workspace {
             context.set.insert(flags::TELEMETRY_FLAG);
         }
 
+        let cloud_preferences_settings = CloudPreferencesSettings::as_ref(app);
         if *cloud_preferences_settings.settings_sync_enabled.value() {
             context.set.insert(flags::SETTINGS_SYNC_FLAG);
         }
@@ -18482,6 +18665,15 @@ impl TypedActionView for Workspace {
                 }
             }
             AddTerminalTab { hide_homepage } => {
+                self.add_new_session_tab_internal_with_default_session_mode_behavior(
+                    NewSessionSource::Tab,
+                    Some(window_id),
+                    None,
+                    None,
+                    *hide_homepage,
+                    DefaultSessionModeBehavior::Ignore,
+                    ctx,
+                );
                 ctx.notify();
             }
             AddTabWithShell { shell, source } => {
@@ -18632,10 +18824,17 @@ impl TypedActionView for Workspace {
                 self.add_tab_for_code_file(path, None, ctx);
             }
             OpenLocalToCloudHandoffPane {
-                
+                launch,
                 environment_id,
-                
+                entry_point,
             } => {
+                #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
+                self.start_local_to_cloud_handoff(
+                    launch.clone(),
+                    *environment_id,
+                    *entry_point,
+                    ctx,
+                );
                 #[cfg(not(all(feature = "local_fs", not(target_family = "wasm"))))]
                 {
                     let _ = (launch, environment_id, entry_point);
@@ -18643,17 +18842,28 @@ impl TypedActionView for Workspace {
             }
             AutoHandoffActiveAgentToCloud {
                 terminal_view_id,
-                
+                conversation_id,
                 trigger,
             } => {
                 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
                 {
                     let intent = LocalToCloudHandoffIntent::Automatic {
                         trigger: *trigger,
-                        
+                        conversation_id: *conversation_id,
                     };
+                    let launch = Some(PendingCloudLaunch {
+                        prompt: AUTO_CLOUD_HANDOFF_PROMPT.to_owned(),
+                        attachments: HandoffLaunchAttachments::default(),
+                    });
                     match self.terminal_view(*terminal_view_id, ctx) {
                         Some(source_view) => {
+                            self.start_local_to_cloud_handoff_from_source(
+                                source_view,
+                                launch,
+                                None,
+                                intent,
+                                ctx,
+                            );
                         }
                         _ => {
                             log::debug!(
@@ -18678,19 +18888,46 @@ impl TypedActionView for Workspace {
                 self.open_network_log_pane(ctx);
             }
             FixSettingsWithOz { error_description } => {
-
+                use crate::ai::skills::SkillManager;
+                let modify_settings_skill = SkillManager::as_ref(ctx)
+                    .active_local_bundled_skill("modify-settings", ctx)
+                    .cloned();
                 let query = format!(
                     "My settings.toml file has an error: {error_description}. Please fix it."
                 );
                 self.active_tab_pane_group().update(ctx, |pane_group, ctx| {
+                    pane_group.add_terminal_pane_in_agent_mode(None, None, ctx);
                     if let Some(terminal_view) = pane_group.focused_session_view(ctx) {
                         terminal_view.update(ctx, |terminal_view, terminal_view_ctx| {
                             // The modify-settings skill should always be available for
                             // production builds.
                             if let Some(skill) = modify_settings_skill {
+                                terminal_view.ai_controller().update(
+                                    terminal_view_ctx,
+                                    |controller, ctx| {
+                                        controller.send_slash_command_request(
+                                            SlashCommandRequest::InvokeSkill {
+                                                skill,
+                                                user_query: Some(query),
+                                            },
+                                            ctx,
+                                        );
+                                    },
+                                );
                             } else if let Some(conversation_id) =
                                 terminal_view.active_conversation_id(terminal_view_ctx)
                             {
+                                terminal_view.ai_controller().update(
+                                    terminal_view_ctx,
+                                    |controller, ctx| {
+                                        controller.send_user_query_in_conversation(
+                                            query,
+                                            conversation_id,
+                                            None,
+                                            ctx,
+                                        );
+                                    },
+                                );
                             }
                         });
                     }
@@ -19025,6 +19262,7 @@ impl TypedActionView for Workspace {
                     self.set_is_agent_management_view_open(is_open, ctx);
 
                     if is_open {
+                        ctx.focus(&self.agent_management_view);
                     } else {
                         self.focus_active_tab(ctx);
                     }
@@ -19037,6 +19275,7 @@ impl TypedActionView for Workspace {
                     && FeatureFlag::AgentManagementView.is_enabled()
                 {
                     self.set_is_agent_management_view_open(true, ctx);
+                    ctx.focus(&self.agent_management_view);
                     ctx.notify();
                 }
             }
@@ -19045,8 +19284,12 @@ impl TypedActionView for Workspace {
                     && FeatureFlag::AgentManagementView.is_enabled()
                 {
                     self.set_is_agent_management_view_open(true, ctx);
+                    ctx.focus(&self.agent_management_view);
 
                     let environment_id = environment_id.clone();
+                    self.agent_management_view.update(ctx, |view, ctx| {
+                        view.apply_environment_filter_from_link(environment_id, ctx);
+                    });
 
                     ctx.notify();
                 }
@@ -19067,19 +19310,25 @@ impl TypedActionView for Workspace {
             }
             NewTabInAgentMode {
                 entrypoint,
-                
+                zero_state_prompt_suggestion_type,
             } => {
+                self.add_terminal_tab_in_ai_mode(*zero_state_prompt_suggestion_type, ctx);
             }
             NewPaneInAgentMode {
                 entrypoint,
-                
+                zero_state_prompt_suggestion_type,
             } => {
+                self.add_terminal_pane_in_ai_mode(*zero_state_prompt_suggestion_type, ctx);
             }
             OpenCloudAgentSetupGuide => {
                 if AISettings::as_ref(ctx).is_any_ai_enabled(ctx)
                     && FeatureFlag::AgentManagementView.is_enabled()
                 {
                     self.set_is_agent_management_view_open(true, ctx);
+                    ctx.focus(&self.agent_management_view);
+                    self.agent_management_view.update(ctx, |view, ctx| {
+                        view.show_setup_guide_from_link(ctx);
+                    });
                     ctx.notify();
                 }
             }
@@ -19268,8 +19517,10 @@ impl TypedActionView for Workspace {
                 self.open_prompt_editor(*open_source, ctx);
             }
             OpenAgentToolbarEditor => {
+                self.open_agent_toolbar_editor(AgentToolbarEditorMode::AgentView, ctx);
             }
             OpenCLIAgentToolbarEditor => {
+                self.open_agent_toolbar_editor(AgentToolbarEditorMode::CLIAgent, ctx);
             }
             OpenHeaderToolbarEditor => {
                 self.open_header_toolbar_editor(ctx);
@@ -19354,8 +19605,21 @@ impl TypedActionView for Workspace {
             }
             FixInAgentMode { query } => {
                 self.active_tab_pane_group().update(ctx, |pane_group, ctx| {
+                    pane_group.add_terminal_pane_in_agent_mode(None, None, ctx);
                     if let Some(terminal_view) = pane_group.focused_session_view(ctx) {
                         terminal_view.update(ctx, |terminal_view, terminal_view_ctx| {
+                            terminal_view.ai_controller().update(
+                                terminal_view_ctx,
+                                |controller, ctx| {
+                                    controller.send_user_query_in_new_conversation(
+                                        query.to_owned(),
+                                        None,
+                                        EntrypointType::UserInitiated,
+                                        None,
+                                        ctx,
+                                    );
+                                },
+                            );
                         });
                     }
                 });
@@ -19368,12 +19632,20 @@ impl TypedActionView for Workspace {
             }
             OpenEnvironmentManagementPane => {}
             ToggleAIDocumentPane {
-                
-                
+                document_id,
+                document_version,
             } => {
+                let conversation_id =
+                    AIDocumentModel::as_ref(ctx).get_conversation_id_for_document_id(document_id);
 
                 if let Some(conversation_id) = conversation_id {
                     self.active_tab_pane_group().update(ctx, |pane_group, ctx| {
+                        pane_group.toggle_ai_document_pane(
+                            conversation_id,
+                            *document_id,
+                            *document_version,
+                            ctx,
+                        );
                     });
                 }
             }
@@ -19383,12 +19655,20 @@ impl TypedActionView for Workspace {
                 });
             }
             OpenAIDocumentPane {
-                
-                
+                document_id,
+                document_version,
             } => {
+                let conversation_id =
+                    AIDocumentModel::as_ref(ctx).get_conversation_id_for_document_id(document_id);
 
                 if let Some(conversation_id) = conversation_id {
                     self.active_tab_pane_group().update(ctx, |pane_group, ctx| {
+                        pane_group.open_ai_document_pane(
+                            conversation_id,
+                            *document_id,
+                            *document_version,
+                            ctx,
+                        );
                     });
                 }
             }
@@ -19411,6 +19691,11 @@ impl TypedActionView for Workspace {
                 self.focus_pane(*locator, ctx);
             }
             StartNewConversation { terminal_view_id } => {
+                Self::set_pending_query_state_for_terminal_view(
+                    *terminal_view_id,
+                    PendingQueryState::default(),
+                    ctx,
+                );
 
                 self.handle_action(
                     &WorkspaceAction::FocusTerminalViewInWorkspace {
@@ -19497,15 +19782,29 @@ impl TypedActionView for Workspace {
             RestoreOrNavigateToConversation {
                 pane_view_locator,
                 window_id,
-                
+                conversation_id,
                 terminal_view_id,
                 restore_layout,
             } => {
+                self.restore_or_navigate_to_conversation(
+                    *conversation_id,
+                    *window_id,
+                    *pane_view_locator,
+                    *terminal_view_id,
+                    *restore_layout,
+                    ctx,
+                );
             }
             OpenOrAttachAmbientAgentConversation {
                 session_id,
-                
+                task_id,
             } => {
+                // An existing pane for this run is only reusable if it can host the live session.
+                // A read-only pane (e.g. a conversation transcript viewer opened earlier for the
+                // same run) must not be reused: focusing it would leave the user staring at a
+                // non-interactive transcript instead of a writable terminal. In that case fall
+                // through to opening a fresh shared-session tab.
+                let existing_pane = self.find_pane_with_ambient_agent_conversation(*task_id, ctx);
                 let mut attached_locator = None;
                 if let Some((_, locator)) = existing_pane
                     && let Some(pane_group) = self
@@ -19531,25 +19830,59 @@ impl TypedActionView for Workspace {
                 }
             }
             OpenConversationTranscriptViewer {
-                
-                
+                conversation_id,
+                ambient_agent_task_id,
             } => {
+                // Check if there's already a terminal viewing this conversation's task.
+                if let Some(task_id) = ambient_agent_task_id
+                    && let Some((_, locator)) =
+                        self.find_pane_with_ambient_agent_conversation(*task_id, ctx)
+                {
+                    self.focus_pane(locator, ctx);
+                    return;
+                }
+                self.load_cloud_conversation_into_new_transcript_viewer(
+                    conversation_id.clone(),
+                    *ambient_agent_task_id,
+                    ctx,
+                );
             }
             ForkAIConversation {
-                
+                conversation_id,
                 fork_from_exchange,
                 summarize_after_fork,
                 summarization_prompt,
                 initial_prompt,
-                
+                initial_attachments,
                 destination,
             } => {
+                self.fork_ai_conversation(
+                    *conversation_id,
+                    *fork_from_exchange,
+                    *summarize_after_fork,
+                    summarization_prompt.clone(),
+                    initial_prompt.clone(),
+                    initial_attachments.clone(),
+                    *destination,
+                    ctx,
+                );
             }
             #[cfg(not(target_family = "wasm"))]
-            ContinueConversationLocally { } => {
+            ContinueConversationLocally { conversation_id } => {
+                self.fork_ai_conversation(
+                    *conversation_id,
+                    None,
+                    false,
+                    None,
+                    None,
+                    vec![],
+                    ForkedConversationDestination::SplitPane,
+                    ctx,
+                );
             }
             #[cfg(not(target_family = "wasm"))]
-            ContinueThirdPartyConversationLocally {  } => {
+            ContinueThirdPartyConversationLocally { task_id, harness } => {
+                self.continue_third_party_conversation_locally(*task_id, *harness, ctx);
             }
             SummarizeAIConversation {
                 prompt,
@@ -19564,6 +19897,22 @@ impl TypedActionView for Workspace {
                             #[cfg(target_family = "wasm")]
                             let command_name = commands::FORK.name;
 
+                            #[cfg(not(target_family = "wasm"))]
+                            let command_name = {
+                                let is_cloud_agent_context = terminal.is_ambient_agent_session(ctx)
+                                    || terminal
+                                        .input()
+                                        .as_ref(ctx)
+                                        .is_cloud_mode_input_v2_composing(ctx);
+                                let conversation_id =
+                                    terminal.active_conversation_id(ctx).or_else(|| {
+                                        BlocklistAIHistoryModel::as_ref(ctx)
+                                            .active_conversation(terminal.id())
+                                            .map(|conv| conv.id())
+                                    });
+                                fork_button_action(conversation_id, is_cloud_agent_context, ctx)
+                                    .command_name
+                            };
 
                             terminal.input().update(ctx, |input, ctx| {
                                 input.replace_buffer_content(&format!("{} ", command_name), ctx);
@@ -19731,6 +20080,10 @@ impl TypedActionView for Workspace {
                 // the dispatching workspace. The URI and sleep entry points
                 // don't run inside a view update, so they call directly.
                 ctx.spawn(async {}, |_, _, ctx| {
+                    super::auto_handoff::trigger_auto_handoff_to_cloud(
+                        super::action::AutoCloudHandoffTrigger::Uri,
+                        ctx,
+                    );
                 });
             }
             #[cfg(debug_assertions)]
@@ -20017,23 +20370,28 @@ impl TypedActionView for Workspace {
             }
             ShowRewindConfirmationDialog {
                 ai_block_view_id,
-                
-                
+                exchange_id,
+                conversation_id,
             } => {
                 self.show_rewind_confirmation_dialog(
                     RewindDialogSource {
                         ai_block_view_id: *ai_block_view_id,
-                        
-                        
+                        exchange_id: *exchange_id,
+                        conversation_id: *conversation_id,
                     },
                     ctx,
                 );
             }
             ExecuteRewindAIConversation {
                 ai_block_view_id,
-                
-                
+                exchange_id,
+                conversation_id,
             } => {
+                // Extract the user query before the rewind to prefill the input
+                let user_query = BlocklistAIHistoryModel::as_ref(ctx)
+                    .conversation(conversation_id)
+                    .and_then(|c| c.root_task_exchanges().find(|e| e.id == *exchange_id))
+                    .and_then(|e| query_for_rewind_prefill(&e.input));
 
                 // Dispatch to the active terminal to execute the rewind
                 if let Some(terminal_view) = self
@@ -20045,8 +20403,8 @@ impl TypedActionView for Workspace {
                         terminal.handle_action(
                             &TerminalAction::ExecuteRewindAIConversation {
                                 ai_block_view_id: *ai_block_view_id,
-                                
-                                
+                                exchange_id: *exchange_id,
+                                conversation_id: *conversation_id,
                             },
                             ctx,
                         );
@@ -20059,10 +20417,36 @@ impl TypedActionView for Workspace {
                 }
             }
             ExecuteDeleteConversation {
-                
+                conversation_id,
                 terminal_view_id,
             } => {
+                // Exit agent view first if this conversation is currently expanded.
+                // This must happen before updating BlocklistAIHistoryModel to avoid
+                // circular model references.
+                if let Some(controller) = ActiveAgentViewsModel::as_ref(ctx)
+                    .get_controller_for_conversation(*conversation_id, ctx)
+                {
+                    let succesfully_exited_agent_view =
+                        controller.update(ctx, |controller, ctx| {
+                            controller.exit_agent_view(ctx);
+                            !controller.is_active()
+                        });
 
+                    if !succesfully_exited_agent_view {
+                        ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
+                            toast_stack.add_ephemeral_toast(
+                                DismissibleToast::error(
+                                    "Failed to delete conversation. Please exit the agent view and try again.".to_string(),
+                                ),
+                                window_id,
+                                ctx,
+                            );
+                        });
+                        return;
+                    }
+                }
+
+                conversation_utils::delete_conversation(*conversation_id, *terminal_view_id, ctx);
 
                 ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
                     toast_stack.add_ephemeral_toast(
@@ -20385,6 +20769,10 @@ impl View for Workspace {
             }
 
             if FeatureFlag::AgentView.is_enabled() {
+                let agent_view_state = terminal_view
+                    .agent_view_controller()
+                    .as_ref(app)
+                    .agent_view_state();
                 if agent_view_state.is_fullscreen() {
                     context.set.insert(flags::ACTIVE_AGENT_VIEW);
                 } else if agent_view_state.is_inline() {

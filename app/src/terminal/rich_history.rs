@@ -106,6 +106,13 @@ pub(crate) fn render_ai_query_rich_history(
 ) -> Box<dyn Element> {
     let appearance = Appearance::as_ref(ctx);
 
+    let mut details_column = Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_child(render_row_with_icon_and_paragraph(
+            entry.output_status.icon().into(),
+            entry.output_status.display_text(),
+            appearance,
+        ));
 
     if let Some(working_directory) = &entry.working_directory {
         details_column.add_child(

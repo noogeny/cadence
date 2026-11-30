@@ -2639,14 +2639,309 @@ impl TerminalView {
         let active_session = ctx.add_model(|ctx| {
             ActiveSession::new(sessions.clone(), model_events_handle.clone(), ctx)
         });
+        let ambient_agent_view_model = is_ambient_agent.then(|| {
+            let terminal_view = terminal_view.clone();
+            ctx.add_model(|ctx| {
+                ambient_agent::AmbientAgentViewModel::new(terminal_view_id, terminal_view, ctx)
+            })
+        });
 
+        let ephemeral_message_model = ctx.add_model(|_| EphemeralMessageModel::new());
 
+        let agent_view_controller = ctx.add_model(|_| {
+            AgentViewController::new(
+                model.clone(),
+                terminal_view_id,
+                ephemeral_message_model.clone(),
+            )
+        });
 
         ctx.subscribe_to_model(&agent_view_controller, |me, _, event, ctx| {
             match event {
-                
-                
-                
+                AgentViewControllerEvent::EnteredAgentView {
+                    display_mode,
+                    conversation_id,
+                    is_new,
+                    origin,
+                    ..
+                } => {
+                    // Clear prompt suggestions shown in the context of the terminal mode or prior agent view.
+                    me.clear_prompt_suggestions(ctx);
+                    match display_mode {
+                        AgentViewDisplayMode::Inline => {
+                            // Insert the inline agent view header as rich content
+                            let header_view = ctx.add_view(|ctx| {
+                                InlineAgentViewHeader::new(
+                                    me.view_id,
+                                    me.model.clone(),
+                                    me.sessions.clone(),
+                                    me.ai_action_model.clone(),
+                                    ctx,
+                                )
+                            });
+                            me.insert_rich_content(
+                                Some(RichContentType::InlineAgentViewHeader),
+                                header_view,
+                                Some(RichContentMetadata::InlineAgentViewHeader),
+                                RichContentInsertionPosition::Append {
+                                    insert_below_long_running_block: false,
+                                },
+                                ctx,
+                            );
+                        }
+                        AgentViewDisplayMode::FullScreen => {
+                            let has_pending_blocks = !me
+                                .ai_context_model
+                                .as_ref(ctx)
+                                .pending_context_block_ids()
+                                .is_empty();
+                            let should_insert_zero_state_block = *is_new
+                                && !has_pending_blocks
+                                && !matches!(
+                                    origin,
+                                    AgentViewEntryOrigin::CreateEnvironment
+                                        | AgentViewEntryOrigin::SlashInit
+                                        | AgentViewEntryOrigin::ThirdPartyCloudAgent
+                                );
+                            if should_insert_zero_state_block {
+                                let mut should_show_init_callout = false;
+                                if let Some(directory) = me.current_local_repo_path() {
+                                    should_show_init_callout = me
+                                        .should_show_agent_mode_setup_for_directory(directory, ctx);
+                                    if should_show_init_callout {
+                                        me.mark_agent_init_callout_as_shown_for_directory(
+                                            directory, ctx,
+                                        );
+                                    }
+                                }
+                                let agent_view_zero_state = ctx.add_typed_action_view(|ctx| {
+                                    AgentViewZeroStateBlock::new(
+                                        *conversation_id,
+                                        origin.clone(),
+                                        me.agent_view_controller.clone(),
+                                        &me.sessions,
+                                        me.ambient_agent_view_model.as_ref(),
+                                        me.model.clone(),
+                                        &me.model_events_handle,
+                                        should_show_init_callout,
+                                        ctx,
+                                    )
+                                });
+                                ctx.subscribe_to_view(
+                                    &agent_view_zero_state,
+                                    |me, _, event, ctx| match event {
+                                        AgentViewZeroStateEvent::ClickedInitCallout => {
+                                            me.input.update(ctx, |input, ctx| {
+                                                input.replace_buffer_content(
+                                                    commands::INIT.name,
+                                                    ctx,
+                                                );
+                                            });
+                                        }
+                                        AgentViewZeroStateEvent::OpenConversation {
+                                            conversation_id,
+                                        } => {
+                                            me.enter_agent_view_for_conversation(
+                                                None,
+                                                AgentViewEntryOrigin::ConversationListView,
+                                                *conversation_id,
+                                                ctx,
+                                            );
+                                        }
+                                    },
+                                );
+                                me.insert_rich_content(
+                                    Some(RichContentType::AgentViewZeroState),
+                                    agent_view_zero_state,
+                                    Some(RichContentMetadata::AgentViewZeroState),
+                                    RichContentInsertionPosition::Append {
+                                        insert_below_long_running_block: false,
+                                    },
+                                    ctx,
+                                );
+                            }
+
+                            // On agent-view-enter, we want to scroll to the bottom of the view
+                            // (and save the current scroll position so we can get back to it when we exit the agent view).
+                            me.scroll_position_before_entering_agent_view =
+                                Some(me.scroll_position.position());
+                            me.update_scroll_position_locking(
+                                ScrollPositionUpdate::AfterEnterAgentView,
+                                ctx,
+                            );
+                            me.update_agent_view_back_button_state(ctx);
+                            ctx.notify();
+                        }
+                    }
+                }
+                AgentViewControllerEvent::ExitedAgentView {
+                    conversation_id,
+                    origin,
+                    original_exchange_count,
+                    final_exchange_count,
+                    was_ambient_agent,
+                    is_exit_before_new_entrance,
+                    ..
+                } => {
+                    // Prompt suggestions should not follow the user back to terminal view.
+                    me.clear_prompt_suggestions(ctx);
+                    // The transcript navigation cursor is agent-view-scoped; drop it so its
+                    // visual feedback doesn't linger into the terminal view or a re-entered
+                    // agent view.
+                    me.agent_transcript_selection = None;
+                    me.sync_agent_transcript_navigation_target(ctx);
+                    // For ambient agent sessions, pop the pane stack to return to the parent terminal.
+                    // Skip the pop when this exit is immediately followed by re-entering agent view
+                    // for a different conversation (e.g. a restored conversation taking over the
+                    // pane).
+                    if *was_ambient_agent
+                        && !*is_exit_before_new_entrance
+                        && let Some(pane_stack) =
+                            me.pane_stack.as_ref().and_then(|h| h.upgrade(ctx))
+                    {
+                        pane_stack.update(ctx, |stack, ctx| {
+                            stack.pop(ctx);
+                        });
+                    }
+
+                    // Clean up any rich content scoped to the agent view 'lifetime'.
+                    let view_ids_to_remove = me
+                        .rich_content_views
+                        .iter()
+                        .filter_map(|view| {
+                            let is_lrc_header =
+                                matches!(origin, AgentViewEntryOrigin::LongRunningCommand)
+                                    && view.is_inline_agent_view_header();
+                            let is_agent_view_zero_state = view.is_agent_view_zero_state();
+                            (is_lrc_header || is_agent_view_zero_state).then_some(view.view_id())
+                        })
+                        .collect_vec();
+                    for view_id_to_remove in view_ids_to_remove.into_iter() {
+                        me.model
+                            .lock()
+                            .block_list_mut()
+                            .remove_rich_content(view_id_to_remove);
+                        me.rich_content_views
+                            .retain(|view| view.view_id() != view_id_to_remove);
+                        ctx.notify();
+                    }
+
+                    // On exit-agent-view, we go back to the scroll position that we had when we entered.
+                    if let Some(saved_position) =
+                        me.scroll_position_before_entering_agent_view.take()
+                    {
+                        me.update_scroll_position_locking(
+                            ScrollPositionUpdate::AfterExitAgentView { saved_position },
+                            ctx,
+                        );
+                    }
+
+                    let has_init_steps = me.has_init_steps_for_conversation(*conversation_id);
+
+                    // Exiting agent view should cancel setup flows that hide the input box.
+                    if me.has_active_init_project(ctx)
+                        && has_init_steps
+                        && let Some(model) = me.active_init_project_model.clone()
+                    {
+                        model.update(ctx, |model, ctx| model.cancel(ctx));
+                    }
+                    for rich_content in me.rich_content_views.iter().rev() {
+                        if rich_content.agent_view_conversation_id() != Some(*conversation_id) {
+                            continue;
+                        }
+
+                        match rich_content.metadata() {
+                            Some(RichContentMetadata::InitEnvironment { block_handle })
+                                if !block_handle.as_ref(ctx).completed() =>
+                            {
+                                block_handle.update(ctx, |block, ctx| block.handle_ctrl_c(ctx));
+                            }
+                            _ => {}
+                        }
+                    }
+
+                    let was_new = *original_exchange_count == 0;
+                    let was_modified = *final_exchange_count != *original_exchange_count;
+
+                    // Child agents in an orchestration tree are part of the
+                    // orchestrator's pill bar and should remain visible even
+                    // when they're empty (e.g. failed-to-start, or just
+                    // haven't received their first event yet). The auto-
+                    // remove below is meant to prune accidentally-opened
+                    // empty *root* conversations, not children of an
+                    // orchestrator.
+                    let is_child_agent = BlocklistAIHistoryModel::as_ref(ctx)
+                        .conversation(conversation_id)
+                        .is_some_and(|c| c.is_child_agent_conversation());
+
+                    // Delete the conversation if it's unmodified, new, has no init steps,
+                    // and isn't a child agent in an orchestration tree.
+                    if !was_modified && was_new && !has_init_steps && !is_child_agent {
+                        conversation_utils::remove_conversation(
+                            *conversation_id,
+                            me.view_id,
+                            false, // Empty new conversations were never synced to the cloud.
+                            ctx,
+                        );
+                    }
+
+                    // This handles the case where the user has taken over control but the command is still in progress.
+                    // We only want to insert an agent view block for long running commands that are completed.
+                    let is_exit_due_to_user_takeover_of_lrc =
+                        matches!(origin, AgentViewEntryOrigin::LongRunningCommand) && {
+                            let model = me.model.lock();
+                            let active_block = model.block_list().active_block();
+                            active_block.is_active_and_long_running()
+                        };
+
+                    // LRC conversations should only have one entry point (the original LRC block).
+                    let has_existing_lrc_block =
+                        me.has_existing_lrc_agent_view_block(*conversation_id);
+
+                    let should_insert = (!me
+                        .last_visible_item_is_agent_view_block_for_conversation(*conversation_id)
+                        && (has_init_steps || was_modified)
+                        && !is_exit_due_to_user_takeover_of_lrc
+                        && !has_existing_lrc_block)
+                        // If the agent view was entered via accepting a 'new conversation
+                        // speedbump', an entry block should always be inserted.
+                        || matches!(origin, AgentViewEntryOrigin::AgentRequestedNewConversation);
+                    if should_insert {
+                        me.insert_agent_view_entry_block(
+                            AgentViewEntryBlockParams {
+                                conversation_id: *conversation_id,
+                                is_new: was_new,
+                                is_restored: false, /* is_restored */
+                                origin: origin.clone(),
+                                agent_view_controller: me.agent_view_controller.clone(),
+                            },
+                            RichContentInsertionPosition::Append {
+                                insert_below_long_running_block: true,
+                            },
+                            ctx,
+                        );
+                    }
+
+                    let active_conversation_id = me
+                        .agent_view_controller
+                        .as_ref(ctx)
+                        .agent_view_state()
+                        .active_conversation_id();
+                    let pending_user_query_conversation_id =
+                        me.pending_user_query_conversation_id();
+                    let should_keep_pending_user_query = active_conversation_id.is_some()
+                        && active_conversation_id == pending_user_query_conversation_id;
+
+                    // Keep the pending query only when the user is still viewing the conversation
+                    // targeted by that pending query; otherwise cancel it.
+                    if !should_keep_pending_user_query {
+                        me.remove_pending_user_query_block(ctx);
+                    }
+                    me.maybe_run_pending_cloud_mode_start_callback(ctx);
+
+                    ctx.notify();
+                }
+                AgentViewControllerEvent::ExitConfirmed { .. } => {}
             }
             // Entering or exiting agent view changes whether we need git
             // status updates.
@@ -2669,13 +2964,109 @@ impl TerminalView {
             ctx.notify();
         });
 
+        let conversation_selection = ctx.add_model(|ctx| {
+            Box::new(AgentViewConversationSelection::new(
+                terminal_view_id,
+                agent_view_controller.clone(),
+                ctx,
+            )) as Box<dyn ConversationSelection>
+        });
+        let ai_context_model = ctx.add_model(|ctx| {
+            BlocklistAIContextModel::new(
+                sessions.clone(),
+                &model_events_handle,
+                model.clone(),
+                terminal_view_id,
+                UserWorkspaces::team_context_resolver(terminal_view.clone()),
+                conversation_selection.clone(),
+                ctx,
+            )
+        });
         let ai_input_model = ctx.add_model(|ctx| {
+            let policy = Rc::new(GuiInputModePolicy::new(
+                conversation_selection.clone(),
+                ai_context_model.clone(),
+                terminal_view_id,
+            ));
+            let mut model = BlocklistAIInputModel::new(
+                model.clone(),
+                conversation_selection.clone(),
+                ai_context_model.clone(),
+                policy,
+                terminal_view_id,
+                ctx,
+            );
 
+            // If NLD is disabled, restore any input config that was saved.
+            if !model.is_autodetection_enabled_for_current_context(ctx)
+                && let Some(input_config) = initial_input_config
+            {
+                let is_input_buffer_empty = true;
+                model.set_input_config(input_config, is_input_buffer_empty, None, ctx);
+            }
             model
         });
 
+        let get_relevant_files_controller = ctx.add_model(GetRelevantFilesController::new);
         let ai_action_team_context_resolver =
             UserWorkspaces::team_context_resolver(terminal_view.clone());
+        let ai_action_model = ctx.add_model(|ctx| {
+            BlocklistAIActionModel::new(
+                model.clone(),
+                active_session.clone(),
+                &model_events_handle,
+                get_relevant_files_controller.clone(),
+                terminal_view_id,
+                ai_action_team_context_resolver,
+                ctx,
+            )
+        });
+        let ai_controller = ctx.add_model(|ctx| {
+            BlocklistAIController::new(
+                ai_input_model.clone(),
+                ai_context_model.clone(),
+                conversation_selection.clone(),
+                ai_action_model.clone(),
+                active_session.clone(),
+                model.clone(),
+                terminal_view_id,
+                terminal_view,
+                ctx,
+            )
+        });
+        let maa_passive_suggestions_model = ctx.add_model(|ctx| {
+            MaaPassiveSuggestionsModel::new(
+                active_session.clone(),
+                model.clone(),
+                ai_controller.clone(),
+                &model_events_handle,
+                ambient_agent_view_model.clone(),
+                terminal_view_id,
+                ctx,
+            )
+        });
+        ctx.subscribe_to_model(
+            &maa_passive_suggestions_model,
+            Self::handle_maa_passive_suggestions_event,
+        );
+        let legacy_passive_suggestions_model = ctx.add_model(|ctx| {
+            LegacyPassiveSuggestionsModel::new(
+                active_session.clone(),
+                model.clone(),
+                ai_controller.clone(),
+                &model_events_handle,
+                terminal_view_id,
+                ctx,
+            )
+        });
+        ctx.subscribe_to_model(
+            &legacy_passive_suggestions_model,
+            Self::handle_legacy_passive_suggestions_event,
+        );
+        let passive_suggestions_models = PassiveSuggestionsModels {
+            maa: maa_passive_suggestions_model,
+            legacy: legacy_passive_suggestions_model,
+        };
 
         let find_model = ctx.add_model(|ctx| TerminalFindModel::new(model.clone(), ctx));
 
@@ -2787,7 +3178,52 @@ impl TerminalView {
             me.handle_terminal_event(event, ctx);
         });
 
+        ctx.subscribe_to_model(&ai_controller, |me, handle, event, ctx| {
+            me.handle_ai_controller_event(handle, event, ctx);
+            // Refresh the conversation details panel when agent output completes
+            // (may include new artifacts, run time, credits). This applies to both
+            // cloud-task-backed and local AI conversations as long as the panel is open.
+            if matches!(
+                event,
+                BlocklistAIControllerEvent::FinishedReceivingOutput { .. }
+            ) && me.is_conversation_details_panel_open
+            {
+                me.fetch_and_update_conversation_details_panel(ctx);
+            }
+        });
 
+        // Subscribe to agent conversations model for task status updates
+        ctx.subscribe_to_model(
+            &AgentConversationsModel::handle(ctx),
+            |me, _, event, ctx| {
+                let is_task_update = matches!(
+                    event,
+                    AgentConversationsModelEvent::TasksUpdated
+                        | AgentConversationsModelEvent::NewTasksReceived
+                );
+                if is_task_update {
+                    me.maybe_insert_tombstone_for_non_running_shared_ambient_task(ctx);
+                }
+                let should_refresh_details_panel = matches!(
+                    event,
+                    AgentConversationsModelEvent::TasksUpdated
+                        | AgentConversationsModelEvent::NewTasksReceived
+                        | AgentConversationsModelEvent::ConversationUpdated { .. }
+                        | AgentConversationsModelEvent::ConversationArtifactsUpdated { .. }
+                );
+                // Only refresh panel if it's currently open (avoids unnecessary work)
+                if should_refresh_details_panel
+                    && me.is_conversation_details_panel_open
+                    && me
+                        .ambient_agent_view_model
+                        .as_ref()
+                        .is_some_and(|model| model.as_ref(ctx).is_ambient_agent())
+                {
+                    me.fetch_and_update_conversation_details_panel(ctx);
+                    ctx.notify();
+                }
+            },
+        );
 
         let _ = ctx.spawn_stream_local(
             throttle(WAKEUP_THROTTLE_PERIOD, wakeups_rx),
@@ -2822,6 +3258,10 @@ impl TerminalView {
                 ctx,
             )
         });
+        ctx.subscribe_to_model(
+            &cli_subagent_controller,
+            Self::handle_cli_subagent_controller_event,
+        );
         let terminal_content_element_position_id =
             format!("terminal_content_element_{}", ctx.view_id());
 
@@ -2867,16 +3307,67 @@ impl TerminalView {
             me.handle_input_event(event, ctx);
         });
 
+        let ai_status_bar = input.as_ref(ctx).agent_status_bar().clone();
         ctx.subscribe_to_view(&ai_status_bar, |me, _, event, ctx| match event {
-            
-            
+            BlocklistAIStatusBarEvent::SummarizationCancelDialogToggled { is_open } => {
+                me.pane_configuration.update(ctx, |pane_config, ctx| {
+                    pane_config.set_has_open_modal(*is_open, ctx)
+                });
+                ctx.emit(Event::SummarizationCancelDialogToggled { is_open: *is_open });
+            }
+            BlocklistAIStatusBarEvent::Stop => me.ctrl_c(ctx),
         });
 
+        let ai_render_context = Rc::new(RefCell::new(BlocklistAIRenderContext {
+            block_ids: HashMap::from_iter([
+                (
+                    AIContextInclusionState::Pending,
+                    ai_context_model
+                        .as_ref(ctx)
+                        .pending_context_block_ids()
+                        .clone(),
+                ),
+                (AIContextInclusionState::Active, Default::default()),
+            ]),
+            selected_conversation_id: None,
+            exchange_ids: None,
+            should_highlight_context: false,
+            is_ai_input_enabled: ai_input_model.as_ref(ctx).is_ai_input_enabled(),
+            has_pending_context_selected_text: ai_context_model
+                .as_ref(ctx)
+                .pending_context_selected_text()
+                .is_some(),
+        }));
 
+        ctx.subscribe_to_model(&ai_context_model, Self::handle_ai_context_model_event);
+        ctx.subscribe_to_model(
+            &BlocklistAIHistoryModel::handle(ctx),
+            Self::handle_ai_history_model_event,
+        );
+        ctx.subscribe_to_model(&ai_input_model, Self::handle_ai_input_model_event);
+        ctx.subscribe_to_model(&ai_action_model, Self::handle_ai_action_model_event);
         ctx.subscribe_to_model(&CLIAgentSessionsModel::handle(ctx), |me, _, event, ctx| {
+            if let CLIAgentSessionsModelEvent::Ended {
+                terminal_view_id, ..
+            } = event
+                && *terminal_view_id == me.view_id
+                && me.auto_stop_sharing_on_cli_end
+                && me.model.lock().shared_session_status().is_active_sharer()
+            {
+                me.auto_stop_sharing_on_cli_end = false;
+                me.stop_sharing_session(SharedSessionActionSource::NonUser, ctx);
+            }
             me.handle_cli_agent_sessions_event(event, ctx)
         });
+        ctx.subscribe_to_model(
+            &ai_action_model.as_ref(ctx).shell_command_executor(ctx),
+            Self::handle_shell_command_executor_event,
+        );
 
+        ctx.subscribe_to_model(
+            &ai_action_model.as_ref(ctx).start_agent_executor(ctx),
+            Self::handle_start_agent_executor_event,
+        );
         let find_bar = ctx.add_typed_action_view(|ctx| Find::new(find_model.clone(), ctx));
         ctx.subscribe_to_view(&find_bar, move |me, _, event, ctx| {
             me.handle_find_event(event, ctx);
@@ -3189,7 +3680,10 @@ impl TerminalView {
             }
         });
 
+        let cloud_agent_team_required_view =
+            ctx.add_typed_action_view(ambient_agent::CloudAgentTeamRequiredView::new);
         ctx.subscribe_to_view(&cloud_agent_team_required_view, |me, _, event, ctx| {
+            me.handle_cloud_agent_team_required_view_event(event, ctx);
         });
 
         let environment_setup_mode_selector =
@@ -3228,15 +3722,62 @@ impl TerminalView {
             }
         });
 
+        let agent_todos_popup = Self::build_agent_todos_popup(ai_context_model.clone(), ctx);
 
         let terminal_view_id = ctx.view_id();
+        let agent_input_footer = input.as_ref(ctx).agent_input_footer().clone();
+        let use_agent_button_bar = ctx.add_typed_action_view(|ctx| {
+            UseAgentToolbar::new(
+                terminal_view_id,
+                model.clone(),
+                &model_events_handle,
+                agent_input_footer.clone(),
+                ctx,
+            )
+        });
+        let orchestration_pill_bar = ctx.add_typed_action_view(|ctx| {
+            OrchestrationPillBar::new(agent_view_controller.clone(), ctx)
+        });
         ctx.subscribe_to_view(&orchestration_pill_bar, |_, _, _, ctx| ctx.notify());
 
+        let agent_view_back_button = ctx.add_typed_action_view(|ctx| {
+            ActionButton::new("for terminal", AgentViewHeaderTheme)
+                .with_icon(icons::Icon::ArrowLeft)
+                .with_size(ButtonSize::Small)
+                .with_max_label_width(BACK_BUTTON_LABEL_MAX_WIDTH)
+                .with_keybinding(
+                    KeystrokeSource::Fixed(Keystroke {
+                        key: "escape".to_string(),
+                        ..Default::default()
+                    }),
+                    ctx,
+                )
+                .with_disabled_theme(AgentViewHeaderDisabledTheme)
+                .with_keybinding_before_label(true)
+                .on_click(|ctx| {
+                    ctx.dispatch_typed_action(
+                        PaneHeaderAction::<TerminalAction, TerminalAction>::CustomAction(
+                            TerminalAction::ExitAgentView,
+                        ),
+                    )
+                })
+        });
 
+        // Conversation details panel (cloud Oz runs and any active local AI conversation).
+        let conversation_details_panel = ctx.add_typed_action_view(|ctx| {
+            crate::ai::conversation_details_panel::ConversationDetailsPanel::new(
+                false, // don't show "Open" button since we're already viewing the conversation
+                320.0, // initial width
+                ctx,
+            )
+        });
         ctx.subscribe_to_view(
             &conversation_details_panel,
             |me, _, event, ctx| match event {
-                
+                ConversationDetailsPanelEvent::Close => {
+                    me.is_conversation_details_panel_open = false;
+                    ctx.notify();
+                }
             },
         );
 
@@ -3275,7 +3816,7 @@ impl TerminalView {
             auth_state: AuthStateProvider::as_ref(ctx).get().clone(),
             find_bar,
             resize_tx,
-            
+            pending_agent_scroll_target: None,
             find_link_tx,
             highlighted_link: HighlightedLinkOption::default(),
             last_hover_fragment_boundary: None,
@@ -3322,10 +3863,10 @@ impl TerminalView {
             active_filter_editor_block_index: None,
             rich_content_views: Vec::new(),
             pending_user_query_view_id: None,
-            
-            
-            
-            
+            pending_user_query_kind: None,
+            queued_prompt_callback: None,
+            last_observed_conversation_status: Default::default(),
+            last_observed_active_subagent: Default::default(),
             usage_footer_view_ids: Default::default(),
             turn_panel_view_ids: Default::default(),
             block_onboarding_active: false,
@@ -3335,17 +3876,17 @@ impl TerminalView {
 
             show_snackbar: true,
             hover_near_snackbar_area: false,
-            
-            
-            
-            
-            
-            
-            
+            ai_controller,
+            passive_suggestions_models,
+            ai_action_model,
+            ai_render_context,
+            get_relevant_files_controller,
+            shared_session: None,
+            pending_share_source: None,
             auto_stop_sharing_on_cli_end: false,
             conversation_ended_tombstone_view_id: None,
-            
-            
+            ai_input_model,
+            ai_context_model,
             window_id,
             content_element_position_id: terminal_content_element_position_id,
             input_position_id,
@@ -3365,48 +3906,58 @@ impl TerminalView {
             pty_spawn_failed: false,
             model_events_handle,
             is_todo_popup_visible: false,
-            
+            agent_todos_popup,
             git_repo_status: None,
             github_repo_model: None,
             deferred_code_review_open: None,
             block_completed_callbacks: Default::default(),
-            
+            conversation_completed_callbacks: Default::default(),
             current_repo_path: None,
             terminal_title: Default::default(),
             ignore_next_set_title_event: false,
-            
-            
-            
-            
+            cli_subagent_views: Default::default(),
+            cli_subagent_controller,
+            use_agent_footer: use_agent_button_bar,
+            agent_view_controller,
             agent_view_back_button,
-            
+            orchestration_pill_bar,
             is_orchestration_split_off: false,
             is_using_conversation_for_pane_header_title: false,
-            
-            
+            // Wired after construction via `wire_ambient_agent_view_model`.
+            ambient_agent_view_model: None,
+            conversation_details_panel,
             is_conversation_details_panel_open: false,
             has_auto_opened_conversation_details_panel: false,
-            
-            
+            conversation_details_panel_auto_open_policy: Default::default(),
+            pending_cloud_followup_task_id: None,
             orchestration_child_live_unavailable: false,
             conversation_details_panel_toggle_mouse_state: Default::default(),
             ambient_agent_cancel_mouse_state: Default::default(),
-            
+            active_init_project_model: None,
             is_pending_aws_login: false,
             manual_pty_shutdown_requested: false,
             pending_cloud_shell_recovery: None,
             pending_shell_replacement: None,
-            
+            cloud_agent_team_required_view,
             environment_setup_mode_selector,
             is_environment_setup_mode_selector_open: false,
             pane_stack: None,
             pending_cloud_mode_start_callback: None,
             pending_cloud_mode_start_abort_handle: None,
-            
+            ephemeral_message_model,
             pty_recorder: ctx
                 .add_model(|ctx| PtyRecorder::new(inactive_pty_reads_rx, window_id, ctx)),
             active_viewer_driven_size: None,
         };
+        // Wire the ambient view model through the same helper the lazy `SessionJoined` viewer
+        // path uses, so the field, event subscription, and input attach stay in one place and
+        // cannot drift. `Input::new` already self-wired its own subtree from the model passed
+        // above, so the `input.attach` reached here is an idempotent no-op on this path; it does
+        // the real work only on the lazy viewer path, where the input was built without a model.
+        if let Some(ambient_agent_view_model) = ambient_agent_view_model {
+            terminal_view.wire_ambient_agent_view_model(ambient_agent_view_model, ctx);
+        }
+        terminal_view.register_subscriptions_for_use_agent_footer(ctx);
 
         // Forward RemoteServerManager setup events into the terminal event stream
         // so the ModelEventDispatcher can gate session initialization on them.
@@ -3676,6 +4227,7 @@ impl TerminalView {
 
         // Restore AI conversations and create AI blocks after terminal view initialization
         if let Some(restoration) = conversation_restoration {
+            terminal_view.restore_conversations_on_view_creation(restoration, ctx);
         }
 
         terminal_view
@@ -3729,15 +4281,28 @@ impl TerminalView {
         if !FeatureFlag::AgentView.is_enabled() {
             return false;
         }
+        let active_conv_id = self
+            .agent_view_controller
+            .as_ref(ctx)
+            .agent_view_state()
+            .active_conversation_id();
         let Some(active_conv_id) = active_conv_id else {
             return false;
         };
+        let history = BlocklistAIHistoryModel::as_ref(ctx);
         let parent_id = history
             .conversation(&active_conv_id)
             .and_then(|c| history.resolved_parent_conversation_id_for_conversation(c));
         let Some(parent_id) = parent_id else {
             return false;
         };
+        // Only focus the parent's terminal view when it is actually visible
+        // in some pane group. A mid-tree parent lives in a *hidden* child
+        // pane (off-tree), which the workspace focus path cannot reach —
+        // swap it into this pane instead, mirroring pill-bar navigation.
+        let visible_parent_view_id = history
+            .terminal_surface_id_for_conversation(&parent_id)
+            .filter(|view_id| pane_group_id_containing_terminal_view(*view_id, ctx).is_some());
 
         if let Some(parent_terminal_view_id) = visible_parent_view_id {
             // Defer so it runs after in-flight event handling completes.
@@ -3745,6 +4310,9 @@ impl TerminalView {
                 terminal_view_id: parent_terminal_view_id,
             });
         } else {
+            ctx.emit(Event::SwapPaneToConversation {
+                conversation_id: parent_id,
+            });
         }
         true
     }
@@ -4083,6 +4651,15 @@ impl TerminalView {
     /// Drains one queued prompt when the cloud setup phase completes for a promptless handoff run
     /// (a prompt will not be auto-sent by the worker so there's no normal event to initiate a queued prompt sending).
     pub(crate) fn maybe_drain_queue_after_promptless_setup(&mut self, ctx: &mut ViewContext<Self>) {
+        let is_promptless_run = self
+            .ambient_agent_view_model()
+            .and_then(|model| {
+                model
+                    .as_ref(ctx)
+                    .request()
+                    .map(|request| request.prompt.is_none())
+            })
+            .unwrap_or(false);
         if !is_promptless_run {
             return;
         }
@@ -4095,6 +4672,7 @@ impl TerminalView {
             return;
         };
 
+        self.drain_queued_prompts(conversation_id, FinishReason::Complete, ctx);
     }
 
 
@@ -4154,14 +4732,29 @@ impl TerminalView {
 
 
     fn toggle_usage_footer(&mut self, ctx: &mut ViewContext<Self>) {
+        let conversation_id = self
+            .agent_view_controller
+            .as_ref(ctx)
+            .agent_view_state()
+            .active_conversation_id();
 
         let Some(conversation_id) = conversation_id else {
             return;
         };
 
+        let last_ai_block_handle = self
+            .rich_content_views
+            .iter()
+            .rev()
+            .find_map(|rich_content| {
+                let ai_metadata = rich_content.ai_block_metadata()?;
+                (ai_metadata.conversation_id == conversation_id)
+                    .then(|| ai_metadata.ai_block_handle.clone())
+            });
 
         if let Some(ai_block_handle) = last_ai_block_handle {
             ai_block_handle.update(ctx, |block, ctx| {
+                block.handle_action(&AIBlockAction::ToggleIsUsageFooterExpanded, ctx);
             });
         }
     }
@@ -4272,8 +4865,16 @@ impl TerminalView {
     }
 
     fn update_context_blocks_and_exchanges(&mut self, ctx: &mut ViewContext<Self>) {
+        // If there is new active conversation history, update the context block
+        // and AI exchange IDs in the `ai_render_context` for the active conversations.
+        let mut ai_render_context = self.ai_render_context.borrow_mut();
         let Some(conversation) = self.ai_context_model.as_ref(ctx).selected_conversation(ctx)
         else {
+            // If we're starting a new conversation, there should be no active block or exchange IDs.
+            ai_render_context
+                .block_ids
+                .remove(&AIContextInclusionState::Active);
+            ai_render_context.exchange_ids = None;
             ai_render_context.should_highlight_context = false;
             return;
         };
@@ -4291,8 +4892,17 @@ impl TerminalView {
                 })
             })
             .collect();
+        ai_render_context.block_ids.insert(
+            AIContextInclusionState::Active,
+            active_conversation_historical_ai_context_block_ids,
+        );
 
+        let exchange_ids = blocklist_filter::exchanges_for_blocklist(conversation)
+            .into_iter()
+            .map(|exchange| exchange.id)
+            .collect();
 
+        let _ = ai_render_context.exchange_ids.insert(exchange_ids);
     }
 
 
@@ -4546,6 +5156,7 @@ impl TerminalView {
 
 
     fn is_in_agent_or_cli_attach_context(&self, app: &AppContext) -> bool {
+        let agent_view_state = self.agent_view_controller.as_ref(app).agent_view_state();
         agent_view_state.is_fullscreen()
             || agent_view_state.is_inline()
             || CLIAgentSessionsModel::as_ref(app)
@@ -4555,6 +5166,7 @@ impl TerminalView {
 
     fn can_attach_file(&self, app: &AppContext) -> bool {
         self.is_in_agent_or_cli_attach_context(app) && {
+            let status = self.model.lock().shared_session_status().clone();
             file_attach_allowed_for_shared_session(
                 &status,
                 self.ambient_agent_view_model.as_ref(),
@@ -4702,6 +5314,30 @@ impl TerminalView {
             return;
         }
 
+        let (task_id, is_active_shared_session, is_finished_viewer) = {
+            let model = self.model.lock();
+            if model.is_receiving_agent_conversation_replay() {
+                return;
+            }
+
+            let status = model.shared_session_status();
+            // This method also handles restored cloud-mode panes that rendered
+            // a conservative tombstone before task data arrived. When the task
+            // cache updates, either the existing tombstone or FinishedViewer
+            // status tells us to re-resolve the CTA/input state.
+            let should_update = model.is_shared_ambient_agent_session()
+                || self.conversation_ended_tombstone_view_id.is_some()
+                || status.is_finished_viewer();
+            if !should_update {
+                return;
+            }
+
+            (
+                self.ambient_agent_task_id_for_details_panel_from_model(&model, ctx),
+                status.is_active_viewer() || status.is_active_sharer(),
+                status.is_finished_viewer(),
+            )
+        };
 
         let Some(task_id) = task_id else {
             return;
@@ -4710,8 +5346,31 @@ impl TerminalView {
             return;
         };
 
+        if !task.is_no_longer_running() || self.pending_cloud_followup_task_id.is_some() {
+            return;
+        }
 
-        {
+        if FeatureFlag::HandoffCloudCloud.is_enabled() {
+            if is_active_shared_session {
+                return;
+            }
+            let Some(state) = self.cloud_conversation_continuation_ui_state(ctx) else {
+                return;
+            };
+            match state {
+                CloudConversationContinuationUiState::Tombstone { cta } => {
+                    self.insert_conversation_ended_tombstone_with_cta(cta, ctx);
+                }
+                CloudConversationContinuationUiState::FollowupInput => {
+                    if self.conversation_ended_tombstone_view_id.is_some() || is_finished_viewer {
+                        self.insert_conversation_ended_tombstone_with_resolved_cta(ctx);
+                    } else {
+                        self.enable_cloud_followup_input(task_id, ctx);
+                    }
+                }
+            }
+        } else {
+            self.insert_conversation_ended_tombstone_with_cta(None, ctx);
         }
     }
 
@@ -4861,11 +5520,47 @@ impl TerminalView {
         if model.is_read_only() {
             return false;
         }
+        // Warp's own headless TUI (`warp_tui`) is itself an agent surface, so
+        // suppress the outer agent input bar while it runs in this pane. Uses
+        // the same command-based detection as the CLI agent footer (see
+        // `is_running_warp_tui`).
+        if self.is_running_warp_tui(model, app) {
+            return false;
+        }
         if self.conversation_ended_tombstone_view_id.is_some() {
             return false;
         }
+        if self.blocks_cloud_followups_for_ambient_agent_session_from_model(model, app) {
+            return false;
+        }
+        if self.has_active_cli_agent_input_session(app) {
+            return true;
+        }
+        if model.is_alt_screen_active()
+            && !model.block_list().active_block().is_agent_in_control()
+            && !model.block_list().active_block().is_agent_tagged_in()
+        {
+            return false;
+        }
 
+        if model.shared_session_status().is_view_pending() && !self.is_ambient_agent_session(app) {
+            return false;
+        }
 
+        // In cloud agent conversations, once the shared session is ready but before the first
+        // agent exchange arrives, we hide the interactive input view. A non-interactive footer is
+        // rendered instead (see `TerminalView::render`).
+        if !FeatureFlag::CloudModeSetupV2.is_enabled()
+            && !FeatureFlag::HandoffCloudCloud.is_enabled()
+            && ambient_agent::is_cloud_agent_pre_first_exchange(
+                self.ambient_agent_view_model.as_ref(),
+                &self.agent_view_controller,
+                model,
+                app,
+            )
+        {
+            return false;
+        }
 
         if self.has_active_init_project(app) && self.is_last_block_init_step(app) {
             return false;
@@ -4896,6 +5591,7 @@ impl TerminalView {
             return false;
         }
 
+        let active_ai_block = self.active_ai_block(app);
         if active_ai_block.is_some_and(|ai_block| {
             let ai_block = ai_block.as_ref(app);
             ai_block.is_blocked_on_user_confirmation(app)
@@ -4910,6 +5606,8 @@ impl TerminalView {
         let is_running_in_band_command =
             model.block_list().is_writing_or_executing_in_band_command();
 
+        let has_active_long_running_agent_interaction =
+            active_command_block.is_agent_monitoring() || active_command_block.is_agent_tagged_in();
 
         if (active_ai_block.is_none() || has_active_long_running_agent_interaction)
             && is_active_and_long_running
@@ -4917,6 +5615,12 @@ impl TerminalView {
             && !is_running_in_band_command
             && model.block_list().is_bootstrapped()
         {
+            // Show the input if:
+            // * The agent is control of the active, long running block, so long as the agent is not blocked.
+            // * OR the user has 'tagged in' the agent.
+            return (active_command_block.is_agent_in_control()
+                && !active_command_block.is_agent_blocked())
+                || active_command_block.is_agent_tagged_in();
         }
 
         true
@@ -5077,9 +5781,13 @@ impl TerminalView {
         server_conversation_token: SessionSharingServerConversationToken,
         ctx: &mut ViewContext<Self>,
     ) -> bool {
+        let conversation_id = self.ai_controller.update(ctx, |controller, ctx| {
+            controller.conversation_for_shared_session_cancel_action(server_conversation_token, ctx)
+        });
         let Some(conversation_id) = conversation_id else {
             return false;
         };
+        self.stop_local_agent_conversation(conversation_id, ctx);
         true
     }
 
@@ -5111,10 +5819,20 @@ impl TerminalView {
             let has_block_list_selection = model.block_list().selection().is_some();
             let active_block = model.block_list().active_block();
             let is_long_running = active_block.is_active_and_long_running();
+            let is_agent_in_control_of_command = active_block.is_agent_in_control();
+            let conversation_id_to_stop = active_block
+                .long_running_control_state()
+                .and_then(|state| {
+                    state
+                        .user_take_over_reason()
+                        .is_some_and(UserTakeOverReason::is_stop)
+                        .then(|| active_block.ai_conversation_id())
+                })
+                .flatten();
             let active_block_state = CtrlCActiveBlockState {
                 is_long_running,
                 is_agent_in_control_of_command,
-                
+                conversation_id_to_stop,
             };
             (
                 has_block_list_selection,
@@ -5122,6 +5840,10 @@ impl TerminalView {
                 active_block_state,
             )
         };
+        // We don't want to copy blocks in AI input mode because those are
+        // context blocks.
+        let has_copiable_block_selection = !self.selected_blocks.is_empty()
+            && !self.ai_input_model.as_ref(ctx).is_ai_input_enabled();
 
         self.ctrl_c_internal(
             has_copiable_block_selection,
@@ -5235,7 +5957,18 @@ impl TerminalView {
             return false;
         }
 
+        if !self.agent_view_controller.as_ref(app).is_active() {
+            return false;
+        }
 
+        if self
+            .agent_view_controller
+            .as_ref(app)
+            .can_exit_agent_view()
+            .is_err()
+        {
+            return false;
+        }
 
         // Cannot use ctrl-c to exit agent view if there's a long-running command.
         let model = self.model.lock();
@@ -5247,7 +5980,14 @@ impl TerminalView {
             return false;
         }
 
+        let history_model = BlocklistAIHistoryModel::as_ref(app);
         if let Some(conversation) = history_model.active_conversation(self.view_id) {
+            let is_new_empty_conversation = self
+                .agent_view_controller
+                .as_ref(app)
+                .agent_view_state()
+                .is_new()
+                && conversation.is_empty();
             let status = conversation.status();
             // Additionally check if the conversation is empty, since the default status for a new
             // conversation is `InProgress`, but you should be able to exit an empty conversation.
@@ -5262,7 +6002,22 @@ impl TerminalView {
     /// Cancels the active agent conversation via the status bar's Ctrl+C handler.
     /// Includes shared session notification if applicable.
     fn cancel_active_conversation_via_status_bar(&mut self, ctx: &mut ViewContext<Self>) {
+        if FeatureFlag::AgentSharedSessions.is_enabled()
+            && self
+                .model
+                .lock()
+                .shared_session_status()
+                .is_sharer_or_viewer()
+        {
+            self.input.update(ctx, |input, ctx| {
+                input.cancel_active_agent_conversation_for_shared_session(
+                    CancellationReason::ManuallyCancelled,
+                    ctx,
+                );
+            });
+        }
 
+        let status_bar = self.input.as_ref(ctx).agent_status_bar().clone();
         status_bar.update(ctx, |status_bar, ctx| {
             status_bar.handle_ctrl_c(ctx);
         });
@@ -5600,6 +6355,7 @@ impl TerminalView {
             .sessions
             .as_ref(ctx)
             .has_pending_or_bootstrapped_session();
+        let is_shared_session_executor = model.shared_session_status().is_executor();
 
         was_bootstrap_script_echoed || is_shared_session_executor
     }
@@ -6405,6 +7161,12 @@ impl TerminalView {
             }
         };
 
+        // Return early if we've run out of AI usage.
+        let has_any_ai = {
+            let user_workspaces = UserWorkspaces::as_ref(ctx);
+            let scope = user_workspaces.team_context_for_view(ctx);
+            AIRequestUsageModel::as_ref(ctx).has_any_ai_remaining(&scope, ctx)
+        };
         if !has_any_ai {
             return false;
         }
@@ -6437,7 +7199,52 @@ impl TerminalView {
             },
         );
 
-        {
+        if FeatureFlag::PromptSuggestionsViaMAA.is_enabled() {
+            let conversation_id = if let Some(conversation_id) = conversation_id {
+                conversation_id
+            } else {
+                match self.try_enter_agent_view(
+                    None,
+                    AgentViewEntryOrigin::AcceptedPromptSuggestion,
+                    None,
+                    ctx,
+                ) {
+                    Ok(conversation_id) => {
+                        if let Some(block_id) = trigger_block_id.as_ref() {
+                            self.associate_and_promote_block_for_conversation(
+                                block_id.clone(),
+                                conversation_id,
+                                ctx,
+                            );
+                        }
+                        conversation_id
+                    }
+                    Err(e) => {
+                        report_error!(
+                            anyhow::Error::new(e)
+                                .context("Failed to enter agent view for passive code diff")
+                        );
+                        return false;
+                    }
+                }
+            };
+
+            self.ai_controller.update(ctx, |controller, ctx| {
+                controller.send_passive_suggestion_result(
+                    Some(conversation_id),
+                    PassiveSuggestionResultType::Prompt { prompt },
+                    trigger,
+                    ctx,
+                );
+            });
+        } else {
+            if let Some(PassiveSuggestionTrigger::ShellCommandCompleted(c)) = &banner_state.trigger
+            {
+                let block_id = c.executed_shell_command.id.clone();
+                self.ai_context_model.update(ctx, |context_model, ctx| {
+                    context_model.set_pending_context_block_ids(vec![block_id], true, ctx);
+                });
+            }
             // When `should_start_new_conversation` is false and agent view is already
             // active, continue in the existing conversation rather than starting a new one.
             let conversation_id = if !should_start_new_conversation {
@@ -6448,6 +7255,12 @@ impl TerminalView {
             } else {
                 None
             };
+            self.enter_agent_view(
+                Some(prompt),
+                conversation_id,
+                AgentViewEntryOrigin::AcceptedPromptSuggestion,
+                ctx,
+            );
         }
 
         // Send telemetry.
@@ -6606,6 +7419,7 @@ impl TerminalView {
     ) {
         // Create new inline banner
         let banner_id = self.inline_banners_state.next_banner_id();
+        let mut banner_state = CodebaseIndexSpeedbumpBannerState::new(banner_id, repo_path);
         if show_is_indexing {
             banner_state.show_indexing_banner(); // Set to indexing state
         }
@@ -6619,6 +7433,8 @@ impl TerminalView {
                 4.0,
             );
 
+        // Store the banner state
+        self.inline_banners_state.codebase_index_speedbump_banner = Some(banner_state);
 
         ctx.notify();
     }
@@ -6860,11 +7676,12 @@ impl TerminalView {
             // without dismissing banner the first time)
             && !self.rich_content_views.iter().any(|content| content.is_telemetry_banner())
         {
+            let banner = ctx.add_view(|ctx| TelemetryBanner::new(is_onboarded, ctx));
             self.insert_rich_content(
                 None,
                 banner.clone(),
                 Some(RichContentMetadata::TelemetryBanner {
-                    
+                    telemetry_banner_handle: banner,
                 }),
                 RichContentInsertionPosition::Append {
                     insert_below_long_running_block: true,
@@ -6995,6 +7812,10 @@ impl TerminalView {
         // and the user exited the command, we should resume the conversation.
         let conversation_id_to_resume = {
             let model = self.model.lock();
+            let ai_metadata = model
+                .block_list()
+                .block_with_id(block_id)
+                .and_then(|block| block.agent_interaction_metadata());
 
             match ai_metadata {
                 Some(ai_metadata)
@@ -7010,7 +7831,20 @@ impl TerminalView {
         };
 
         if let Some(conversation_id) = conversation_id_to_resume {
+            // Include the context of the block that just completed in the resume context.
+            // This is so that we correctly exit from LRC subagents attached to completed commands.
+            let resume_context = {
+                let terminal_model = self.model.lock();
+                block_context_from_terminal_model(&terminal_model, block_id, false)
+                    .map(Box::new)
+                    .map(AIAgentContext::Block)
+                    .into_iter()
+                    .collect()
+            };
 
+            self.ai_controller.update(ctx, |controller, ctx| {
+                controller.resume_conversation(conversation_id, resume_context, ctx);
+            });
         }
 
         // Hide telemetry banner forever after first block user executes.
@@ -7112,6 +7946,15 @@ impl TerminalView {
 
     // Abort any pending prompt or code suggestions, which may now be irrelevant.
     fn abort_prompt_and_code_suggestions(&mut self, ctx: &mut ViewContext<Self>) {
+        // Abort both models to handle any in-flight requests from before a
+        // feature flag change.
+        self.passive_suggestions_models
+            .maa
+            .update(ctx, |model, ctx| model.abort_pending_requests(ctx));
+        let pending_stream_ids = self
+            .passive_suggestions_models
+            .legacy
+            .update(ctx, |model, ctx| model.abort_pending_requests(ctx));
         for stream_id in pending_stream_ids {
             if let Some(passive_block) =
                 self.rich_content_views
@@ -7119,9 +7962,18 @@ impl TerminalView {
                     .rev()
                     .find_map(|rich_content| {
                         let ai_metadata = rich_content.ai_block_metadata()?;
+                        if ai_metadata
+                            .ai_block_handle
+                            .as_ref(ctx)
+                            .response_stream_id()
+                            .is_some_and(|id| id == &stream_id)
+                        {
+                            return Some(ai_metadata.ai_block_handle.clone());
+                        }
                         None
                     })
             {
+                self.cleanup_and_remove_conversation_for_ai_block(&passive_block, ctx);
             }
         }
     }
@@ -7215,6 +8067,25 @@ impl TerminalView {
         let model = self.model.lock();
         let block_list = model.block_list();
         let active_block_index = block_list.active_block_index().0;
+        let block = block_list
+            .blocks()
+            .get(active_block_index)
+            .filter(|block| block.requested_command_action_id().is_some())
+            .or_else(|| {
+                active_block_index.checked_sub(1).and_then(|index| {
+                    block_list
+                        .blocks()
+                        .get(index)
+                        .filter(|block| block.requested_command_action_id().is_some())
+                })
+            })?;
+        let action_id = block.requested_command_action_id()?.clone();
+        let requested_working_directory = self
+            .active_block_metadata
+            .as_ref()
+            .and_then(BlockMetadata::current_working_directory)
+            .map(str::to_owned)
+            .or_else(|| block.pwd().cloned());
 
         Some(CloudShellRecoveryRequest {
             action_id,
@@ -7306,6 +8177,13 @@ impl TerminalView {
     /// navigates one level up instead of exiting in place, so the label
     /// names the direct parent (see [`agent_view_back_button_label`]).
     pub(crate) fn update_agent_view_back_button_state(&mut self, ctx: &mut ViewContext<Self>) {
+        let active_conv_id = self
+            .agent_view_controller
+            .as_ref(ctx)
+            .agent_view_state()
+            .active_conversation_id();
+        let history = BlocklistAIHistoryModel::as_ref(ctx);
+        let label = agent_view_back_button_label(history, active_conv_id);
         // The label is "for terminal" exactly when no parent resolved, so
         // it doubles as the child-agent signal.
         let is_child_agent = label != "for terminal";
@@ -7693,6 +8571,23 @@ impl TerminalView {
                 }
             }
             ModelEvent::Exit { reason } => {
+                if !self.manual_pty_shutdown_requested
+                    && let Some((conversation_id, command)) =
+                        self.maybe_send_agent_exited_shell_telemetry(ctx)
+                {
+                    // The agent's command caused the shell to exit. Finalize the
+                    // conversation as a failure (with a message naming the command)
+                    // before the pane is torn down, so the Oz run reports the
+                    // failure instead of "Cancelled by user" (which the pane-close
+                    // cancellation would otherwise produce).
+                    self.ai_controller.update(ctx, |controller, ctx| {
+                        controller.fail_conversation_due_to_shell_exit(
+                            conversation_id,
+                            command,
+                            ctx,
+                        );
+                    });
+                }
 
                 // If the pty spawn has failed, we've already inserted a banner.
                 if !self.pty_spawn_failed {
@@ -7762,7 +8657,17 @@ impl TerminalView {
                     self.on_user_block_completed(&block_completed_event.block_id, ctx);
                 }
 
+                // Clear any stale warpify footer so it doesn't leak into the next command's footer rendering.
+                self.use_agent_footer.update(ctx, |footer, ctx| {
+                    footer.clear_warpify(ctx);
+                });
+                self.hide_use_agent_footer_in_blocklist(ctx);
                 if matches!(block_completed_event.block_type, BlockType::User(_)) {
+                    // Close the rich input editor if it was open (side effects
+                    // like input config restore happen reactively).
+                    // The auto-toggle flag is irrelevant here because the
+                    // session is removed immediately afterwards.
+                    self.close_cli_agent_rich_input(CLIAgentRichInputCloseReason::Other, ctx);
                     CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions_model, ctx| {
                         sessions_model.remove_session(self.view_id, ctx);
                     });
@@ -7871,6 +8776,14 @@ impl TerminalView {
                 let command_is_denylisted = warpify_settings
                     .is_denylisted_subshell_command(command)
                     || warpify_settings.is_denylisted_subshell_command(warpify_command);
+                // Never warpify or surface warpification for agent-requested commands.
+                let has_ai_metadata = self
+                    .model
+                    .lock()
+                    .block_list()
+                    .active_block()
+                    .agent_interaction_metadata()
+                    .is_some();
 
                 if is_compatible_subshell_command {
                     if command_is_denylisted || has_ai_metadata {
@@ -7925,6 +8838,13 @@ impl TerminalView {
                                     LONG_RUNNING_COMMAND_DURATION_MS,
                                 )),
                                 move |me, _, ctx| {
+                                    // Detect CLI agent and create session before
+                                    // showing the footer, so the session drives
+                                    // the footer rather than the other way around.
+                                    let detection = {
+                                        let model = me.model.lock();
+                                        me.detect_cli_agent_from_model(&model, ctx)
+                                    };
                                     let view_id = me.view_id;
                                     CLIAgentSessionsModel::handle(ctx).update(
                                         ctx,
@@ -7964,14 +8884,44 @@ impl TerminalView {
                                         },
                                     );
 
+                                    // Codex, Grok, and Antigravity (`agy`) do not require a
+                                    // SessionStart sentinel first, so create the listener
+                                    // proactively on command detection.
+                                    if let Some((
+                                        agent @ (CLIAgent::Codex
+                                        | CLIAgent::Grok
+                                        | CLIAgent::Antigravity),
+                                        _,
+                                    )) = detection
+                                    {
+                                        me.register_cli_agent_listener_without_session_start_event(
+                                            agent, ctx,
+                                        );
+                                    }
+
+                                    me.maybe_show_use_agent_footer_in_blocklist(ctx);
                                     me.maybe_auto_open_cli_agent_rich_input(ctx);
+                                    me.input.update(ctx, |input, ctx| {
+                                        input.universal_developer_input_button_bar().update(
+                                            ctx,
+                                            |bar, ctx| {
+                                                bar.update_segmented_control_disabled_state(ctx);
+                                            },
+                                        )
+                                    });
                                     // Update agent view back button state when command becomes long-running
-                                    
+                                    if FeatureFlag::AgentView.is_enabled()
+                                        && me.agent_view_controller.as_ref(ctx).is_fullscreen()
+                                    {
+                                        me.update_agent_view_back_button_state(ctx);
+                                        me.update_agent_view_pane_header(ctx);
+                                    }
                                 },
                             );
                         }
                     }
 
+                    self.maybe_insert_setup_command_blocks(block_id, ctx);
 
                     self.set_current_state(TerminalViewState::LongRunning, ctx);
                     ctx.emit(Event::BlockStarted {
@@ -8025,6 +8975,7 @@ impl TerminalView {
                     if let BlockType::User(user_block_completed) = block_type {
                         let is_universal_developer_input_enabled =
                             InputSettings::as_ref(ctx).is_universal_developer_input_enabled(ctx);
+                        let is_in_agent_view = self.agent_view_controller.as_ref(ctx).is_active();
                         let serialized_block =
                             user_block_completed.serialized_block.get_with(|compute| {
                                 let model = self.model.lock();
@@ -8083,6 +9034,13 @@ impl TerminalView {
                         // finished, enter it now (unless suppressed by onboarding).
                         if self.enter_agent_view_after_pending_commands {
                             self.enter_agent_view_after_pending_commands = false;
+                            self.enter_agent_view_for_new_conversation(
+                                None,
+                                AgentViewEntryOrigin::Input {
+                                    was_prompt_autodetected: false,
+                                },
+                                ctx,
+                            );
                         }
                     }
                 }
@@ -8228,6 +9186,13 @@ impl TerminalView {
                     self.did_notify_long_running = false;
                     self.set_current_state(terminal_view_state, ctx);
 
+                    // Update agent view back button state when command completes
+                    if FeatureFlag::AgentView.is_enabled()
+                        && self.agent_view_controller.as_ref(ctx).is_fullscreen()
+                    {
+                        self.update_agent_view_back_button_state(ctx);
+                        self.update_agent_view_pane_header(ctx);
+                    }
 
                     if let (
                         Some(active_session_id),
@@ -8461,7 +9426,11 @@ impl TerminalView {
                 }
 
                 // Update agent view back button state when alt screen becomes active/inactive
-                
+                if FeatureFlag::AgentView.is_enabled()
+                    && self.agent_view_controller.as_ref(ctx).is_fullscreen()
+                {
+                    self.update_agent_view_back_button_state(ctx);
+                }
             }
             ModelEvent::DetectedEndOfSshLogin(check_type) => {
                 self.handle_detected_end_of_ssh_login(check_type, ctx);
@@ -8489,6 +9458,13 @@ impl TerminalView {
                             .await
                     },
                     move |me, _, ctx| {
+                        let has_ai_metadata = me
+                            .model
+                            .lock()
+                            .block_list()
+                            .active_block()
+                            .agent_interaction_metadata()
+                            .is_some();
                         // Never warpify for agent-requested commands.
                         if has_ai_metadata {
                             return;
@@ -8566,6 +9542,10 @@ impl TerminalView {
                 } else {
                     LongRunningCommandAgentInteractionState::NotInteracting
                 };
+                ctx.emit(Event::LongRunningCommandAgentInteractionStateChanged {
+                    state,
+                    block_id: Some(block_id.clone()),
+                });
             }
             ModelEvent::PluggableNotification { title, body } => {
                 // Intercept structured CLI agent notifications (e.g. from Claude Code plugin).
@@ -8756,6 +9736,12 @@ impl TerminalView {
             })
             .unwrap_or_else(|| "Starting shell...".to_string());
 
+        let shimmer_element = shimmering_warp_loading_text(
+            message,
+            appearance.monospace_font_size() - 2.,
+            self.remote_server_shimmer_handle.clone(),
+            app,
+        );
 
         Container::new(shimmer_element)
             .with_padding_left(*PADDING_LEFT)
@@ -9253,8 +10239,21 @@ impl TerminalView {
             self.insert_vim_mode_banner(ctx);
         }
 
+        // If we were waiting to share this session once it was bootstrapped,
+        // we can now attempt to share it.
+        let pending_share = match self.model.lock().shared_session_status() {
+            SharedSessionStatus::SharePendingPreBootstrap { source } => Some(source.clone()),
+            _ => None,
+        };
         if let Some(source) = pending_share {
             log::info!("Terminal bootstrapped with pending shared session; attempting to share");
+            self.attempt_to_share_session(
+                SharedSessionScrollbackType::All,
+                None,
+                source,
+                false,
+                ctx,
+            );
         }
 
         // If this is a new local session, update the PATH used for MCP command execution.
@@ -9360,6 +10359,13 @@ impl TerminalView {
             && !is_subshell_or_ssh
             && !has_plugin_instructions_block
         {
+            let agent_view_zero_state = ctx.add_typed_action_view(|ctx| {
+                TerminalViewZeroStateBlock::new(
+                    &self.agent_view_controller,
+                    &self.model_events_handle,
+                    ctx,
+                )
+            });
             self.insert_rich_content(
                 Some(RichContentType::TerminalViewZeroState),
                 agent_view_zero_state,
@@ -9375,6 +10381,12 @@ impl TerminalView {
         // created before bootstrapping with the shell launch data. This enables file link
         // detection and the "Open in Warp" button on code blocks in restored conversations.
         if let Some(shell_launch_data) = self.active_session.as_ref(ctx).shell_launch_data(ctx) {
+            let ai_block_handles: Vec<_> = self
+                .rich_content_views
+                .iter()
+                .filter_map(|rc| rc.ai_block_metadata())
+                .map(|metadata| metadata.ai_block_handle.clone())
+                .collect();
             for handle in ai_block_handles {
                 handle.update(ctx, |block, ctx| {
                     block.set_shell_launch_data(Some(shell_launch_data.clone()), ctx);
@@ -9661,6 +10673,7 @@ impl TerminalView {
 
         // Create new conversation for init flow (this ensures we enter the agent view)
         let Some(conversation_id) = (if FeatureFlag::AgentView.is_enabled() {
+            self.enter_agent_view_for_new_conversation(None, AgentViewEntryOrigin::SlashInit, ctx);
             self.agent_view_controller()
                 .as_ref(ctx)
                 .agent_view_state()
@@ -9675,20 +10688,145 @@ impl TerminalView {
             return;
         };
 
+        // Set fallback title since /init may have no initial query
+        BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, _ctx| {
+            if let Some(conversation) = history.conversation_mut(&conversation_id) {
+                conversation.set_fallback_display_title("Project setup".to_string());
+            }
+        });
 
+        let init_model = ctx.add_model(|ctx| InitProjectModel::new(pwd_path, path_env_var, ctx));
+        self.active_init_project_model = Some(init_model.clone());
 
         ctx.subscribe_to_model(&init_model, move |me, model, event, ctx| {
             match event {
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
+                InitProjectModelEvent::InsertStep(kind) => {
+                    me.insert_init_step_block(*kind, model.clone(), ctx);
+                    me.redetermine_terminal_focus(ctx);
+                }
+                InitProjectModelEvent::StepCompleted(_) => {}
+                InitProjectModelEvent::Cancelled => {
+                    me.active_init_project_model = None;
+                    // Mark conversation as cancelled
+                    //
+                    // We have to do this to handle the case where an init flow is just made up
+                    // of `InitProjectBlock`s (no actual conversation steps were triggered) -
+                    // the controller doesn't update the conversation status in those cases, so
+                    // without this we'd see an "in progress" conversation.
+                    BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
+                        history.update_conversation_status(
+                            me.view_id,
+                            conversation_id,
+                            ConversationStatus::Cancelled,
+                            ctx,
+                        );
+                    });
+                    me.redetermine_terminal_focus(ctx);
+                }
+                InitProjectModelEvent::InitCompleted => {
+                    me.active_init_project_model = None;
+                    // Mark conversation as success
+                    //
+                    // We have to do this to handle the case where an init flow is just made up
+                    // of `InitProjectBlock`s (no actual conversation steps were triggered) -
+                    // the controller doesn't update the conversation status in those cases, so
+                    // without this we'd see an "in progress" conversation.
+                    BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
+                        history.update_conversation_status(
+                            me.view_id,
+                            conversation_id,
+                            ConversationStatus::Success,
+                            ctx,
+                        );
+                    });
+                    #[cfg(feature = "local_fs")]
+                    me.start_lsp_server_in_active_pwd(ctx);
+                    me.redetermine_terminal_focus(ctx);
+                }
+                InitProjectModelEvent::GenerateProjectRules => {
+                    me.ai_controller.update(ctx, |controller, ctx| {
+                        controller.send_ai_input_with_context(
+                            |context| AIAgentInput::InitProjectRules {
+                                context,
+                                display_query: None,
+                            },
+                            ctx,
+                        );
+                    });
+
+                    // Mark step completed when conversation finishes
+                    let model = model.clone();
+                    me.on_next_conversation_finished(move |me, _reason, ctx| {
+                        model.update(ctx, |m, ctx| {
+                            m.mark_step_completed(
+                                InitStepKind::ProjectScopedRules,
+                                InitActionResult::ProjectScopedRules(
+                                    ProjectScopedRulesResult::GenerateNew {
+                                        mouse_state: Default::default(),
+                                        button_disabled: false,
+                                    },
+                                ),
+                                ctx,
+                            );
+                        });
+
+                        if open_code_review_pane_after_rule_generation {
+                            me.toggle_code_review_pane(
+                                GitDeltaPreference::Always,
+                                CodeReviewPaneEntrypoint::AgentModeCompleted,
+                                None,
+                                false, /* focus_new_pane */
+                                ctx,
+                            );
+                        }
+                    });
+                }
+                InitProjectModelEvent::RegenerateProjectRules => {
+                    me.ai_controller.update(ctx, |controller, ctx| {
+                        controller.send_ai_input_with_context(
+                            |context| AIAgentInput::InitProjectRules {
+                                context,
+                                display_query: None,
+                            },
+                            ctx,
+                        );
+                    });
+                    // Clicking this button doesn't mark the step as running, so we don't need to
+                    // register anything to mark the step as complete.
+                }
+                InitProjectModelEvent::ViewCodebaseContextStatus => {
+                    ctx.emit(Event::OpenSettings(SettingsSection::CodeIndexing));
+                }
+                InitProjectModelEvent::LanguageServerInstalledAndEnabled => {
+                    #[cfg(feature = "local_fs")]
+                    me.start_lsp_server_in_active_pwd(ctx);
+                }
+                InitProjectModelEvent::CreateEnvironment => {
+                    me.ai_controller.update(ctx, |controller, ctx| {
+                        controller.send_ai_input_with_context(
+                            |context| AIAgentInput::CreateEnvironment {
+                                context,
+                                display_query: None,
+                                repo_paths: vec![".".to_string()],
+                            },
+                            ctx,
+                        );
+                    });
+                }
+                InitProjectModelEvent::EnvironmentCreated => {
+                    let model = model.clone();
+                    me.on_next_conversation_finished(move |_me, _reason, ctx| {
+                        model.update(ctx, |m, ctx| {
+                            m.mark_step_completed(
+                                InitStepKind::CreateEnvironment,
+                                init_project::InitActionResult::CreateEnvironment(
+                                    init_project::CreateEnvironmentResult::Created,
+                                ),
+                                ctx,
+                            );
+                        });
+                    });
+                }
             }
         });
         // After subscribing, start the /init flow
@@ -10270,7 +11408,11 @@ impl TerminalView {
         let mut ai_block_ids_to_remove = vec![];
         self.rich_content_views.retain(|rich_content| {
             if let Some(ai_metadata) = rich_content.ai_block_metadata() {
+                let is_hidden = ai_metadata.ai_block_handle.read(ctx, |ai_block, ctx| {
+                    ai_block.is_passive_conversation() && ai_block.is_hidden(ctx)
+                });
                 if is_hidden {
+                    ai_block_ids_to_remove.push(ai_metadata.ai_block_handle.id());
                 }
                 !is_hidden
             } else {
@@ -10795,9 +11937,25 @@ impl TerminalView {
         if size_update.is_sharer_size_change() {
             return;
         }
+        if !self.model.lock().shared_session_status().is_active_viewer() {
+            return;
+        }
+        let eligible = self.is_viewer_driven_sizing_eligible(false, ctx);
         if eligible {
             let new_natural = (size_update.natural_rows(), size_update.natural_cols());
+            let last_reported = self
+                .shared_session_viewer()
+                .and_then(|v| v.last_reported_natural_size);
             if last_reported != Some(new_natural) {
+                if let Some(viewer) = self.shared_session_viewer_mut() {
+                    viewer.last_reported_natural_size = Some(new_natural);
+                }
+                ctx.emit(Event::ReportViewerTerminalSize {
+                    window_size: SessionSharingWindowSize {
+                        num_rows: new_natural.0,
+                        num_cols: new_natural.1,
+                    },
+                });
             }
         } else if let Some(viewer) = self.shared_session_viewer_mut() {
             viewer.last_reported_natural_size = None;
@@ -11071,7 +12229,20 @@ impl TerminalView {
     }
 
     fn copy(&mut self, ctx: &mut ViewContext<Self>) {
+        // First check if there's selected text in the CLI subagent views
+        for subagent_view in self.cli_subagent_views.values() {
+            if let Some(selected_text) = subagent_view.as_ref(ctx).selected_text(ctx) {
+                ctx.clipboard()
+                    .write(ClipboardContent::plain_text(selected_text));
+                return;
+            }
+        }
 
+        // Then check if there's selected text in the cloud mode error screen
+        let error_selected_text = self
+            .ambient_agent_view_model
+            .as_ref()
+            .map(|model| model.as_ref(ctx).ui_state.error_selected_text.clone());
         if let Some(error_selected_text) = error_selected_text
             && let Some(text) = error_selected_text.read().clone().filter(|t| !t.is_empty())
         {
@@ -11273,7 +12444,25 @@ impl TerminalView {
                         ))
                         .into_item(),
                 ];
-                
+                if AISettings::as_ref(ctx).is_any_ai_enabled(ctx) {
+                    fields.extend([
+                        MenuItem::Separator,
+                        MenuItemFields::new(if FeatureFlag::AgentMode.is_enabled() {
+                            *ATTACH_AS_AGENT_MODE_CONTEXT_TEXT
+                        } else {
+                            ASK_AI_ASSISTANT_TEXT
+                        })
+                        .with_on_select_action(TerminalAction::ContextMenu(
+                            ContextMenuAction::AskAI(if FeatureFlag::AgentMode.is_enabled() {
+                                AskAISource::SelectedTerminalText
+                            } else {
+                                AskAISource::SelectedBlockOrText
+                            }),
+                        ))
+                        .with_key_shortcut_label(Some("⌃ ⇧ Space"))
+                        .into_item(),
+                    ]);
+                }
                 fields
             }
             (
@@ -11447,14 +12636,46 @@ impl TerminalView {
                             .block_at(tail_block_index)
                             .is_none_or(|b| b.is_restored());
 
+                    let has_session_link = Manager::as_ref(ctx)
+                        .has_session_link(&ctx.view_id(), model.shared_session_status());
+                    items.extend(self.session_sharing_context_menu_items(
+                        &model,
+                        is_share_session_disabled,
+                        has_session_link,
+                    ));
                 }
 
                 if AISettings::as_ref(ctx).is_any_ai_enabled(ctx) {
                     if FeatureFlag::AgentMode.is_enabled() {
                         // We can only attach selected blocks if the input box is visible.
                         if self.is_input_box_visible(&model, ctx) {
+                            items.extend([
+                                MenuItem::Separator,
+                                MenuItemFields::new(*ATTACH_AS_AGENT_MODE_CONTEXT_TEXT)
+                                    .with_on_select_action(TerminalAction::ContextMenu(
+                                        ContextMenuAction::AskAI(AskAISource::SelectedBlocks),
+                                    ))
+                                    .with_key_shortcut_label(keybinding_name_to_display_string(
+                                        "terminal:ask_ai_assistant",
+                                        ctx,
+                                    ))
+                                    .into_item(),
+                            ]);
                         }
                     } else {
+                        items.extend([
+                            MenuItem::Separator,
+                            MenuItemFields::new("Ask Cadence AI")
+                                .with_on_select_action(TerminalAction::ContextMenu(
+                                    ContextMenuAction::AskAI(AskAISource::SelectedBlockOrText),
+                                ))
+                                .with_key_shortcut_label(keybinding_name_to_display_string(
+                                    "terminal:ask_ai_assistant",
+                                    ctx,
+                                ))
+                                .with_disabled(is_ask_ai_disabled)
+                                .into_item(),
+                        ]);
                     }
                 }
 
@@ -11543,6 +12764,11 @@ impl TerminalView {
                         };
 
                     if let Some(exchange_id) = exchange_id {
+                        let debugging_items = self.create_copy_debugging_menu_item(
+                            exchange_id,
+                            *conversation_id,
+                            ctx,
+                        );
                         if !debugging_items.is_empty() {
                             items.push(MenuItem::Separator);
                             for (button_text, action) in debugging_items {
@@ -11570,6 +12796,13 @@ impl TerminalView {
                 if FeatureFlag::CreatingSharedSessions.is_enabled()
                     && ContextFlag::CreateSharedSession.is_enabled()
                 {
+                    let has_session_link = Manager::as_ref(ctx)
+                        .has_session_link(&ctx.view_id(), model.shared_session_status());
+                    items.extend(self.session_sharing_context_menu_items(
+                        &model,
+                        false,
+                        has_session_link,
+                    ));
                 }
 
                 items
@@ -11588,7 +12821,86 @@ impl TerminalView {
             for rich_content in self.rich_content_views.iter() {
                 if let Some(ai_metadata) = rich_content.ai_block_metadata() {
                     // Find the corresponding AIBlock that has the same entity ID.
-                    
+                    if ai_metadata.ai_block_handle.id() == *rich_content_view_id {
+                        // Add the common copying actions
+                        items.extend(self.ai_block_copying_menu_items(
+                            *rich_content_view_id,
+                            ai_metadata.conversation_id,
+                            hovered_link.clone(),
+                            &model,
+                            ctx,
+                        ));
+
+                        // Add fork option for conversation management
+                        if !cfg!(target_family = "wasm") {
+                            let fork_label = fork_label_for_query(
+                                &ai_metadata
+                                    .ai_block_handle
+                                    .as_ref(ctx)
+                                    .get_preceding_user_query(ctx),
+                            );
+                            items.push(
+                                MenuItemFields::new(fork_label)
+                                    .with_on_select_action(TerminalAction::ContextMenu(
+                                        ContextMenuAction::ForkAIConversationFromBlock {
+                                            ai_block_view_id: *rich_content_view_id,
+                                            exchange_id: ai_metadata.exchange_id,
+                                            conversation_id: ai_metadata.conversation_id,
+                                        },
+                                    ))
+                                    .into_item(),
+                            );
+
+                            if ChannelState::channel().is_dogfood() {
+                                items.push(
+                                    MenuItemFields::new("Fork from here (dev only)")
+                                        .with_on_select_action(TerminalAction::ContextMenu(
+                                            ContextMenuAction::ForkAIConversationFromExactExchange {
+                                                ai_block_view_id: *rich_content_view_id,
+                                                exchange_id: ai_metadata.exchange_id,
+                                                conversation_id: ai_metadata.conversation_id,
+                                            },
+                                        ))
+                                        .into_item(),
+                                );
+                            }
+                        }
+
+                        // We can't revert restored blocks since we don't restore the full diff
+                        if FeatureFlag::RevertToCheckpoints.is_enabled()
+                            && !ai_metadata.ai_block_handle.as_ref(ctx).is_restored()
+                        {
+                            items.push(
+                                MenuItemFields::new("Rewind to before here")
+                                    .with_on_select_action(TerminalAction::RewindAIConversation {
+                                        ai_block_view_id: *rich_content_view_id,
+                                        exchange_id: ai_metadata.exchange_id,
+                                        conversation_id: ai_metadata.conversation_id,
+                                        entrypoint: AgentModeRewindEntrypoint::ContextMenu,
+                                    })
+                                    .into_item(),
+                            );
+                        }
+
+                        let debugging_items = self.create_copy_debugging_menu_item(
+                            ai_metadata.exchange_id,
+                            ai_metadata.conversation_id,
+                            ctx,
+                        );
+                        if !debugging_items.is_empty() {
+                            if !items.is_empty() {
+                                items.push(MenuItem::Separator);
+                            }
+                            for (button_text, action) in debugging_items {
+                                items.push(
+                                    MenuItemFields::new(button_text)
+                                        .with_on_select_action(TerminalAction::ContextMenu(action))
+                                        .into_item(),
+                                );
+                            }
+                        }
+                        break;
+                    }
                 }
             }
         }
@@ -11829,6 +13141,11 @@ impl TerminalView {
         let has_cli_agent_session = CLIAgentSessionsModel::as_ref(ctx)
             .session(self.view_id)
             .is_some();
+        let is_agent_view_active = self
+            .agent_view_controller
+            .as_ref(ctx)
+            .agent_view_state()
+            .is_active();
         let edit_menu_item = if has_cli_agent_session {
             FeatureFlag::AgentToolbarEditor.is_enabled().then(|| {
                 MenuItemFields::new("Edit CLI agent toolbelt")
@@ -11906,6 +13223,9 @@ impl TerminalView {
         let model = self.model.lock();
         let mut items = Vec::new();
 
+        // Input editor is not available for read-only viewers in a shared session,
+        // so certain menu items are disabled/removed
+        let is_editor_disabled = model.shared_session_status().is_reader();
 
         // Section 1: Cut, Copy, Copy All, Paste, Share Session
         let (all_current_input_text, selected_input_text) = self.input.read(ctx, |input, ctx| {
@@ -11961,6 +13281,9 @@ impl TerminalView {
         if FeatureFlag::CreatingSharedSessions.is_enabled()
             && ContextFlag::CreateSharedSession.is_enabled()
         {
+            let has_session_link = Manager::as_ref(ctx)
+                .has_session_link(&ctx.view_id(), model.shared_session_status());
+            items.extend(self.session_sharing_context_menu_items(&model, false, has_session_link));
         }
 
         // Section 2: AI Command Search, Ask Warp AI
@@ -12537,6 +13860,8 @@ impl TerminalView {
 
     /// Determines if a position in the terminal grid is within an Agent Mode conversation.
     fn is_position_in_agent_mode_conversation(&self, position: &WithinModel<Point>) -> bool {
+        // First check if there's an active conversation at all
+        let ai_render_context = self.ai_render_context.borrow();
         if !ai_render_context.has_active_conversation() {
             return false;
         }
@@ -13000,9 +14325,44 @@ impl TerminalView {
         if !at_least_one_visible_block {
             true
         } else {
+            // Otherwise, there are some visible blocks and we need to clear stuff.
+            let (is_long_running, is_agent_monitoring, is_agent_driving_command) = {
+                let model = self.model.lock();
+                let active_block = model.block_list().active_block();
+                (
+                    active_block.is_active_and_long_running(),
+                    active_block.is_agent_monitoring(),
+                    active_block.is_agent_driving_command(),
+                )
+            };
 
             // If there isn't an active long running block, then "clear buffer" just starts a new convo.
             if !is_long_running {
+                // Cancel any in-progress work in the conversation being left.
+                if let Some(conversation_id) = self
+                    .agent_view_controller
+                    .as_ref(ctx)
+                    .agent_view_state()
+                    .active_conversation_id()
+                {
+                    let is_in_progress = BlocklistAIHistoryModel::as_ref(ctx)
+                        .conversation(&conversation_id)
+                        .is_some_and(|conversation| conversation.status().is_in_progress());
+                    if is_in_progress {
+                        self.ai_controller.update(ctx, |controller, ctx| {
+                            controller.cancel_conversation_progress(
+                                conversation_id,
+                                CancellationReason::ManuallyCancelled,
+                                ctx,
+                            );
+                        });
+                    }
+                }
+                self.enter_agent_view_for_new_conversation(
+                    None,
+                    AgentViewEntryOrigin::ClearBuffer,
+                    ctx,
+                );
                 true
             } else if is_agent_monitoring || is_agent_driving_command {
                 // Otherwise, if the agent is monitoring this long-running block,
@@ -13012,7 +14372,23 @@ impl TerminalView {
                 // it visible and expand the header immediately so the user sees the cleared state
                 // right away, rather than waiting for the auto-expand timer (~3 s).
                 if is_agent_driving_command && !is_agent_monitoring {
+                    let requested_command_action_id = self
+                        .model
+                        .lock()
+                        .block_list()
+                        .active_block()
+                        .requested_command_action_id()
+                        .cloned();
                     if let Some(action_id) = &requested_command_action_id {
+                        self.model
+                            .lock()
+                            .block_list_mut()
+                            .set_visibility_of_block_for_ai_action(action_id, true);
+                        if let Some(ai_block_handle) = self.active_ai_block(ctx).cloned() {
+                            ai_block_handle.update(ctx, |ai_block, ctx| {
+                                ai_block.expand_requested_command_view(action_id, ctx);
+                            });
+                        }
                         self.redetermine_terminal_focus(ctx);
                     }
                 }
@@ -13030,6 +14406,7 @@ impl TerminalView {
     }
 
     fn clear_buffer(&mut self, ctx: &mut ViewContext<Self>) {
+        let agent_view_state = self.agent_view_controller.as_ref(ctx).agent_view_state();
         let is_fullscreen_agent_view = agent_view_state.is_fullscreen();
         let is_ambient_agent = self.is_ambient_agent_session(ctx);
 
@@ -13041,6 +14418,19 @@ impl TerminalView {
             return;
         }
 
+        // Don't clear the buffer if the agent is monitoring a long running command
+        let is_agent_monitoring = self
+            .model
+            .lock()
+            .block_list()
+            .active_block()
+            .is_agent_monitoring();
+        let is_agent_driving_command = self
+            .model
+            .lock()
+            .block_list()
+            .active_block()
+            .is_agent_driving_command();
 
         if is_agent_monitoring || is_agent_driving_command {
             return;
@@ -13048,6 +14438,9 @@ impl TerminalView {
 
         self.clear_selected_blocks(ctx);
 
+        self.ai_context_model.update(ctx, |context_model, ctx| {
+            context_model.reset_context_to_default(ctx);
+        });
 
         // Focus the appropriate part of the terminal view (possibly a
         // long-running block, possibly the input field) depending on its
@@ -13064,6 +14457,13 @@ impl TerminalView {
         self.block_list_mouse_states.filter_mouse_states.clear();
         self.bookmarked_blocks.clear();
 
+        // Clean up the active AI block if there is one. This MUST be done before
+        // clearing the rich content views.
+        if let Some(ai_block_handle) = self.active_ai_block(ctx) {
+            ai_block_handle.update(ctx, |ai_block, ctx| {
+                ai_block.cleanup_block(ctx);
+            });
+        }
 
         self.rich_content_views.clear();
 
@@ -13114,6 +14514,11 @@ impl TerminalView {
                 .add_subshell_separator(info, self.model.clone(), ctx);
         }
 
+        // When we clear the blocklist, the user can't see past AI exchanges anymore, so these conversations should no longer
+        // appear active for the terminal view anymore.
+        BlocklistAIHistoryModel::handle(ctx).update(ctx, |ai_history_model, ctx| {
+            ai_history_model.clear_conversations_for_terminal_surface(self.view_id, ctx)
+        });
 
         // No more restored blocks, since we just cleared the buffer
         log::info!("Clearing buffer.  resetting any_session_contains_restored_remote_blocks");
@@ -13198,7 +14603,20 @@ impl TerminalView {
         let model = self.model.lock();
         let block_list = model.block_list();
 
+        let ai_history_model = BlocklistAIHistoryModel::as_ref(app);
 
+        // Check if the active block is a rich content block.
+        if let Some(ai_block_handle) = self.active_ai_block(app) {
+            let ai_block = ai_block_handle.as_ref(app);
+            if let Some(prompt) = ai_history_model
+                .conversation(&ai_block.conversation_id())
+                .and_then(|conversation| conversation.latest_user_query())
+            {
+                return CommandContext::RunningAIBlock {
+                    prompt: prompt.to_owned(),
+                };
+            }
+        }
 
         // Check if the last non-hidden block is a rich content block.
         let block_index = block_list.last_non_hidden_block_by_index();
@@ -13208,6 +14626,7 @@ impl TerminalView {
             && rich_content.view_id() == content.view_id
             && let Some(ai_metadata) = rich_content.ai_block_metadata()
         {
+            let ai_block = ai_metadata.ai_block_handle.as_ref(app);
             if let Some(prompt) = ai_history_model
                 .conversation(&ai_block.conversation_id())
                 .and_then(|conversation| conversation.latest_user_query())
@@ -13847,6 +15266,7 @@ impl TerminalView {
             let Some(ai_metadata) = rich_content.ai_block_metadata() else {
                 continue;
             };
+            let handle = &ai_metadata.ai_block_handle;
             let should_mark = Some(handle.id()) == target;
             let was_marked = Some(handle.id()) == self.agent_transcript_marked_ai_block;
             if should_mark != was_marked {
@@ -14005,6 +15425,11 @@ impl TerminalView {
     /// Returns whether the last block in the currently visible conversation is an `InitStepBlock`.
     fn is_last_block_init_step(&self, ctx: &AppContext) -> bool {
         let last_visible_block = if FeatureFlag::AgentView.is_enabled() {
+            let visible_conversation_id = self
+                .agent_view_controller
+                .as_ref(ctx)
+                .agent_view_state()
+                .active_conversation_id();
             self.rich_content_views
                 .iter()
                 .rev()
@@ -14023,6 +15448,11 @@ impl TerminalView {
         ctx: &AppContext,
     ) -> Option<&ViewHandle<InitEnvironmentBlock>> {
         let last_visible_block = if FeatureFlag::AgentView.is_enabled() {
+            let visible_conversation_id = self
+                .agent_view_controller
+                .as_ref(ctx)
+                .agent_view_state()
+                .active_conversation_id();
             self.rich_content_views
                 .iter()
                 .rev()
@@ -14093,7 +15523,15 @@ impl TerminalView {
 
             let has_bootstrapped = model.block_list().is_bootstrapping_precmd_done();
 
+            let has_active_user_terminal_command = block_list.active_block().is_active_and_long_running()
+                && !block_list.active_block().is_agent_in_control()
+                // The only case where terminal can take focus _while_ input is visible is
+                // pre-bootstrap, for example when oh-my-zsh prompts you to update -- at this point
+                // the input is visible but you should still be able to click into the block for the
+                // oh-my-zsh prompt and send input directly to the pty.
+                && (!is_input_visible || !has_bootstrapped);
 
+            let is_shell_mode = !self.ai_input_model.as_ref(ctx).is_ai_input_enabled();
             let are_blocks_selected = !self.selected_blocks.is_empty();
             let is_text_selected = model
                 .selection_to_string(semantic_selection, false, ctx)
@@ -14123,7 +15561,9 @@ impl TerminalView {
         let blocked_cli_subagent_view = {
             let model = self.model.lock();
             let active_block = model.block_list().active_block();
-            {
+            if active_block.is_agent_blocked() {
+                self.cli_subagent_views.get(active_block.id())
+            } else {
                 None
             }
         };
@@ -14565,6 +16005,16 @@ impl TerminalView {
                 }
             }
             InputEvent::ExecuteAIQuery => {
+                // Clear the "enter again to send" ephemeral message if it's currently showing
+                self.ephemeral_message_model.update(ctx, |model, ctx| {
+                    if model
+                        .current_message()
+                        .and_then(|msg| msg.id())
+                        .is_some_and(|id| id == agent_view::ENTER_AGAIN_TO_SEND_MESSAGE_ID)
+                    {
+                        model.clear_message(ctx);
+                    }
+                });
 
                 // For scrolling purposes, treat executing an AI query as executing a command. We'll
                 // also update the scroll position when the rich AI content block is added, but that
@@ -14579,6 +16029,11 @@ impl TerminalView {
                 prompt,
                 attachments,
             } => {
+                ctx.emit(Event::SendAgentPrompt {
+                    server_conversation_token: *server_conversation_token,
+                    prompt: prompt.clone(),
+                    attachments: attachments.clone(),
+                });
             }
             InputEvent::SubmitCloudFollowup { prompt } => {
                 if FeatureFlag::HandoffCloudCloud.is_enabled()
@@ -14591,10 +16046,14 @@ impl TerminalView {
             InputEvent::CancelSharedSessionConversation {
                 server_conversation_token,
             } => {
+                ctx.emit(Event::CancelSharedSessionConversation {
+                    server_conversation_token: *server_conversation_token,
+                });
             }
             InputEvent::ClearSelectedBlock => self.clear_selected_blocks(ctx),
             InputEvent::SelectRecentBlocks { count } => {
                 let is_first_selection = self.selected_blocks.is_empty();
+                if is_first_selection && self.ai_input_model.as_ref(ctx).is_ai_input_enabled() {}
                 self.select_most_recent_blocks(*count, ctx)
             }
             InputEvent::Copy => self.copy(ctx),
@@ -14606,22 +16065,48 @@ impl TerminalView {
                 ctx.notify()
             }
             InputEvent::UnhandledCmdEnter => {
-                
+                if is_accept_prompt_suggestion_bound_to_cmd_enter(ctx) {
+                    self.resolve_passive_suggestion(
+                        PromptSuggestionResolution::Accept {
+                            interaction_source: InteractionSource::Keybinding,
+                        },
+                        ctx,
+                    );
+                }
             }
             InputEvent::CtrlEnter => {
-                
+                if is_accept_prompt_suggestion_bound_to_ctrl_enter(ctx) {
+                    self.resolve_passive_suggestion(
+                        PromptSuggestionResolution::Accept {
+                            interaction_source: InteractionSource::Keybinding,
+                        },
+                        ctx,
+                    );
+                }
             }
             InputEvent::EnterAgentView {
                 initial_prompt,
-                
-                
+                conversation_id,
+                origin,
             } => match conversation_id {
                 Some(id) => {
+                    self.enter_agent_view_for_conversation(
+                        initial_prompt.clone(),
+                        origin.clone(),
+                        *id,
+                        ctx,
+                    );
                 }
                 None => {
+                    self.enter_agent_view_for_new_conversation(
+                        initial_prompt.clone(),
+                        origin.clone(),
+                        ctx,
+                    );
                 }
             },
             InputEvent::EnterCloudAgentView { initial_prompt } => {
+                self.enter_cloud_agent_view(initial_prompt.clone(), ctx);
             }
             InputEvent::CreateDockerSandbox => {
                 if !FeatureFlag::LocalDockerSandbox.is_enabled() {
@@ -14631,6 +16116,9 @@ impl TerminalView {
                 self.create_and_push_docker_sandbox(ctx);
             }
             InputEvent::ExitCloudModeAndStartLocalAgent { initial_prompt } => {
+                let origin = AgentViewEntryOrigin::Input {
+                    was_prompt_autodetected: false,
+                };
                 let initial_prompt = initial_prompt.clone();
 
                 match self.pane_stack.as_ref().and_then(|h| h.upgrade(ctx)) {
@@ -14652,6 +16140,11 @@ impl TerminalView {
                             );
                         } else {
                             active_view.update(ctx, |view, ctx| {
+                                view.enter_agent_view_for_new_conversation(
+                                    initial_prompt,
+                                    origin,
+                                    ctx,
+                                );
                             });
                         }
                     }
@@ -14665,16 +16158,88 @@ impl TerminalView {
                 ctx.notify();
             }
             InputEvent::Escape => {
-                
+                if self.has_active_cli_agent_input_session(ctx) {
+                    self.close_cli_agent_rich_input_and_disable_auto_toggle(ctx);
+                    return;
+                }
+                if FeatureFlag::AgentView.is_enabled()
+                    && self.agent_view_controller.as_ref(ctx).is_active()
+                {
+                    // For child agents, ESC navigates to the parent first;
+                    // run this before any can-exit gating.
+                    if self.try_navigate_to_parent_conversation(ctx) {
+                        return;
+                    }
+
+                    // Disable escape completely for ambient agents without a parent terminal.
+                    if self
+                        .agent_view_controller
+                        .as_ref(ctx)
+                        .can_exit_agent_view()
+                        .is_err()
+                    {
+                        return;
+                    }
+
+                    let is_long_running = self
+                        .model
+                        .lock()
+                        .block_list()
+                        .active_block()
+                        .is_active_and_long_running();
+                    if is_long_running && self.is_ambient_agent_session(ctx) {
+                        self.exit_agent_view(ctx);
+                    } else if !is_long_running {
+                        // During first-time setup, always exit directly without confirmation
+                        // since the setup overlay would obscure any confirmation dialog.
+                        let is_in_setup = self
+                            .ambient_agent_view_model
+                            .as_ref()
+                            .is_some_and(|model| model.as_ref(ctx).is_in_setup());
+                        if !is_in_setup && !self.input.as_ref(ctx).buffer_text(ctx).is_empty() {
+                            self.agent_view_controller.update(ctx, |session, ctx| {
+                                session.exit_agent_view_with_required_confirmation(
+                                    ExitConfirmationTrigger::Escape,
+                                    ctx,
+                                );
+                            });
+                        } else {
+                            self.exit_agent_view(ctx);
+                        }
+                    }
+                }
 
                 // Ignore any passive blocks on escape.
                 self.clear_prompt_suggestions(ctx);
 
+                if self
+                    .model
+                    .lock()
+                    .block_list()
+                    .active_block()
+                    .is_agent_tagged_in()
+                {
+                    self.tag_out_agent_for_user_long_running_command(ctx);
+
+                    if FeatureFlag::AgentView.is_enabled()
+                        && self.agent_view_controller.as_ref(ctx).is_inline()
+                    {
+                        self.agent_view_controller.update(ctx, |controller, ctx| {
+                            controller.exit_agent_view(ctx);
+                        });
+                    }
+                }
 
                 ctx.emit(Event::Escape)
             }
             InputEvent::InputStateChanged(_) => {}
             InputEvent::InputEmptyStateChanged { is_empty, reason } => {
+                // Update the universal developer input button bar with the new empty state
+                let universal_developer_input_button_bar = self
+                    .input
+                    .as_ref(ctx)
+                    .universal_developer_input_button_bar()
+                    .clone();
                 universal_developer_input_button_bar.update(ctx, |button_bar, ctx| {
                     button_bar.update_input_empty_state(*is_empty, ctx);
                 });
@@ -14682,7 +16247,30 @@ impl TerminalView {
                 // When AgentView is enabled and the buffer is cleared, reset the input type
                 // based on whether there's an active agent view. Skip for cloud mode v2
                 // where the input is always AI.
-                
+                if FeatureFlag::AgentView.is_enabled()
+                    && *is_empty
+                    && !self.input.as_ref(ctx).is_cloud_mode_input_v2_composing(ctx)
+                    && self
+                        .ai_input_model
+                        .as_ref(ctx)
+                        .should_run_input_autodetection(ctx)
+                {
+                    let is_agent_view_active = self.agent_view_controller.as_ref(ctx).is_active();
+                    let input_type = match reason {
+                        InputEmptyStateChangeReason::UserCommandCompleted => InputType::Shell,
+                        InputEmptyStateChangeReason::Edited => {
+                            if is_agent_view_active {
+                                InputType::AI
+                            } else {
+                                InputType::Shell
+                            }
+                        }
+                    };
+
+                    self.ai_input_model.update(ctx, |model, ctx| {
+                        model.enable_autodetection(input_type, ctx);
+                    });
+                }
             }
             InputEvent::SyncInput(input) => {
                 if !SyncedInputState::as_ref(ctx).is_syncing_any_inputs(ctx.window_id()) {
@@ -14728,6 +16316,10 @@ impl TerminalView {
                 block_id,
                 operations,
             } => {
+                ctx.emit(Event::InputEditorUpdated {
+                    block_id: block_id.clone(),
+                    operations: operations.clone(),
+                });
             }
             InputEvent::InputFocusedFromMiddleClick => {
                 self.focus_input_box(ctx);
@@ -14737,6 +16329,9 @@ impl TerminalView {
                 ctx.notify();
             }
             InputEvent::SignupAnonymousUser { entrypoint } => {
+                ctx.emit(Event::SignupAnonymousUser {
+                    entrypoint: *entrypoint,
+                });
             }
             InputEvent::OpenSettings(section) => {
                 ctx.emit(Event::OpenSettings(*section));
@@ -14761,8 +16356,11 @@ impl TerminalView {
                 #[cfg_attr(not(feature = "local_fs"), allow(unused_variables))]
                 diff_mode,
             } => {
+                #[cfg(feature = "local_fs")]
+                self.handle_attach_diffset_context(diff_mode.clone(), ctx);
             }
             InputEvent::OpenConversationHistory => {
+                ctx.emit(Event::OpenConversationHistory);
             }
             InputEvent::OpenProjectRulesPane => {
                 self.handle_action(&TerminalAction::OpenProjectRulesPane, ctx);
@@ -14783,20 +16381,34 @@ impl TerminalView {
                 self.resolve_prompt_suggestion_diff(action.clone(), ctx);
             }
             InputEvent::ToggleAIDocumentPane {
-                
-                
+                document_id,
+                document_version,
             } => {
+                ctx.emit(Event::ToggleAIDocumentPane {
+                    document_id: *document_id,
+                    document_version: *document_version,
+                });
             }
             InputEvent::SubmitCLIAgentInput { text } => {
+                self.submit_cli_agent_rich_input(text.clone(), ctx);
             }
             InputEvent::OpenAIDocumentPane {
-                
-                
+                document_id,
+                document_version,
             } => {
+                ctx.emit(Event::OpenAIDocumentPane {
+                    document_id: *document_id,
+                    document_version: *document_version,
+                    is_auto_open: false,
+                });
             }
             InputEvent::OpenAutoReloadModal { purchased_credits } => {
+                ctx.emit(Event::OpenAutoReloadModal {
+                    purchased_credits: *purchased_credits,
+                });
             }
             InputEvent::AuthSecretDeleteConfirmationDialogToggled { is_open } => {
+                ctx.emit(Event::AuthSecretDeleteConfirmationDialogToggled { is_open: *is_open });
             }
             InputEvent::ShowToast { message, flavor } => {
                 ctx.emit(Event::ShowToast {
@@ -14804,7 +16416,8 @@ impl TerminalView {
                     flavor: *flavor,
                 });
             }
-            InputEvent::ScrollToExchange { } => {
+            InputEvent::ScrollToExchange { exchange_id } => {
+                self.scroll_to_exchange(*exchange_id, ctx);
             }
             InputEvent::TriggerEnvironmentSetup { repos } => {
                 self.enter_environment_setup_selector(repos.clone(), ctx);
@@ -14817,8 +16430,19 @@ impl TerminalView {
                 ctx.emit(Event::OpenPluginInstructionsPane(*agent, *kind));
             }
             InputEvent::OpenShareSessionModal => {
+                self.open_share_session_modal(SharedSessionActionSource::FooterChip, ctx);
             }
             InputEvent::StartRemoteControl => {
+                let source = SharedSessionSource::user(
+                    self.active_conversation_task_id(ctx).map(|t| t.to_string()),
+                );
+                self.attempt_to_share_session(
+                    SharedSessionScrollbackType::All,
+                    Some(SharedSessionActionSource::FooterChip),
+                    source,
+                    true,
+                    ctx,
+                );
             }
             InputEvent::OpenHandoffEnvironmentCreationModal => {
                 ctx.dispatch_typed_action(&WorkspaceAction::ShowHandoffEnvironmentCreationModal);
@@ -15382,6 +17006,14 @@ impl TerminalView {
         if !FeatureFlag::AgentView.is_enabled() {
             return;
         }
+        // Follow actual agent activity. Prefer the active conversation — the one
+        // currently or most recently streaming, which tracks where the latest
+        // agent message landed even after the user switches back to an older
+        // conversation — and target its latest visible exchange. When there is no
+        // active conversation, fall back to the single most-recently-streamed
+        // exchange across all conversations (rather than the most-recently-
+        // *created* conversation) and enter the conversation that owns it.
+        let history = BlocklistAIHistoryModel::as_ref(ctx);
         let (conversation_id, exchange_id) =
             if let Some(active_conversation_id) = history.active_conversation_id(self.id()) {
                 // Resolve the target exchange from the conversation model rather than
@@ -15411,8 +17043,30 @@ impl TerminalView {
                 };
                 (conversation_id, exchange_id)
             };
+        // Only re-enter the agent view when we're not already in this
+        // conversation's view; re-entering when already there is needless churn.
+        let already_in_view = self
+            .agent_view_controller
+            .as_ref(ctx)
+            .agent_view_state()
+            .active_conversation_id()
+            == Some(conversation_id);
         if already_in_view {
+            // Blocks are already mounted, so the exchange resolves immediately.
+            self.scroll_to_exchange(exchange_id, ctx);
         } else {
+            self.enter_agent_view_for_conversation(
+                None,
+                AgentViewEntryOrigin::JumpToLatestAgentMessage,
+                conversation_id,
+                ctx,
+            );
+            // The target block doesn't exist on this frame — entering the agent view
+            // mounts it over the following layout. Record it and let
+            // `after_terminal_view_layout` scroll once the block is mounted, which
+            // also runs after the agent view's own entry scroll so it isn't
+            // overridden.
+            self.pending_agent_scroll_target = Some(exchange_id);
         }
     }
 
@@ -16703,6 +18357,12 @@ impl TerminalView {
         let render_context = self.get_terminal_view_render_context(model, app);
 
         let enforce_minimum_contrast = *FontSettings::as_ref(app).enforce_minimum_contrast;
+        let active_cli_subagent_view = model
+            .block_list()
+            .active_block()
+            .is_agent_in_control()
+            .then(|| self.cli_subagent_views.get(model.active_block_id()))
+            .flatten();
         let mut alt_screen_element = AltScreenElement::new(
             self.model.clone(),
             render_context,
@@ -16724,6 +18384,8 @@ impl TerminalView {
         if self.should_hide_cli_agent_cursor_cell(app) {
             alt_screen_element = alt_screen_element.with_hide_cursor_cell();
         }
+        alt_screen_element =
+            alt_screen_element.with_shared_session_presence(self.shared_session_presence_manager());
 
         // Pass voice input toggle key if the CLI agent footer should be rendered
         #[cfg(feature = "voice_input")]
@@ -16745,7 +18407,16 @@ impl TerminalView {
             + 2. * self.size_info.padding_x_px().as_f32();
         let pane_width = self.content_element_width_px(app);
 
+        // If this is a shared session viewer and the height required to display the entire
+        // terminal is larger than the height of the pane, we should make it vertically scrollable.
+        let should_be_vertical_scrollable = model.shared_session_status().is_active_viewer()
+            && required_terminal_height > pane_height;
 
+        // If this is a shared session viewer and the width required to display the entire
+        // terminal is larger than the width of the pane, we should make it horizontally scrollable.
+        let should_be_horizontal_scrollable = FeatureFlag::ViewingSharedSessions.is_enabled()
+            && model.shared_session_status().is_active_viewer()
+            && required_terminal_width > pane_width;
 
         let theme = appearance.theme();
         let element = maybe_wrap_terminal_element_in_scrollable(
@@ -16970,6 +18641,7 @@ impl TerminalView {
             ),
             selection_range,
             block_banner,
+            self.inline_banners_state.shared_session_banner_state,
             self.input_size_at_last_frame(app).unwrap_or_default(),
             self.inline_menu_positioner.clone(),
             None,
@@ -17030,6 +18702,11 @@ impl TerminalView {
             );
         }
 
+        if let Some(shared_session) = &self.shared_session {
+            let presence_avatars = shared_session.presence_avatars(app);
+            let presence_manager = shared_session.presence_manager().clone();
+            element = element.with_shared_session_presence(presence_avatars, presence_manager);
+        }
 
         let total_height: Lines = model.block_list().block_heights().summary().height;
         let visible_rows = self.content_element_height_lines(app);
@@ -17054,6 +18731,19 @@ impl TerminalView {
         let should_be_vertical_scrollable =
             heights_approx_gt(total_height, visible_rows) && is_scrollable;
 
+        // If this is a shared session viewer and the width required to display the entire
+        // terminal is larger than the width of the pane, we should make it horizontally scrollable.
+        // If there aren't any visible blocks, we should not show a horizontally-scrollable view.
+        let should_be_horizontal_scrollable = FeatureFlag::ViewingSharedSessions.is_enabled()
+            && model.shared_session_status().is_active_viewer()
+            && model
+                .block_list()
+                .blocks()
+                .iter()
+                .filter(|b| b.is_visible(agent_view_state))
+                .count()
+                > 0
+            && required_terminal_width > pane_width;
 
         let block_list = maybe_wrap_terminal_element_in_scrollable(
             should_be_vertical_scrollable,
@@ -17444,6 +19134,10 @@ impl TerminalView {
     fn context_menu_action(&mut self, action: &ContextMenuAction, ctx: &mut ViewContext<Self>) {
         use ContextMenuAction::*;
 
+        // TODO: handle sharing session with > 1 block selected
+        let source = SharedSessionActionSource::BlocklistContextMenu {
+            block_index: self.selected_blocks.tail(),
+        };
         match action {
             InsertSelectedText => self.context_menu_insert_selected_text(ctx),
             CopySelectedText => self.context_menu_copy_selected_text(ctx),
@@ -17463,6 +19157,7 @@ impl TerminalView {
             EditPrompt => self.edit_prompt(ctx),
             EditAgentToolbar => {
                 if FeatureFlag::AgentToolbarEditor.is_enabled() {
+                    ctx.emit(Event::OpenAgentToolbarEditor);
                 }
             }
             EditCLIAgentToolbar => {
@@ -17470,13 +19165,17 @@ impl TerminalView {
                     ctx.emit(Event::OpenCLIAgentToolbarEditor);
                 }
             }
-            
+            AskAI(ask_source) => {
+                if FeatureFlag::AgentMode.is_enabled() {}
+
+                self.ask_ai(ask_source, ctx);
+            }
             OpenShareSessionModal => self.open_share_session_modal(source, ctx),
             StopSharing => self.stop_sharing_session(source, ctx),
             CopyBlockFilteredOutputs => self.context_menu_copy_filtered_block_outputs(ctx),
             CopyAIDebuggingLink {
-                
-                
+                conversation_token,
+                request_id,
             } => {
                 ctx.clipboard().write(ClipboardContent::plain_text(
                     conversation_token.debugging_payload(request_id.as_ref()),
@@ -17484,73 +19183,151 @@ impl TerminalView {
             }
             CopyAIBlockQuery { ai_block_view_id } => {
                 for rich_content in self.rich_content_views.iter() {
-                    
+                    if let Some(ai_metadata) = rich_content.ai_block_metadata()
+                        && ai_metadata.ai_block_handle.id() == *ai_block_view_id
+                    {
+                        ai_metadata.ai_block_handle.update(ctx, |block, ctx| {
+                            block.handle_action(&AIBlockAction::CopyQuery, ctx);
+                        });
+                        break;
+                    }
                 }
             }
             CopyAIBlockTimestamp { ai_block_view_id } => {
                 for rich_content in self.rich_content_views.iter() {
-                    
+                    if let Some(ai_metadata) = rich_content.ai_block_metadata()
+                        && ai_metadata.ai_block_handle.id() == *ai_block_view_id
+                    {
+                        ai_metadata.ai_block_handle.update(ctx, |block, ctx| {
+                            block.handle_action(&AIBlockAction::CopyTimestamp, ctx);
+                        });
+                        break;
+                    }
                 }
             }
             CopyAIBlockOutput { ai_block_view_id } => {
                 // Copy only the current AI block's output
                 for rich_content in self.rich_content_views.iter() {
-                    
+                    if let Some(ai_metadata) = rich_content.ai_block_metadata()
+                        && ai_metadata.ai_block_handle.id() == *ai_block_view_id
+                    {
+                        ai_metadata.ai_block_handle.update(ctx, |block, ctx| {
+                            block.handle_action(&AIBlockAction::CopyOutput, ctx);
+                        });
+                        break;
+                    }
                 }
             }
             CopyAIBlock { ai_block_view_id } => {
                 // Copy current AI block's prompt and output
                 for rich_content in self.rich_content_views.iter() {
-                    
+                    if let Some(ai_metadata) = rich_content.ai_block_metadata()
+                        && ai_metadata.ai_block_handle.id() == *ai_block_view_id
+                    {
+                        ai_metadata.ai_block_handle.update(ctx, |block, ctx| {
+                            block.handle_action(&AIBlockAction::Copy, ctx);
+                        });
+                        break;
+                    }
                 }
             }
             CopyAIBlockConversation { ai_block_view_id } => {
+                let conversation_id = self.rich_content_views.iter().find_map(|rich_content| {
+                    let ai_metadata = rich_content.ai_block_metadata()?;
+                    (ai_metadata.ai_block_handle.id() == *ai_block_view_id)
+                        .then_some(ai_metadata.conversation_id)
+                });
                 if let Some(conversation_id) = conversation_id {
+                    self.copy_conversation_text(conversation_id, ctx);
                 }
             }
             CopyExternalDebuggingId {
-                
-                
+                request_id,
+                conversation_id,
             } => {
                 ctx.clipboard().write(ClipboardContent::plain_text(
                     conversation_id.debugging_payload(request_id.as_ref()),
                 ));
             }
-            CopyConversationId { } => {
+            CopyConversationId { conversation_id } => {
                 ctx.clipboard().write(ClipboardContent::plain_text(
                     conversation_id.as_str().to_string(),
                 ));
             }
-            CopyServerRequestId { } => {
+            CopyServerRequestId { request_id } => {
                 ctx.clipboard().write(ClipboardContent::plain_text(
                     request_id.as_str().to_string(),
                 ));
             }
-            CopyConversationText { } => {
+            CopyConversationText { conversation_id } => {
+                self.copy_conversation_text(*conversation_id, ctx);
             }
-            ForkAIConversation { } => {
+            ForkAIConversation { conversation_id } => {
+                self.fork_ai_conversation(*conversation_id, None, ctx);
             }
             CopyAgentCommand { ai_block_view_id } => {
                 for rich_content in self.rich_content_views.iter() {
-                    
+                    if let Some(ai_metadata) = rich_content.ai_block_metadata()
+                        && ai_metadata.ai_block_handle.id() == *ai_block_view_id
+                    {
+                        ai_metadata.ai_block_handle.update(ctx, |block, ctx| {
+                            block.handle_action(&AIBlockAction::CopyCommand, ctx);
+                        });
+                        break;
+                    }
                 }
             }
             CopyAgentGitBranch { ai_block_view_id } => {
                 for rich_content in self.rich_content_views.iter() {
-                    
+                    if let Some(ai_metadata) = rich_content.ai_block_metadata()
+                        && ai_metadata.ai_block_handle.id() == *ai_block_view_id
+                    {
+                        let ai_block = ai_metadata.ai_block_handle.as_ref(ctx);
+                        let model = self.model.lock();
+                        let git_branch =
+                            ai_block
+                                .requested_commands_iter()
+                                .find_map(|(action_id, _)| {
+                                    model
+                                        .block_list()
+                                        .block_for_ai_action_id(action_id)
+                                        .and_then(|block| block.git_branch().cloned())
+                                });
+
+                        if let Some(branch) = git_branch {
+                            ctx.clipboard().write(ClipboardContent::plain_text(branch));
+                        }
+                        break;
+                    }
                 }
             }
             ForkAIConversationFromBlock {
                 ai_block_view_id: _,
-                
-                
+                exchange_id,
+                conversation_id,
             } => {
+                self.fork_ai_conversation(
+                    *conversation_id,
+                    Some(ForkFromExchange {
+                        exchange_id: *exchange_id,
+                        fork_from_exact_exchange: false,
+                    }),
+                    ctx,
+                );
             }
             ForkAIConversationFromExactExchange {
                 ai_block_view_id: _,
-                
-                
+                exchange_id,
+                conversation_id,
             } => {
+                self.fork_ai_conversation(
+                    *conversation_id,
+                    Some(ForkFromExchange {
+                        exchange_id: *exchange_id,
+                        fork_from_exact_exchange: true,
+                    }),
+                    ctx,
+                );
             }
         }
     }
@@ -18783,8 +20560,8 @@ impl TypedActionView for TerminalView {
             AltMouseAction(mouse_state) => self.alt_mouse_action(mouse_state, ctx),
             BlockListContextMenu(menu_state) => self.block_list_context_menu(menu_state, ctx),
             OpenAIBlockAttachedBlocksMenu {
-                
-                
+                exchange_id,
+                conversation_id: ai_conversation_id,
                 ai_block_view_id,
             } => self.open_ai_block_attached_context_menu(
                 *ai_block_view_id,
@@ -18793,8 +20570,8 @@ impl TypedActionView for TerminalView {
                 ctx,
             ),
             OpenAIBlockOverflowMenu {
-                
-                
+                exchange_id,
+                conversation_id: ai_conversation_id,
                 ai_block_view_id,
                 is_restored,
             } => self.open_ai_block_overflow_context_menu(
@@ -18806,32 +20583,50 @@ impl TypedActionView for TerminalView {
             ),
             RewindAIConversation {
                 ai_block_view_id,
-                
-                
+                exchange_id,
+                conversation_id,
                 entrypoint,
             } => {
+                self.show_rewind_confirmation_dialog(
+                    *ai_block_view_id,
+                    *exchange_id,
+                    *conversation_id,
+                    *entrypoint,
+                    ctx,
+                );
             }
             ExecuteRewindAIConversation {
                 ai_block_view_id,
-                
-                
+                exchange_id,
+                conversation_id,
             } => {
                 self.rewind_ai_conversation(*ai_block_view_id, *exchange_id, *conversation_id, ctx)
             }
             ExecuteRewindFromInlineMenu {
-                
-                
+                exchange_id,
+                conversation_id,
             } => {
                 // Find the ai_block_view_id for this exchange_id
                 let ai_block_view_id = self.rich_content_views.iter().find_map(|rich_content| {
                     rich_content.ai_block_metadata().and_then(|metadata| {
+                        if metadata.exchange_id == *exchange_id
+                            && metadata.conversation_id == *conversation_id
                         {
+                            Some(metadata.ai_block_handle.id())
+                        } else {
                             None
                         }
                     })
                 });
 
                 if let Some(ai_block_view_id) = ai_block_view_id {
+                    self.show_rewind_confirmation_dialog(
+                        ai_block_view_id,
+                        *exchange_id,
+                        *conversation_id,
+                        AgentModeRewindEntrypoint::SlashCommand,
+                        ctx,
+                    );
                 } else {
                     log::warn!(
                         "Could not find AI block view for exchange_id {:?} in conversation {:?}",
@@ -18874,7 +20669,7 @@ impl TypedActionView for TerminalView {
                     }
                 }
 
-                
+                if is_first_selection && self.ai_input_model.as_ref(ctx).is_ai_input_enabled() {}
             }
             SelectNextBlock => {
                 match input_mode {
@@ -19049,6 +20844,16 @@ impl TypedActionView for TerminalView {
             }
             VimModeBanner(action) => self.handle_vim_banner_action(*action, ctx),
             OnboardingFlow(version) => {
+                // Don't show onboarding if it's already active or if this is a shared session or if user is anonymous
+                if self
+                    .model
+                    .lock()
+                    .shared_session_status()
+                    .is_sharer_or_viewer()
+                    || self.auth_state.is_anonymous_or_logged_out()
+                {
+                    return;
+                };
 
                 match version {
                     OnboardingVersion::Agent(agent_version) => {
@@ -19067,12 +20872,12 @@ impl TypedActionView for TerminalView {
                     self.add_settings_import_block(ctx);
                 }
             }
-            OpenShareSessionModal { } => self.open_share_session_modal(*source, ctx),
-            StopSharingCurrentSession { } => self.stop_sharing_session(*source, ctx),
+            OpenShareSessionModal { source } => self.open_share_session_modal(*source, ctx),
+            StopSharingCurrentSession { source } => self.stop_sharing_session(*source, ctx),
             ToggleBlockFilterOnSelectedOrLastBlock(source) => {
                 self.toggle_block_filter_on_selected_or_last_block(*source, ctx);
             }
-            CopySharedSessionLink { } => self.copy_shared_session_link(*source, ctx),
+            CopySharedSessionLink { source } => self.copy_shared_session_link(*source, ctx),
             ToggleSnackbarInActivePane => self.toggle_snackbar_in_active_pane(ctx),
             MakeAllParticipantsReaders { reason } => {
                 self.make_all_shared_session_participants_readers(*reason, ctx)
@@ -19100,7 +20905,41 @@ impl TypedActionView for TerminalView {
                 {
                     return;
                 }
+                if self
+                    .model
+                    .lock()
+                    .block_list()
+                    .active_block()
+                    .is_eligible_for_agent_handoff()
                 {
+                    self.cli_subagent_controller.update(ctx, |controller, ctx| {
+                        controller.handoff_active_command_control_to_agent(ctx);
+                    });
+                } else if self
+                    .model
+                    .lock()
+                    .block_list()
+                    .active_block()
+                    .is_eligible_to_tag_in_agent()
+                {
+                    if FeatureFlag::AgentView.is_enabled() {
+                        self.agent_view_controller.update(ctx, |controller, ctx| {
+                            if !controller.is_inline()
+                                && let Err(e) = controller.try_enter_inline_agent_view(
+                                    None,
+                                    AgentViewEntryOrigin::LongRunningCommand,
+                                    ctx,
+                                )
+                            {
+                                report_error!(
+                                    anyhow::Error::new(e)
+                                        .context("Failed to enter inline agent view for tag-in")
+                                );
+                            }
+                        });
+                    }
+                    self.tag_in_agent_for_user_long_running_command(ctx);
+                } else {
                     self.input.update(ctx, |input, ctx| {
                         input.set_input_mode_agent(false, ctx);
                     });
@@ -19114,7 +20953,33 @@ impl TypedActionView for TerminalView {
                 {
                     return;
                 }
+                if self
+                    .model
+                    .lock()
+                    .block_list()
+                    .active_block()
+                    .is_agent_in_control()
                 {
+                    self.cli_subagent_controller.update(ctx, |controller, ctx| {
+                        controller.switch_control_to_user(UserTakeOverReason::Manual, ctx);
+                    });
+                } else if self
+                    .model
+                    .lock()
+                    .block_list()
+                    .active_block()
+                    .is_agent_tagged_in()
+                {
+                    self.tag_out_agent_for_user_long_running_command(ctx);
+
+                    if FeatureFlag::AgentView.is_enabled()
+                        && self.agent_view_controller.as_ref(ctx).is_inline()
+                    {
+                        self.agent_view_controller.update(ctx, |controller, ctx| {
+                            controller.exit_agent_view(ctx);
+                        });
+                    }
+                } else {
                     self.input.update(ctx, |input, ctx| {
                         input.set_input_mode_terminal(true, ctx);
                     });
@@ -19192,11 +21057,26 @@ impl TypedActionView for TerminalView {
                 self.generate_codebase_index(ctx);
             }
             LoadAgentModeConversation => {
+                self.load_agent_mode_conversation(ctx);
             }
             ShowWarpifySettings => ctx.emit(Event::OpenSettings(SettingsSection::Warpify)),
             DeleteAttachment { index } => {
+                self.ai_context_model.update(ctx, |context_model, ctx| {
+                    context_model.remove_pending_attachment(*index, ctx);
+                });
             }
             OpenAttachmentLightbox { index } => {
+                let pending_images = self
+                    .ai_context_model
+                    .as_ref(ctx)
+                    .pending_attachments()
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(attachment_index, attachment)| match attachment {
+                        PendingAttachment::Image(image) => Some((attachment_index, image.clone())),
+                        PendingAttachment::File(_) => None,
+                    })
+                    .collect::<Vec<_>>();
                 let mut images = Vec::new();
                 let mut initial_index = None;
                 for (attachment_index, image) in pending_images {
@@ -19255,11 +21135,26 @@ impl TypedActionView for TerminalView {
                 });
             }
             ToggleAutoexecuteMode => {
+                // Cloud (ambient) agent conversations run with fast-forward conceptually
+                // always on, so toggling it from the chip or keybinding is a no-op there.
+                let is_locked = {
+                    let terminal_model = self.model.lock();
+                    is_in_cloud_context(&terminal_model)
+                };
                 if is_locked {
                     return;
                 }
 
+                // If there's a pending (blocked) requested code diff, accept it first.
+                if let Some(ai_block) = self.last_ai_block() {
+                    ai_block.update(ctx, |ai_block, ctx| {
+                        ai_block.accept_pending_action(ctx);
+                    });
+                }
 
+                self.ai_context_model.update(ctx, |context_model, ctx| {
+                    context_model.toggle_pending_query_autoexecute(ctx);
+                });
                 ctx.notify();
             }
             ToggleQueueNextPrompt => {
@@ -19267,6 +21162,16 @@ impl TypedActionView for TerminalView {
                     BlocklistAIHistoryModel::as_ref(ctx).active_conversation_id(self.view_id)
                 else {
                     return;
+                };
+                // While LRC auto-queue is active, the toggle is scoped to that command so the
+                // conversation reverts to its pre-command queue state once the command ends.
+                let lrc_auto_queue_active = {
+                    let terminal_model = self.model.lock();
+                    is_lrc_auto_queue_active(
+                        terminal_model.block_list().active_block(),
+                        conversation_id,
+                        ctx,
+                    )
                 };
                 QueuedQueryModel::handle(ctx).update(ctx, |model, ctx| {
                     if lrc_auto_queue_active {
@@ -19277,8 +21182,12 @@ impl TypedActionView for TerminalView {
                 });
                 ctx.notify();
             }
-            
-            
+            CodebaseIndexSpeedbumpBanner(action) => {
+                self.codebase_index_speedbump_banner_action(*action, ctx);
+            }
+            AgentModeSetupSpeedbumpBanner(action) => {
+                self.agent_mode_setup_speedbump_banner_action(*action, ctx)
+            }
             ResumeConversation => {
                 // With Agent View, we want to resume the conversation the user is currently viewing,
                 // not necessarily the most recently created one.
@@ -19306,14 +21215,24 @@ impl TypedActionView for TerminalView {
                 };
                 if let Some(active_conversation) = active_conversation {
                     let conversation_id = active_conversation.id();
+                    let exchange_id = {
+                        let terminal_model = self.model.lock();
+                        fork_from_last_known_good_state_exchange_id(
+                            active_conversation,
+                            &terminal_model,
+                        )
+                    };
                     if let Some(exchange_id) = exchange_id {
                         ctx.dispatch_typed_action(&WorkspaceAction::ForkAIConversation {
-                            
-                            
+                            conversation_id,
+                            fork_from_exchange: Some(ForkFromExchange {
+                                exchange_id,
+                                fork_from_exact_exchange: false,
+                            }),
                             summarize_after_fork: false,
                             summarization_prompt: None,
                             initial_prompt: None,
-                            
+                            initial_attachments: vec![],
                             destination: ForkedConversationDestination::SplitPane,
                         });
                     }
@@ -19324,17 +21243,35 @@ impl TypedActionView for TerminalView {
                     BlocklistAIHistoryModel::as_ref(ctx).active_conversation(self.id())
                 {
                     let conversation_id = conversation.id();
+                    let doc_model = AIDocumentModel::as_ref(ctx);
+                    let is_plan_for_this_conversation_open = self
+                        .agent_view_controller
+                        .as_ref(ctx)
+                        .pane_group_id()
+                        .is_some_and(|pane_group_id| {
+                            doc_model.is_document_visible_by_conversation_in_pane_group(
+                                &conversation_id,
+                                pane_group_id,
+                            )
+                        });
                     if is_plan_for_this_conversation_open {
+                        ctx.emit(Event::HideAIDocumentPanes);
                     } else {
                         let docs = doc_model.get_all_documents_for_conversation(conversation_id);
                         match docs.len() {
                             0 => {} // No plans — nothing to do.
                             1 => {
                                 let (document_id, doc) = &docs[0];
+                                ctx.emit(Event::OpenAIDocumentPane {
+                                    document_id: *document_id,
+                                    document_version: doc.version,
+                                    is_auto_open: false,
+                                });
                             }
                             _ => {
                                 // Multiple plans — open the plan picker menu.
                                 self.input.update(ctx, |input, ctx| {
+                                    input.open_plan_menu(conversation_id, ctx);
                                 });
                             }
                         }
@@ -19345,6 +21282,7 @@ impl TypedActionView for TerminalView {
                 self.is_todo_popup_visible = !self.is_todo_popup_visible;
                 // Focus the todos popup for esc key handling
                 if self.is_todo_popup_visible {
+                    ctx.focus(&self.agent_todos_popup);
                 }
                 ctx.notify();
             }
@@ -19426,15 +21364,23 @@ impl TypedActionView for TerminalView {
                 }
             }
             OpenViewMCPPane => {
+                ctx.emit(Event::OpenMCPSettingsPage {
+                    page: Some(MCPServersSettingsPage::List),
+                });
             }
             OpenAddMCPPane => {
+                ctx.emit(Event::OpenMCPSettingsPage {
+                    page: Some(MCPServersSettingsPage::Edit { item_id: None }),
+                });
             }
             OpenBillingAndUsagePane => {
                 ctx.emit(Event::OpenSettings(SettingsSection::BillingAndUsage));
             }
             OpenAddRulePane => {
+                ctx.emit(Event::OpenAddRulePane);
             }
             OpenRulesPane => {
+                ctx.emit(Event::OpenRulesPane);
             }
             OpenEditSkillPane { skill_reference } => {
                 #[cfg(feature = "local_fs")]
@@ -19447,7 +21393,7 @@ impl TypedActionView for TerminalView {
                                 source: CodeSource::Skill {
                                     reference: skill_reference.clone(),
                                     location: path.clone(),
-                                    
+                                    origin: crate::ai::skills::SkillOpenOrigin::OpenSkillCommand,
                                 },
                                 layout:
                                     *crate::util::file::external_editor::EditorSettings::as_ref(ctx)
@@ -19507,26 +21453,57 @@ impl TypedActionView for TerminalView {
                 self.start_lsp_server_in_active_pwd(ctx);
             }
             OpenConversationsPalette => {
+                ctx.emit(Event::OpenConversationHistory);
             }
             ToggleLongRunningCommandControl => {
                 let terminal_model = self.model.lock();
                 let active_block = terminal_model.block_list().active_block();
+                if active_block.is_agent_in_control() {
+                    drop(terminal_model);
+                    self.cli_subagent_controller.update(ctx, |controller, ctx| {
+                        controller.switch_control_to_user(UserTakeOverReason::Manual, ctx);
+                    });
+                } else if active_block.is_eligible_for_agent_handoff() {
+                    drop(terminal_model);
+                    self.cli_subagent_controller.update(ctx, |controller, ctx| {
+                        controller.handoff_active_command_control_to_agent(ctx);
+                    });
+                }
                 ctx.notify();
             }
             ToggleHideCliResponses => {
+                self.cli_subagent_controller.update(ctx, |controller, ctx| {
+                    controller.toggle_hide_responses(ctx);
+                });
                 ctx.notify();
             }
-            ExitAgentView => {}
+            ExitAgentView => {
+                // Match the back button's "for Orchestrator" affordance for
+                // child agents: navigate to the parent before falling back
+                // to the in-place exit flow.
+                if self.try_navigate_to_parent_conversation(ctx) {
+                    ctx.notify();
+                } else if self
+                    .agent_view_controller
+                    .as_ref(ctx)
+                    .can_exit_agent_view()
+                    .is_ok()
+                {
+                    self.exit_agent_view(ctx);
+                    ctx.notify();
+                }
+            }
             EnterCloudAgentView => {
                 let mut draft_text = self.input.as_ref(ctx).buffer_text(ctx);
                 draft_text.truncate(draft_text.trim_end().len());
                 let initial_prompt = (!draft_text.trim().is_empty()).then_some(draft_text);
+                self.enter_cloud_agent_view(initial_prompt, ctx);
             }
-            StartNewAgentConversation { } => {
+            StartNewAgentConversation { origin } => {
                 self.input.update(ctx, |input, ctx| {
                     input.handle_action(
                         &InputAction::StartNewAgentConversation {
-                            
+                            origin: origin.clone(),
                         },
                         ctx,
                     );
@@ -19555,26 +21532,56 @@ impl TypedActionView for TerminalView {
                 let will_open = !self.is_conversation_details_panel_open;
                 self.is_conversation_details_panel_open = will_open;
                 if will_open {
+                    self.fetch_and_update_conversation_details_panel(ctx);
                 }
                 ctx.notify();
             }
             CancelAmbientAgentTask => {
+                if let Some(ambient_agent_view_model) = self.ambient_agent_view_model.as_ref() {
+                    ambient_agent_view_model.update(ctx, |model, ctx| {
+                        model.cancel_task(ctx);
+                    });
+                }
                 ctx.notify();
             }
             ToggleUsageFooter => {
                 self.toggle_usage_footer(ctx);
             }
-            RevealChildAgent { } => {
+            RevealChildAgent { conversation_id } => {
+                ctx.emit(Event::RevealChildAgent {
+                    conversation_id: *conversation_id,
+                });
             }
-            SwitchAgentViewToConversation { } => {
+            SwitchAgentViewToConversation { conversation_id } => {
+                // Pill-bar nav: every child has a hidden pane, so swap to it.
+                ctx.emit(Event::SwapPaneToConversation {
+                    conversation_id: *conversation_id,
+                });
             }
-            OpenChildAgentInNewPane { } => {
+            OpenChildAgentInNewPane { conversation_id } => {
+                // Reveal the existing child pane as a sibling; preserves
+                // in-flight state. Don't touch `self`'s active conversation
+                // — `self` is the child view, swapped into the orchestrator's slot.
+                ctx.emit(Event::OpenChildAgentInNewPane {
+                    conversation_id: *conversation_id,
+                });
             }
-            OpenChildAgentInNewTab { } => {
+            OpenChildAgentInNewTab { conversation_id } => {
+                // Workspace re-parents the existing child pane into a new tab.
+                // Don't touch `self`'s active conversation (same reason as above).
+                ctx.emit(Event::OpenChildAgentInNewTab {
+                    conversation_id: *conversation_id,
+                });
             }
-            StopAgentConversation { } => {
+            StopAgentConversation { conversation_id } => {
+                ctx.emit(Event::StopAgentConversation {
+                    conversation_id: *conversation_id,
+                });
             }
-            KillAgentConversation { } => {
+            KillAgentConversation { conversation_id } => {
+                ctx.emit(Event::KillAgentConversation {
+                    conversation_id: *conversation_id,
+                });
             }
             CyclePreviousOrchestrationChildAgent | CycleNextOrchestrationChildAgent => {
                 let direction = match action {
@@ -19589,6 +21596,7 @@ impl TypedActionView for TerminalView {
                     .as_ref(ctx)
                     .adjacent_orchestration_conversation_id(direction, ctx)
                 {
+                    ctx.emit(Event::RevealChildAgent { conversation_id });
                 }
             }
             ToggleSessionRecording => {
@@ -19598,7 +21606,9 @@ impl TypedActionView for TerminalView {
             }
             ToggleCLIAgentRichInput => {
                 if self.has_active_cli_agent_input_session(ctx) {
+                    self.close_cli_agent_rich_input_and_disable_auto_toggle(ctx);
                 } else {
+                    self.open_cli_agent_rich_input(CLIAgentInputEntrypoint::CtrlG, ctx);
                 }
             }
             Osc52AllowBlockedClipboardOperation => {
@@ -19633,7 +21643,12 @@ impl View for TerminalView {
         let appearance = Appearance::as_ref(app);
         let semantic_selection = SemanticSelection::as_ref(app);
         let model = self.model.lock();
-        let input_mode = {
+        let input_mode = if FeatureFlag::AgentView.is_enabled()
+            && self.agent_view_controller.as_ref(app).is_fullscreen()
+        {
+            // When in agent view, layout is always pin to bottom.
+            InputMode::PinnedToBottom
+        } else {
             *InputModeSettings::as_ref(app).input_mode.value()
         };
         let viewport = self.viewport_state(model.block_list(), input_mode, app);
@@ -19672,7 +21687,15 @@ impl View for TerminalView {
                 self.render_waterfall_gap_element(&model, &viewport, active_gap, appearance, app)
             }
             (input_mode, _, _) => {
-                {
+                if self.input.as_ref(app).is_cloud_mode_input_v2_composing(app) {
+                    column.add_child(Expanded::new(1., self.render_input()).finish());
+
+                    Stack::new()
+                        .with_constrain_absolute_children()
+                        .with_child(column.finish())
+                } else {
+                    let is_view_pending_clause = model.shared_session_status().is_view_pending()
+                        && !self.is_ambient_agent_session(app);
                     let is_loading_transcript = model.is_loading_conversation_transcript();
                     let should_show_loading = is_view_pending_clause || is_loading_transcript;
                     let output_area = if self.orchestration_child_live_unavailable {
@@ -19695,11 +21718,22 @@ impl View for TerminalView {
 
                     column.add_child(Shrinkable::new(1., output_area).finish());
 
+                    // Suppress the "Use agent" footer when the nested program is
+                    // Warp's own TUI (`warp_tui`) — it's already an agent surface,
+                    // so the outer footer would just stack on top of it. Other
+                    // full-screen TUIs (vim, htop, …) still get the footer.
+                    if model.is_alt_screen_active()
+                        && !self.is_running_warp_tui(&model, app)
+                        && self.should_render_use_agent_footer(&model, app)
+                    {
+                        column.add_child(ChildView::new(&self.use_agent_footer).finish());
+                    }
 
                     let input_box_visible = self.is_input_box_visible(&model, app);
                     if input_box_visible {
                         column.add_child(self.render_input());
                     } else if self.should_render_legacy_ambient_agent_loading_footer(&model, app) {
+                        column.add_child(ambient_agent::render_loading_footer(appearance));
                     } else if self.show_remote_server_loading_footer(&model, app) {
                         column.add_child(
                             self.render_remote_server_loading_footer(&model, appearance, app),
@@ -19722,11 +21756,64 @@ impl View for TerminalView {
             self.render_grid_tooltip(&mut stack, &model, appearance, app);
         }
 
+        // Show progress steps while waiting for an ambient agent to start. CloudModeSetupV2 uses
+        // the agent status bar for setup/follow-up progress.
+        if self.ambient_agent_view_model.as_ref().is_some_and(|model| {
+            let model = model.as_ref(app);
+            model.agent_progress().is_some() && !FeatureFlag::CloudModeSetupV2.is_enabled()
+        }) {
+            stack.add_child(self.render_ambient_agent_progress(appearance, app));
+        }
 
         // For shared session viewers, we want to show a "Request edit access"
         // button near the input if the input (or the button) are being hovered.
         // This is disabled when the viewer is offline.
-        
+        if let Some(Viewer {
+            input_request_edit_access_button_handle,
+            pending_role_request,
+            is_reconnecting,
+            ..
+        }) = self.shared_session_viewer()
+            && model.shared_session_status().is_reader()
+            && !*is_reconnecting
+            && !pending_role_request
+            && self.context_menu_state.is_none()
+            && self.is_input_box_visible(&model, app)
+            && (self
+                .input_hoverable_handle
+                .lock()
+                .is_ok_and(|handle| handle.is_hovered())
+                || input_request_edit_access_button_handle
+                    .lock()
+                    .is_ok_and(|handle| handle.is_hovered()))
+        {
+            // Position the button above / below the input depending
+            // on the input model.
+            let input_anchor = match input_mode {
+                InputMode::PinnedToBottom => PositionedElementAnchor::TopMiddle,
+                InputMode::PinnedToTop => PositionedElementAnchor::BottomMiddle,
+                InputMode::Waterfall => {
+                    if model.block_list().active_gap().is_some() {
+                        PositionedElementAnchor::BottomMiddle
+                    } else {
+                        PositionedElementAnchor::TopMiddle
+                    }
+                }
+            };
+            stack.add_positioned_overlay_child(
+                self.render_input_request_edit_access_button(
+                    input_request_edit_access_button_handle.clone(),
+                    appearance,
+                ),
+                OffsetPositioning::offset_from_save_position_element(
+                    self.input.as_ref(app).status_free_input_save_position_id(),
+                    Vector2F::zero(),
+                    PositionedElementOffsetBounds::WindowByPosition,
+                    input_anchor,
+                    ChildAnchor::Center,
+                ),
+            );
+        }
 
         self.maybe_render_onboarding_callout(
             menu_positioning,
@@ -19890,7 +21977,7 @@ impl View for TerminalView {
             .and_then(|s| s.reconnecting_banner())
         {
             stack.add_child(ChildView::new(reconnecting_banner).finish());
-        } else {
+        } else if !model.shared_session_status().is_viewer() {
             // We don't care about these banners for shared session viewers.
 
             // Only show one of these banners at a time, to avoid them visually
@@ -19959,9 +22046,71 @@ impl View for TerminalView {
             }
         }
 
+        // Add a border above the input view when there's an overhanging block (or below in input at the top
+        // mode).
+        if ((viewport.overhanging_bottom_block(app).is_some()
+            && FeatureFlag::MinimalistUI.is_enabled())
+            || *BlockListSettings::as_ref(app).show_block_dividers.value())
+            && self.is_input_box_visible(&model, app)
+            && !self
+                .input
+                .as_ref(app)
+                .should_show_universal_developer_input(app)
+            && !(FeatureFlag::AgentView.is_enabled()
+                && self.agent_view_controller.as_ref(app).is_fullscreen())
+        {
+            let positioning = match input_mode {
+                InputMode::PinnedToBottom | InputMode::Waterfall => {
+                    OffsetPositioning::offset_from_save_position_element(
+                        self.input.as_ref(app).save_position_id(),
+                        vec2f(0., 0.),
+                        PositionedElementOffsetBounds::WindowByPosition,
+                        PositionedElementAnchor::TopLeft,
+                        ChildAnchor::BottomLeft,
+                    )
+                }
+                _ => OffsetPositioning::offset_from_save_position_element(
+                    self.input.as_ref(app).save_position_id(),
+                    vec2f(0., 0.),
+                    PositionedElementOffsetBounds::WindowByPosition,
+                    PositionedElementAnchor::BottomLeft,
+                    ChildAnchor::BottomLeft,
+                ),
+            };
+            stack.add_positioned_child(
+                ConstrainedBox::new(
+                    Container::new(Empty::new().finish())
+                        .with_background(appearance.theme().outline())
+                        .finish(),
+                )
+                .with_height(1.)
+                .finish(),
+                positioning,
+            );
+        }
 
+        if let Some(sharer) = self.shared_session_sharer()
+            && sharer.is_inactivity_warning_modal_open()
+        {
+            stack.add_child(ChildView::new(sharer.inactivity_modal()).finish())
+        }
 
         let cloud_agents_require_team = UserWorkspaces::as_ref(app).cloud_agents_require_team();
+        let (is_in_setup, is_configuring) = self
+            .ambient_agent_view_model
+            .as_ref()
+            .map(|model| {
+                let model = model.as_ref(app);
+                (model.is_in_setup(), model.is_configuring_ambient_agent())
+            })
+            .unwrap_or_default();
+        if ambient_agent::should_render_cloud_agent_team_required_view(
+            cloud_agents_require_team,
+            is_in_setup,
+            is_configuring,
+        ) {
+            stack.add_child(ChildView::new(&self.cloud_agent_team_required_view).finish());
+        }
 
         if self.ssh_file_upload.as_ref(app).has_upload() {
             stack.add_child(
@@ -20075,6 +22224,23 @@ impl View for TerminalView {
         }
 
         let active_block = model_lock.block_list().active_block();
+        if active_block.is_active_and_long_running() {
+            if !model_lock.is_alt_screen_active() {
+                context.set.insert("LongRunningCommand");
+            }
+
+            if active_block.is_agent_monitoring() {
+                context
+                    .set
+                    .insert(LONG_RUNNING_AGENT_REQUESTED_COMMAND_CONTEXT_KEY);
+
+                if active_block.is_eligible_for_agent_handoff() {
+                    context
+                        .set
+                        .insert(LONG_RUNNING_AGENT_REQUESTED_COMMAND_USER_TOOK_OVER_CONTEXT_KEY);
+                }
+            }
+        }
 
         // Add keyboard protocol context if enabled.
         if model_lock.is_term_mode_set(TermMode::KEYBOARD_PROTOCOL) {
@@ -20105,6 +22271,7 @@ impl View for TerminalView {
 
         if FeatureFlag::AgentView.is_enabled() {
             context.set.insert(flags::AGENT_VIEW_ENABLED);
+            let agent_view_state = self.agent_view_controller.as_ref(app).agent_view_state();
             if agent_view_state.is_fullscreen() {
                 context.set.insert(flags::ACTIVE_AGENT_VIEW);
             } else if agent_view_state.is_inline() {
@@ -20112,6 +22279,13 @@ impl View for TerminalView {
             }
         }
 
+        if file_attach_allowed_for_shared_session(
+            model_lock.shared_session_status(),
+            self.ambient_agent_view_model.as_ref(),
+            app,
+        ) {
+            context.set.insert(init::CAN_ATTACH_FILE_KEY);
+        }
 
         if self.is_ambient_agent_session(app) && !self.is_nested_cloud_mode(app) {
             context.set.insert(init::ROOT_CLOUD_MODE_PANE_KEY);
@@ -20123,7 +22297,20 @@ impl View for TerminalView {
             context.set.insert("SubshellBanner");
         }
 
+        // Also set the warpify context when the footer (flag-gated replacement
+        // for the in-block banner) is active, so the ctrl-i keybinding works.
+        if self.use_agent_footer.as_ref(app).is_warpify_active(app) {
+            context.set.insert("SubshellBanner");
+        }
 
+        if self
+            .inline_banners_state
+            .prompt_suggestions_banner
+            .is_some()
+            || has_pending_code_or_unit_test_prompt_suggestion(&model_lock, app)
+        {
+            context.set.insert(flags::HAS_PENDING_PROMPT_SUGGESTION);
+        }
 
         if AISettings::as_ref(app).is_any_ai_enabled(app) {
             context.set.insert(flags::IS_ANY_AI_ENABLED);
@@ -20159,7 +22346,21 @@ impl View for TerminalView {
                 context.set.insert(init::CAN_RESUME_CONVERSATION_KEY);
             }
         }
+        if active_conversation
+            .as_ref()
+            .and_then(|conversation| {
+                fork_from_last_known_good_state_exchange_id(conversation, &model_lock)
+            })
+            .is_some()
+        {
+            context
+                .set
+                .insert(init::CAN_FORK_FROM_LAST_KNOWN_GOOD_STATE_KEY);
+        }
 
+        context
+            .set
+            .insert(model_lock.shared_session_status().as_keymap_context());
 
         #[cfg(feature = "local_fs")]
         {

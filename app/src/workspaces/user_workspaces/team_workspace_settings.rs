@@ -658,6 +658,26 @@ impl UserWorkspaces {
         {
             return GeminiEnterpriseBackgroundHost::NoneEnabled;
         }
+        let enabling: Vec<(Option<&Team>, &LlmHostSettings)> = self
+            .every_applicable_team_and_llm_settings()
+            .filter(|(_, llm_settings)| {
+                Self::host_credentials_enabled(
+                    llm_settings,
+                    &LLMModelHost::GeminiEnterprise,
+                    || {
+                        *AISettings::as_ref(app)
+                            .gemini_enterprise_credentials_enabled
+                            .value()
+                    },
+                )
+            })
+            .filter_map(|(team, llm_settings)| {
+                llm_settings
+                    .host_configs
+                    .get(&LLMModelHost::GeminiEnterprise)
+                    .map(|settings| (team, settings))
+            })
+            .collect();
 
         let Some((_, first)) = enabling.first().copied() else {
             return GeminiEnterpriseBackgroundHost::NoneEnabled;
@@ -764,6 +784,12 @@ impl UserWorkspaces {
     /// into org settings, we should remove `is_enabled` from the policy and delete this function.
     pub fn is_ai_autonomy_allowed<S: TeamScope + ?Sized>(&self, scope: &S) -> bool {
         let settings = self.ai_autonomy_settings(scope);
+        let all_settings_none = settings.apply_code_diffs_setting.is_none()
+            && settings.read_files_setting.is_none()
+            && settings.read_files_allowlist.is_none()
+            && settings.execute_commands_setting.is_none()
+            && settings.execute_commands_allowlist.is_none()
+            && settings.execute_commands_denylist.is_none();
 
         if !all_settings_none {
             return true;

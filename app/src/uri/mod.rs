@@ -1515,6 +1515,17 @@ fn find_cloud_mode_terminal_in_workspace(
 
     for pane_group_handle in workspace.tab_views() {
         let pane_group = pane_group_handle.as_ref(ctx);
+        let ambient_terminal_id =
+            pane_group
+                .terminal_views(ctx)
+                .into_iter()
+                .find_map(|terminal_view| {
+                    terminal_view
+                        .as_ref(ctx)
+                        .ambient_agent_view_model()
+                        .is_some()
+                        .then_some(terminal_view.id())
+                });
 
         let Some(ambient_terminal_id) = ambient_terminal_id else {
             continue;

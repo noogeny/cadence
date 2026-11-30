@@ -3093,6 +3093,7 @@ impl EditorView {
         );
 
         let ai_context_menu_state = if options.include_ai_context_menu {
+            let ai_context_menu = ctx.add_typed_action_view(AIContextMenu::new);
             ctx.subscribe_to_view(
                 &ai_context_menu,
                 |me, _, event: &AIContextMenuEvent, ctx| {
@@ -3104,9 +3105,28 @@ impl EditorView {
                         InputType::Shell
                     };
                     match event {
-                        
-                        
-                        
+                        AIContextMenuEvent::Close {
+                            item_count,
+                            query_length,
+                        } => {
+                            ctx.emit(Event::SetAIContextMenuOpen(false));
+                            ctx.focus_self();
+                            ctx.notify();
+                        }
+                        AIContextMenuEvent::ResultAccepted {
+                            action,
+                            item_count,
+                            query_length,
+                        } => {
+                            ctx.emit(Event::AcceptAIContextMenuItem(action.clone()));
+                            ctx.focus_self();
+                            ctx.notify();
+                        }
+                        AIContextMenuEvent::CategorySelected { category } => {
+                            ctx.emit(Event::SelectAIContextMenuCategory(*category));
+                            ctx.focus_self();
+                            ctx.notify();
+                        }
                     }
                 },
             );
@@ -3142,7 +3162,7 @@ impl EditorView {
             autocomplete_symbols_setting: *editor_settings_handle.as_ref(ctx).autocomplete_symbols,
             cursor_display_override,
             autosuggestion_state: None,
-            
+            next_command_model: None,
             editor_height_shrink_delay: Arc::new(Mutex::new(EditorHeightShrinkDelay {
                 editor_height_before_shrink: 0.,
                 editor_height_shrink_start: None,
@@ -3185,7 +3205,7 @@ impl EditorView {
             voice_new_feature_popup: Self::create_voice_new_feature_popup(ctx),
             is_ai_input: false,
             convert_newline_to_space: options.convert_newline_to_space,
-            
+            context_model: None,
             image_context_options: ImageContextOptions::Disabled,
             image_context_button_mouse_handle: Default::default(),
             ai_context_menu_state,
@@ -4296,7 +4316,34 @@ impl EditorView {
                     .active_session_view(ctx)
             });
 
+        // If an agent is responding, we don't want ctrl+c to clear the persistent input.
+        let is_agent_responding = terminal_view
+            .as_ref()
+            .and_then(|terminal_view| {
+                BlocklistAIHistoryModel::as_ref(ctx).active_conversation(terminal_view.id())
+            })
+            .is_some_and(|conversation| {
+                conversation.status().is_in_progress() && conversation.exchange_count() > 0
+            });
 
+        // If there is a pending passive ai block, we don't want ctrl+c to clear the buffer.
+        let is_pending_passive_ai_block = terminal_view.is_some_and(|terminal_view| {
+            let terminal_model = terminal_view.as_ref(ctx).model.lock();
+            terminal_model
+                .block_list()
+                .last_non_hidden_ai_block_handle(ctx)
+                .is_some_and(|ai_block| {
+                    let block = ai_block.as_ref(ctx);
+                    // Ctrl+c should dismiss the passive ai block only if the keybindings for the block are not hidden.
+                    block.is_passive_conversation()
+                        && (block.find_undismissed_code_diff(ctx).is_some()
+                            || block.pending_unit_test_suggestion(ctx).is_some_and(
+                                |suggested_prompt| {
+                                    !suggested_prompt.as_ref(ctx).is_keybindings_hidden()
+                                },
+                            ))
+                })
+        });
 
         let mut cleared_buffer_len = 0;
         if (!self.vim_mode_enabled(ctx)
@@ -5246,6 +5293,22 @@ impl EditorView {
 
     /// Stores non-image files selected via the file picker into the pending files context.
     fn process_non_image_files(&mut self, file_paths: Vec<String>, ctx: &mut ViewContext<Self>) {
+        let attachments: Vec<PendingAttachment> = file_paths
+            .iter()
+            .filter_map(|path_str| {
+                let path = std::path::Path::new(path_str);
+                let file_name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|s| s.to_string())?;
+                let mime_type = from_path(path).first_or_octet_stream().to_string();
+                Some(PendingAttachment::File(PendingFile {
+                    file_name,
+                    file_path: path.to_path_buf(),
+                    mime_type,
+                }))
+            })
+            .collect();
 
         if let Some(context_model) = &self.context_model {
             context_model.update(ctx, |context_model, ctx| {
@@ -8573,6 +8636,29 @@ impl View for EditorView {
             ctx,
         );
 
+        let editor_element = EditorElement::new(
+            view_snapshot,
+            scroll_state,
+            self.command_x_ray_mouse_handle.clone(),
+            self.soft_wrap,
+            soft_wrap_state,
+            self.placeholder_soft_wrap,
+            self.vim_mode(ctx),
+            text_colors,
+            editor_decorator_elements,
+            local_selection_data,
+            remote_selections_data,
+            self.cursor_display_override,
+            self.voice_input_toggle_key_code(ctx),
+        )
+        .with_input_editor_icons(
+            &self.accept_autosuggestion_keybinding_view,
+            &self.autosuggestion_ignore_view,
+            self.show_autosuggestion_keybinding_hint,
+            self.show_autosuggestion_ignore_button,
+            self.next_command_state(ctx).is_cycling(),
+            ctx,
+        );
 
         #[cfg(feature = "voice_input")]
         let editor_element = self.configure_editor_element_voice(editor_element, appearance);

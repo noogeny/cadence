@@ -261,6 +261,7 @@ impl SlashCommandModel {
         // of `active_commands` via `Availability::AI_ENABLED`, so parsing still works for
         // non-AI commands like `/open-file`.
         if !FeatureFlag::AgentView.is_enabled() {
+            let ai_input_model = self.ai_input_model.as_ref(ctx);
             if ai_input_model.is_input_type_locked() && !ai_input_model.is_ai_input_enabled() {
                 self.disable_until_empty_buffer(new.is_empty(), ctx);
                 return;
@@ -298,6 +299,20 @@ impl SlashCommandModel {
                 if !FeatureFlag::AgentView.is_enabled()
                     || detected_command.command.auto_enter_ai_mode
                 {
+                    // In the old modality, when there is a detected slash command, the input _must_ be in
+                    // AI mode; we don't respect `StaticCommand::auto_enter_ai_mode = false`. That field is
+                    // only used in the new modality.
+                    //
+                    // The fact that we've even detected a command implies that the input mode is in AI
+                    // mode, either locked or unlocked; if the input were locked to shell mode then the
+                    // shared lifecycle would have short-circuited above.
+                    self.ai_input_model.update(ctx, |input_model, ctx| {
+                        input_model.set_input_type(
+                            InputType::AI,
+                            Some(InputTypeAutoDetectionSource::SlashCommand),
+                            ctx,
+                        );
+                    });
                 }
                 self.state = SlashCommandEntryState::SlashCommand(detected_command);
             }
@@ -308,6 +323,14 @@ impl SlashCommandModel {
                     return;
                 }
 
+                // Skill commands always require AI mode
+                self.ai_input_model.update(ctx, |input_model, ctx| {
+                    input_model.set_input_type(
+                        InputType::AI,
+                        Some(InputTypeAutoDetectionSource::SlashCommand),
+                        ctx,
+                    );
+                });
                 self.state = SlashCommandEntryState::SkillCommand(detected_skill);
             }
             ParsedSlashCommandInput::Composing {
@@ -322,6 +345,24 @@ impl SlashCommandModel {
                 }
 
                 if !FeatureFlag::AgentView.is_enabled() {
+                    // In the old modality, when composing a slash command, the input _must_ be in
+                    // AI mode; we don't respect `StaticCommand::auto_enter_ai_mode = false`. That
+                    // field is only used in the new modality.
+                    //
+                    // We don't even rely on the fact that the input is in AI mode while a slash
+                    // command is being composed, its solely used to disable error underlining.
+                    //
+                    // In the new modality, slash commands declare whether or not they are
+                    // available in terminal mode, and syntax highlighting/error underlining is
+                    // handled appropriately. I am just making this change to preserve the existing
+                    // product behavior (agent icon in NLD toggle becomes yellow).
+                    self.ai_input_model.update(ctx, |input_model, ctx| {
+                        input_model.set_input_type(
+                            InputType::AI,
+                            Some(InputTypeAutoDetectionSource::SlashCommand),
+                            ctx,
+                        );
+                    });
                 }
                 self.state = SlashCommandEntryState::Composing {
                     filter: pending_command,

@@ -1154,7 +1154,7 @@ impl HistoryInputSuggestion<'_> {
             HistoryInputSuggestion::Command { entry } => {
                 entry.start_ts.unwrap_or(DateTime::default())
             }
-            HistoryInputSuggestion::AIQuery { } => entry.start_time,
+            HistoryInputSuggestion::AIQuery { entry } => entry.start_time,
         }
     }
 
@@ -1176,7 +1176,7 @@ impl HistoryInputSuggestion<'_> {
             HistoryInputSuggestion::Command { entry } => {
                 entry.has_metadata().then(|| ((*entry).clone()).into())
             }
-            HistoryInputSuggestion::AIQuery { } => Some(DetailContent::AIQueryHistory(
+            HistoryInputSuggestion::AIQuery { entry } => Some(DetailContent::AIQueryHistory(
                 Box::new(AIQueryHistoryEntryDetails::from(entry)),
             )),
         }
@@ -1235,7 +1235,7 @@ impl HistoryInputSuggestion<'_> {
                 // Other live session, or past session
                 HistoryOrder::DifferentSession
             }
-            HistoryInputSuggestion::AIQuery { } => entry.history_order,
+            HistoryInputSuggestion::AIQuery { entry } => entry.history_order,
         }
     }
 }

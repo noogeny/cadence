@@ -110,6 +110,9 @@ impl History {
             );
         }
 
+        let ai_queries = prompt_history_for_terminal_surface(terminal_surface_id, app)
+            .into_iter()
+            .map(|entry| HistoryInputSuggestion::AIQuery { entry });
 
         let suggestions: Vec<HistoryInputSuggestion<'a>> =
             match (config.include_commands, config.include_prompts) {

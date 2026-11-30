@@ -884,16 +884,39 @@ impl DisplayChip {
         is_in_agent_view: bool,
         ctx: &mut ViewContext<Self>,
     ) -> Self {
+        // Re-render this chip whenever Agent Mode state changes so UDI font/color updates
+        // immediately on enter/exit.
+        ctx.subscribe_to_model(&config.agent_view_controller, |_me, _model, _event, ctx| {
+            ctx.notify();
+        });
 
         let display_chip_kind = match chip_result.kind {
             ContextChipKind::AgentPlanAndTodoList => {
+                let context_model = config.ai_context_model.clone();
                 let view_id = config.terminal_view_id;
-
-                ctx.subscribe_to_view(&plan_and_todo_list, |_me, _, event, ctx| match event {
-                    
+                let plan_and_todo_list = ctx.add_typed_action_view(|ctx| {
+                    PlanAndTodoListView::new(
+                        context_model,
+                        config.menu_positioning_provider.clone(),
+                        view_id,
+                        is_in_agent_view,
+                        ctx,
+                    )
                 });
 
-                DisplayChipKind::AgentPlanAndTodoList { }
+                ctx.subscribe_to_view(&plan_and_todo_list, |_me, _, event, ctx| match event {
+                    PlanAndTodoListEvent::OpenAIDocument {
+                        document_id,
+                        document_version,
+                    } => {
+                        ctx.emit(PromptDisplayChipEvent::OpenAIDocument {
+                            document_id: *document_id,
+                            document_version: *document_version,
+                        });
+                    }
+                });
+
+                DisplayChipKind::AgentPlanAndTodoList { plan_and_todo_list }
             }
             ContextChipKind::ShellGitBranch => DisplayChipKind::GitBranch {
                 menu_open: false,
@@ -1104,6 +1127,12 @@ impl DisplayChip {
             }
         });
 
+        // Subscribe to ambient agent model changes to re-render when the state changes
+        if let Some(ref ambient_agent_model) = config.ambient_agent_view_model {
+            ctx.subscribe_to_model(ambient_agent_model, |_, _, _, ctx| {
+                ctx.notify();
+            });
+        }
 
         // Cache the code review keybinding and subscribe to changes.
         let code_review_keybinding =
@@ -1139,9 +1168,9 @@ impl DisplayChip {
             session_context: config.session_context,
             menu_positioning_provider: config.menu_positioning_provider,
             is_shared_session_viewer: config.is_shared_session_viewer,
-            
+            agent_view_controller: config.agent_view_controller.clone(),
             is_in_agent_view,
-            
+            ambient_agent_view_model: config.ambient_agent_view_model,
             code_review_keybinding,
             terminal_view_id: config.terminal_view_id,
         }
@@ -1334,7 +1363,7 @@ impl DisplayChip {
 
     pub fn should_render(&self, app: &AppContext) -> bool {
         match &self.display_chip_kind {
-            DisplayChipKind::AgentPlanAndTodoList { } => {
+            DisplayChipKind::AgentPlanAndTodoList { plan_and_todo_list } => {
                 plan_and_todo_list.as_ref(app).should_render(app)
             }
             _ => true,
@@ -1738,6 +1767,16 @@ impl DisplayChip {
         let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
 
+        // Check if we're in an ambient agent conversation.
+        // If so, the directory chip should be non-interactive.
+        let is_in_active_ambient_agent = self
+            .ambient_agent_view_model
+            .as_ref()
+            .map(|model| {
+                let m = model.as_ref(app);
+                m.is_ambient_agent() && !m.is_configuring_ambient_agent()
+            })
+            .unwrap_or(false);
 
         let mut stack = Stack::new();
 
@@ -1988,7 +2027,7 @@ impl DisplayChip {
                 Some(self.node_version_chip(popup, *popup_open, app))
             }
             DisplayChipKind::CondaEnvironment => Some(self.conda_environment_chip(app)),
-            DisplayChipKind::AgentPlanAndTodoList { } => {
+            DisplayChipKind::AgentPlanAndTodoList { plan_and_todo_list } => {
                 Some(ChildView::new(plan_and_todo_list).finish())
             }
             DisplayChipKind::GitBranch { menu_open, menu } => {

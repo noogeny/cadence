@@ -88,6 +88,16 @@ pub(super) fn get_all_restored_blocks(
         .load::<Block>(conn)?
         .grouped_by(&terminal_sessions);
 
+    let mut all_block_items_by_pane = block_lists
+        .into_iter()
+        .zip(terminal_sessions)
+        .map(|(blocks, terminal_pane)| {
+            (
+                PaneUuid(terminal_pane.uuid),
+                blocks.into_iter().map(Into::into).collect(),
+            )
+        })
+        .collect::<HashMap<_, Vec<SerializedBlockListItem>>>();
 
     for (_, blocks) in all_block_items_by_pane.iter_mut() {
         blocks.sort_by_key(|item| item.start_ts());

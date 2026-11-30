@@ -27,6 +27,13 @@ impl Transcriber for ServerVoiceTranscriber {
         language: Option<String>,
         team_scope: RequestTeamScope,
     ) -> Result<String, TranscribeError> {
+        let request = TranscribeRequest {
+            provider: Provider::Wispr,
+            audio: Some(wav_base64),
+            language,
+            ..Default::default()
+        };
+        let response = self.server_api.transcribe(&request, team_scope).await;
         match response {
             Ok(response) => Ok(response.text),
             Err(e) => Err(e),
