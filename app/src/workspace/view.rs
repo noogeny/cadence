@@ -3553,11 +3553,6 @@ impl Workspace {
             }
         }
 
-        let focused_pane_id = pane_group.focused_pane_id(ctx);
-        if focused_pane_id.is_ai_fact_pane() {
-            return Some(SimplifiedWasmTabBarContent::WarpDriveObject);
-        }
-
         None
     }
 
@@ -14307,7 +14302,6 @@ impl Workspace {
                 id.is_terminal_pane()
                     || id.is_file_pane()
                     || id.is_code_pane()
-                    || id.is_code_diff_pane()
             })
     }
 
