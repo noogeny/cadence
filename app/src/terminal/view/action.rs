@@ -297,9 +297,7 @@ pub enum TerminalAction {
     StopSharingCurrentSession {
         source: SharedSessionActionSource,
     },
-    OpenSharedSessionOnDesktop {
-        source: SharedSessionActionSource,
-    },
+
     ToggleBlockFilterOnSelectedOrLastBlock(ToggleBlockFilterSource),
     OpenShareSessionModal {
         source: SharedSessionActionSource,
@@ -619,9 +617,6 @@ impl fmt::Debug for TerminalAction {
             ImportSettings => write!(f, "ImportSettings"),
             StopSharingCurrentSession { source } => {
                 write!(f, "StopSharingCurrentSession({source:?})")
-            }
-            OpenSharedSessionOnDesktop { source } => {
-                write!(f, "OpenSharedSessionOnDesktop({source:?})")
             }
             ToggleBlockFilterOnSelectedOrLastBlock(_) => {
                 f.write_str("ToggleBlockFilterOnSelectedOrLastBlock")

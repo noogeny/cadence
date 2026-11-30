@@ -6,16 +6,74 @@ use core::fmt;
 use std::path::PathBuf;
 
 use anyhow::anyhow;
-pub use cloud_object_models::{ExternalSecret, LastPassSecret, OnePasswordSecret};
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use warp_util::path::ShellFamily;
 
 #[cfg(all(not(target_family = "wasm"), feature = "local_tty"))]
 use crate::terminal::local_shell::execute_command;
 use crate::terminal::shell::ShellType;
 use crate::ui_components::icons::Icon;
+
+/// Represents a completed external secret reference.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub enum ExternalSecret {
+    OnePassword(OnePasswordSecret),
+    LastPass(LastPassSecret),
+}
+
+impl ExternalSecret {
+    pub fn get_secret_extraction_command(&self, shell_family: ShellFamily) -> String {
+        let prefix = match shell_family {
+            ShellFamily::Posix => "\\",
+            ShellFamily::PowerShell => "",
+        };
+        match self {
+            ExternalSecret::OnePassword(secret) => {
+                format!(
+                    "{}op item get --fields credential --reveal {}",
+                    prefix, secret.reference
+                )
+            }
+            ExternalSecret::LastPass(secret) => {
+                format!("{}lpass show --password {}", prefix, secret.reference)
+            }
+        }
+    }
+
+    pub fn get_display_name(&self) -> String {
+        match self {
+            ExternalSecret::OnePassword(secret) => secret.name.clone(),
+            ExternalSecret::LastPass(secret) => secret.name.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct OnePasswordSecret {
+    name: String,
+    reference: String,
+}
+
+impl OnePasswordSecret {
+    pub fn new(name: String, reference: String) -> Self {
+        Self { name, reference }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct LastPassSecret {
+    name: String,
+    reference: String,
+}
+
+impl LastPassSecret {
+    pub fn new(name: String, reference: String) -> Self {
+        Self { name, reference }
+    }
+}
 
 lazy_static! {
     // Used as a delimeter to separate metadata (such as names and references)

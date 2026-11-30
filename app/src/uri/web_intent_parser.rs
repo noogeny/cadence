@@ -179,25 +179,6 @@ pub fn maybe_rewrite_web_url_to_intent(url: &Url) -> Option<Url> {
         .map(WebIntent::into_intent_url)
 }
 
-/// On WASM warp, fires an event to try and open the given link on the desktop app.
-#[cfg(target_family = "wasm")]
-pub fn open_url_on_desktop(url: &Url) {
-    match WebIntent::try_from_url(url) {
-        Ok(WebIntent::ConversationView(intent))
-        | Ok(WebIntent::DriveObject(intent))
-        | Ok(WebIntent::SessionView(intent))
-        | Ok(WebIntent::CloudAgentHome(intent))
-        | Ok(WebIntent::Action(intent)) => {
-            crate::platform::wasm::emit_event(crate::platform::wasm::WarpEvent::OpenOnNative {
-                url: intent.into(),
-            });
-        }
-        _ => {
-            log::warn!("Attempting to open invalid url on desktop app:{url}");
-        }
-    };
-}
-
 #[cfg(target_family = "wasm")]
 fn set_context_flags_from_url(url: Url) {
     match WebIntent::try_from_url(&url) {

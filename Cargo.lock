@@ -1800,9 +1800,7 @@ dependencies = [
  "channel_versions",
  "chrono",
  "clap",
- "cloud_object_client",
  "cloud_object_models",
- "cloud_object_persistence",
  "cloud_objects",
  "cocoa 0.26.0",
  "comfy-table",
@@ -2018,7 +2016,6 @@ dependencies = [
  "warp_server_client",
  "warp_terminal",
  "warp_util",
- "warp_web_event_bus",
  "warpui",
  "warpui_core",
  "warpui_extras",
@@ -2290,24 +2287,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cloud_object_client"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-channel",
- "async-trait",
- "chrono",
- "cloud_object_models",
- "cloud_objects",
- "mockall",
- "serde",
- "serde_json",
- "uuid",
- "warp_core",
- "warp_graphql",
-]
-
-[[package]]
 name = "cloud_object_models"
 version = "0.1.0"
 dependencies = [
@@ -2315,13 +2294,10 @@ dependencies = [
  "anyhow",
  "cfg-if",
  "chrono",
- "cloud_object_persistence",
  "cloud_objects",
- "diesel",
  "handlebars",
  "lazy_static",
  "log",
- "persistence",
  "regex",
  "schemars 1.0.4",
  "serde",
@@ -2332,29 +2308,9 @@ dependencies = [
  "settings_value",
  "url",
  "uuid",
- "warp-workflows",
  "warp_cli",
  "warp_core",
  "warp_errors",
- "warp_graphql",
- "warp_util",
-]
-
-[[package]]
-name = "cloud_object_persistence"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bincode",
- "chrono",
- "cloud_objects",
- "diesel",
- "lazy_static",
- "log",
- "persistence",
- "serde",
- "session-sharing-protocol",
- "warp_core",
  "warp_graphql",
 ]
 
@@ -12863,7 +12819,6 @@ dependencies = [
  "tempfile",
  "warp_core",
  "warp_errors",
- "warp_web_event_bus",
  "wasm-bindgen",
  "web-sys",
  "zip",
@@ -12967,7 +12922,6 @@ dependencies = [
  "bytes",
  "cfg-if",
  "chrono",
- "cloud_object_client",
  "cloud_object_models",
  "cloud_objects",
  "command",
@@ -13123,17 +13077,6 @@ dependencies = [
  "warp_errors",
  "warpui_core",
  "windows 0.62.2",
-]
-
-[[package]]
-name = "warp_web_event_bus"
-version = "0.0.0"
-dependencies = [
- "js-sys",
- "log",
- "serde",
- "serde-wasm-bindgen",
- "wasm-bindgen",
 ]
 
 [[package]]

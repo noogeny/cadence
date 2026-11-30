@@ -275,17 +275,6 @@ impl TypedActionView for WasmNUXDialog {
                 // We intentionally do not set the native preference here, in case the user hasn't actually installed Warp.
                 // If they have, on subsequent loads, we'll detect that Warp is installed and redirect to the desktop.
                 ctx.emit(WasmNUXDialogEvent::Close);
-
-                if let Some(url) = web_intent_parser::parse_web_intent_from_current_url() {
-                    // Signals to the react app to open the native app.
-                    crate::platform::wasm::emit_event(
-                        crate::platform::wasm::WarpEvent::OpenOnNative {
-                            url: String::from(url.as_str()),
-                        },
-                    );
-                } else {
-                    report_error!("Failed to open in app. Could not determine current url");
-                }
             }
             WasmNUXDialogAction::OpenDownloadDesktopAppLink => {
                 ctx.open_url("https://github.com/noogeny/cadence");

@@ -6,7 +6,6 @@ pub(crate) mod download;
 pub mod factory;
 pub mod harness_support;
 pub mod integrations;
-pub mod object;
 pub(crate) mod presigned_upload;
 pub mod team;
 pub mod workspace;
@@ -26,7 +25,6 @@ use chrono::{DateTime, FixedOffset, Utc};
 use factory::FactoryClient;
 use instant::Instant;
 use non_structural_derive::non_structural_derive;
-use object::ObjectClient;
 use parking_lot::Mutex;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -1535,10 +1533,6 @@ impl ServerApiProvider {
     }
 
     pub fn get_ai_client(&self) -> Arc<dyn AIClient> {
-        self.server_api.clone()
-    }
-
-    pub fn get_cloud_objects_client(&self) -> Arc<dyn ObjectClient> {
         self.server_api.clone()
     }
 
