@@ -189,10 +189,6 @@ impl AgentNotificationToastStack {
         }
     }
 
-
-    }
-
-
     fn start_dismissal_timeout(&mut self, id: NotificationId, ctx: &mut ViewContext<Self>) {
         if let Some(entry) = self.toasts.iter_mut().find(|e| e.notification_id == id) {
             if let Some(handle) = entry.abort_handle.take() {

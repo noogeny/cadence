@@ -231,10 +231,6 @@ impl NotificationMailboxView {
             Appearance::as_ref(app),
         )
     }
-
-
-    }
-
 }
 
 impl TypedActionView for NotificationMailboxView {
