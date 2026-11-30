@@ -3098,17 +3098,10 @@ impl Input {
             PromptDisplayEvent::OpenCodeReview => {
                 ctx.emit(Event::OpenCodeReviewPane);
             }
-            PromptDisplayEvent::OpenConversationHistory => {
-                // Emit event to open command palette with conversation filter
-                ctx.emit(Event::OpenConversationHistory);
-            }
             PromptDisplayEvent::OpenCommandPaletteFiles => {
                 ctx.emit(Event::OpenFilesPalette {
                     source: PaletteSource::ContextChip,
                 });
-            }
-            PromptDisplayEvent::RunAgentQuery(query) => {
-                let query = query.clone();
             }
             PromptDisplayEvent::TryExecuteCommand(command) => {
                 let Some(shell_type) = self

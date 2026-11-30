@@ -7,5 +7,5 @@ pub enum PaletteMode {
     LaunchConfig,
 
     Files,
-    Conversations,
+
 }

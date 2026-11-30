@@ -76,9 +76,9 @@ pub enum PromptDisplayEvent {
         open: bool,
     },
     OpenCodeReview,
-    OpenConversationHistory,
+
     OpenCommandPaletteFiles,
-    RunAgentQuery(String),
+
     TryExecuteCommand(PromptChipShellCommand),
     OpenAIDocument {
         
@@ -199,16 +199,8 @@ impl PromptDisplay {
                     ctx.emit(PromptDisplayEvent::OpenCodeReview);
                     ctx.notify();
                 }
-                PromptDisplayChipEvent::OpenConversationHistory => {
-                    ctx.emit(PromptDisplayEvent::OpenConversationHistory);
-                    ctx.notify();
-                }
                 PromptDisplayChipEvent::OpenCommandPaletteFiles => {
                     ctx.emit(PromptDisplayEvent::OpenCommandPaletteFiles);
-                    ctx.notify();
-                }
-                PromptDisplayChipEvent::RunAgentQuery(query) => {
-                    ctx.emit(PromptDisplayEvent::RunAgentQuery(query.clone()));
                     ctx.notify();
                 }
                 PromptDisplayChipEvent::TryExecuteCommand(cmd) => {
