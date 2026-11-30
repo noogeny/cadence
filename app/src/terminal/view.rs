@@ -14761,8 +14761,6 @@ impl TerminalView {
                 #[cfg_attr(not(feature = "local_fs"), allow(unused_variables))]
                 diff_mode,
             } => {
-                #[cfg(feature = "local_fs")]
-                self.handle_attach_diffset_context(diff_mode.clone(), ctx);
             }
             InputEvent::OpenConversationHistory => {
             }
