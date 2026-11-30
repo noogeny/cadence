@@ -237,10 +237,7 @@ use crate::code_review::DiffSetScope;
 use crate::code_review::comments::{
     AttachedReviewComment, PendingImportedReviewComment, convert_insert_review_comments,
 };
-#[cfg(feature = "local_fs")]
-use crate::code_review::context::{
-    create_attachment_reference_and_key,
-    };
+use crate::code_review::context::{AgentReviewCommentBatch, DiffSetHunk};
 
 #[cfg(feature = "local_fs")]
 use crate::code_review::diff_state::LocalDiffStateModel;
@@ -4272,53 +4269,6 @@ impl TerminalView {
             Event::OpenCodeReviewPane,
             ctx,
         )
-    }
-
-    #[cfg(feature = "local_fs")]
-    fn handle_attach_diffset_context(&mut self, diff_mode: DiffMode, ctx: &mut ViewContext<Self>) {
-        let Some(repo_path) = self.current_local_repo_path().map(Path::to_path_buf) else {
-            return;
-        };
-
-        // Get branch information from the per-repo sub-model.
-        let metadata = self.git_status_metadata(ctx);
-        let current_branch = metadata.map(|m| m.current_branch_name.clone());
-
-        let base = match &diff_mode {
-            DiffMode::Head => DiffBase::UncommittedChanges,
-            DiffMode::MainBranch => metadata
-                .map(|m| DiffBase::BranchName(m.main_branch_name.clone()))
-                .unwrap_or(DiffBase::UncommittedChanges),
-            DiffMode::OtherBranch(branch_name) => DiffBase::BranchName(branch_name.clone()),
-        };
-
-        // Create attachment reference and key using the shared function
-        let main_branch_name = metadata.map(|m| m.main_branch_name.clone());
-        let (attachment_reference, diff_set_key) = create_attachment_reference_and_key(
-            &DiffSetScope::All,
-            &diff_mode,
-            main_branch_name.as_deref(),
-        );
-
-        // Insert the reference into the terminal input immediately
-        self.input.update(ctx, |input, ctx| {
-            // Remove the @-trigger text (e.g. "@uncom") that was used to open the context menu.
-            input.replace_at_symbol_with_text(&attachment_reference, ctx);
-        });
-
-        let diff_mode_clone = diff_mode.clone();
-        let repo_path_clone = repo_path.clone();
-        let future = async move {
-            LocalDiffStateModel::load_diff_data_for_mode(diff_mode_clone, repo_path_clone).await
-        };
-
-        ctx.spawn(future, move |_me, git_diff_data_opt, ctx| {
-            let Some(git_diff_data) = git_diff_data_opt else {
-                return;
-            };
-
-
-        });
     }
 
     fn update_context_blocks_and_exchanges(&mut self, ctx: &mut ViewContext<Self>) {
@@ -15949,6 +15899,28 @@ impl TerminalView {
 
     /// Sends a diff hunk location to a running CLI agent, routing to the
     /// rich input when open or the PTY when closed.
+    /// Sends code review comments to a running CLI agent, routing to the
+    /// rich input when it is open or directly to the PTY when closed.
+    pub fn send_review_to_cli_agent_or_rich_input(
+        &mut self,
+        review: &AgentReviewCommentBatch,
+        ctx: &mut ViewContext<Self>,
+    ) -> Option<CliAgentRouting> {
+        let text = cli_agent::build_review_prompt(review);
+        self.try_send_text_to_cli_agent_or_rich_input(text, ctx)
+    }
+
+    /// Sends diff file context hunks to a running CLI agent, routing to the
+    /// rich input when open or the PTY when closed.
+    pub fn send_diff_context_to_cli_agent_or_rich_input(
+        &mut self,
+        file_diffs: &HashMap<String, Vec<DiffSetHunk>>,
+        ctx: &mut ViewContext<Self>,
+    ) -> Option<CliAgentRouting> {
+        let text = cli_agent::build_diff_context_prompt(file_diffs);
+        self.try_send_text_to_cli_agent_or_rich_input(text, ctx)
+    }
+
     pub fn send_diff_hunk_to_cli_agent_or_rich_input(
         &mut self,
         file_path: &str,
@@ -19541,9 +19513,6 @@ impl TypedActionView for TerminalView {
             ToggleLongRunningCommandControl => {
                 let terminal_model = self.model.lock();
                 let active_block = terminal_model.block_list().active_block();
-                if active_block.is_eligible_for_agent_handoff() {
-                    drop(terminal_model);
-                }
                 ctx.notify();
             }
             ToggleHideCliResponses => {

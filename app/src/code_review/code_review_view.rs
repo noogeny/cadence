@@ -89,9 +89,9 @@ use crate::code_review::comments::{
     AttachedReviewCommentTarget, CommentId, ReviewCommentBatch, ReviewCommentBatchEvent,
 };
 
-#[cfg(feature = "local_fs")]
 use crate::code_review::context::{
-    create_attachment_reference_and_key, };
+    AgentReviewCommentBatch, DiffSetHunk, convert_file_diffs_to_diffset_hunks,
+};
 
 use crate::code_review::diff_selector::{DiffSelector, DiffSelectorEvent, DiffTarget};
 use crate::code_review::diff_state::{
@@ -435,7 +435,7 @@ pub enum CodeReviewViewEvent {
     /// Emitted when review comments are ready to be submitted.
     /// A higher-level view (RightPanelView) handles routing to an available terminal.
     SubmitReviewComments {
-        
+        comments: AgentReviewCommentBatch,
         repo_path: LocalOrRemotePath,
     },
     /// Request to open a file in a new tab (e.g. goto-definition).
@@ -4148,9 +4148,14 @@ impl CodeReviewView {
         };
 
         let active_batch = ReviewCommentBatch::from_comments(active_comments);
+        let diff_set = self.collect_diff_set(&active_batch);
+        let agent_comment_batch = AgentReviewCommentBatch {
+            comments: active_batch.comments,
+            diff_set,
+        };
 
         ctx.emit(CodeReviewViewEvent::SubmitReviewComments {
-            
+            comments: agent_comment_batch,
             repo_path,
         });
     }
@@ -4189,6 +4194,67 @@ impl CodeReviewView {
         }
     }
 
+
+    /// TODO(CODE-1649): de-duplicate entries in the diff set.
+    fn collect_diff_set(
+        &self,
+        review_comments: &ReviewCommentBatch,
+    ) -> HashMap<String, Vec<DiffSetHunk>> {
+        let mut diff_set: HashMap<String, Vec<DiffSetHunk>> = HashMap::new();
+        let repo_path = self.repo_path();
+
+        for comment in &review_comments.comments {
+            match &comment.target {
+                AttachedReviewCommentTarget::Line {
+                    absolute_file_path,
+                    line,
+                    content,
+                } => {
+                    if let Some(line_number) = line.line_number() {
+                        let hunk = DiffSetHunk {
+                            line_range: line_number..line_number + 1,
+                            diff_content: content.content.clone(),
+                            lines_added: content.lines_added.as_u32(),
+                            lines_removed: content.lines_removed.as_u32(),
+                        };
+
+                        // Build a host-aware repo-relative key when possible;
+                        // fall back to the display path for cross-host or
+                        // out-of-repo edge cases.
+                        let file_key = repo_path
+                            .and_then(|repo_path| repo_path.strip_repo_prefix(absolute_file_path))
+                            .unwrap_or_else(|| absolute_file_path.display_path());
+
+                        diff_set.entry(file_key).or_default().push(hunk);
+                    }
+                }
+                AttachedReviewCommentTarget::File { absolute_file_path } => {
+                    if let (Some(repo_path), CodeReviewViewState::Loaded(loaded_state)) =
+                        (repo_path, self.state())
+                    {
+                        let file_diffs = loaded_state
+                            .file_states
+                            .values()
+                            .filter(|fs| {
+                                let editor_file = repo_path.join(&fs.file_diff.file_path);
+                                absolute_file_path == &editor_file
+                            })
+                            .map(|fs| &fs.file_diff);
+                        let hunks = convert_file_diffs_to_diffset_hunks(file_diffs);
+                        diff_set.extend(hunks);
+                    }
+                }
+                AttachedReviewCommentTarget::General => {
+                    if let CodeReviewViewState::Loaded(loaded_state) = self.state() {
+                        let file_diffs = loaded_state.file_states.values().map(|fs| &fs.file_diff);
+                        let hunks = convert_file_diffs_to_diffset_hunks(file_diffs);
+                        diff_set.extend(hunks);
+                    }
+                }
+            }
+        }
+        diff_set
+    }
 
     /// Renders additions and deletions counts
     pub fn render_additions_and_deletions(
@@ -5615,95 +5681,30 @@ impl CodeReviewView {
     /// Insert diff set as context in the terminal input (either all files or a specific file)
     #[cfg(feature = "local_fs")]
     fn insert_diff_as_context(&mut self, scope: DiffSetScope, ctx: &mut ViewContext<Self>) {
-        if let Some(terminal_view) = self.attach_target_terminal(ctx) {
-            let active_cli_agent = terminal_view.read(ctx, |tv, ctx| tv.active_cli_agent(ctx));
-
-            let diff_set_scope = match &scope {
-                DiffSetScope::All => DiffSetContextScope::All,
-                DiffSetScope::File(_) => DiffSetContextScope::File,
-            };
-            // CLI agent path: write per-file hunk ranges to the PTY (or rich input if open).
-            if active_cli_agent.is_some() {
-                if let CodeReviewViewState::Loaded(state) = self.state() {
-                    let files_to_process = match &scope {
-                        DiffSetScope::All => state
-                            .file_states
-                            .values()
-                            .map(|fs| &fs.file_diff)
-                            .collect_vec(),
-                        DiffSetScope::File(target_path) => state
-                            .file_states
-                            .values()
-                            .filter(|fs| fs.file_diff.file_path == *target_path)
-                            .map(|fs| &fs.file_diff)
-                            .collect_vec(),
-                    };
-                    let destination = match routing {
-                        Some(CliAgentRouting::RichInput) => CodeReviewContextDestination::RichInput,
-                        _ => CodeReviewContextDestination::Pty,
-                    };
-                }
-                return;
-            }
-
-            let is_input_box_visible = terminal_view.read(ctx, |terminal_view, _| {
-                terminal_view.is_input_box_visible(&terminal_view.model.lock(), ctx)
-            });
-
-            if !is_input_box_visible {
-                let toast_id = self.attach_diff_not_allowed_toast_id(ctx);
-                ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                    let toast = DismissibleToast::default(
-                        "Cannot attach diff while input is not available".to_string(),
-                    )
-                    .with_object_id(toast_id);
-                    toast_stack.add_ephemeral_toast(toast, self.window_id, ctx);
-                });
-                return;
-            }
-
-            if let CodeReviewViewState::Loaded(state) = self.state() {
-                // Filter files based on scope
-                let files_to_process = match &scope {
-                    DiffSetScope::All => state
-                        .file_states
-                        .values()
-                        .map(|fs| &fs.file_diff)
-                        .collect_vec(),
-                    DiffSetScope::File(target_path) => state
-                        .file_states
-                        .get(target_path)
-                        .into_iter()
-                        .map(|fs| &fs.file_diff)
-                        .collect_vec(),
-                };
-
-                if files_to_process.is_empty() {
-                    if let DiffSetScope::File(path) = &scope {
-                        log::warn!("Could not find file state for path: {path}");
-                    }
-                    return;
-                }
-
-
-
-                // Create attachment reference and key based on scope
-                let main_branch_name = self.diff_state_model.as_ref(ctx).get_main_branch_name(ctx);
-                let (attachment_reference, attachment_key) = create_attachment_reference_and_key(
-                    &scope,
-                    &self.diff_state_model.as_ref(ctx).diff_mode(ctx),
-                    main_branch_name.as_deref(),
-                );
-
-                // Insert the reference into the terminal input
-                terminal_view.update(ctx, |terminal_view, ctx| {
-                    terminal_view.input().update(ctx, |input, ctx| {
-                        input.append_to_buffer(&format!("{attachment_reference} "), ctx);
-                    });
-                });
-
-            }
+        let Some(terminal_view) = self.attach_target_terminal(ctx) else {
+            return;
+        };
+        if terminal_view
+            .read(ctx, |tv, ctx| tv.active_cli_agent(ctx))
+            .is_none()
+        {
+            return;
         }
+        let CodeReviewViewState::Loaded(state) = self.state() else {
+            return;
+        };
+        let files_to_process = state
+            .file_states
+            .values()
+            .map(|fs| &fs.file_diff)
+            .filter(|file_diff| match &scope {
+                DiffSetScope::All => true,
+                DiffSetScope::File(target_path) => file_diff.file_path == *target_path,
+            });
+        let file_diffs = convert_file_diffs_to_diffset_hunks(files_to_process);
+        terminal_view.update(ctx, |tv, ctx| {
+            tv.send_diff_context_to_cli_agent_or_rich_input(&file_diffs, ctx);
+        });
     }
 
     #[cfg(not(feature = "local_fs"))]

@@ -1272,6 +1272,34 @@ impl LocalDiffStateModel {
             return;
         };
         let path_future = Self::interactive_path_future(ctx);
+        ctx.spawn(
+            async move {
+                let path_env = path_future.await;
+                git_actions::run_commit_chain(
+                    &repo_path,
+                    mode,
+                    &message,
+                    include_unstaged,
+                    &branch,
+                    path_env.as_deref(),
+                )
+                .await
+            },
+            |me, result, ctx| {
+                let domain_result = match result {
+                    Ok((commits, upstream_ref, pr_info)) => {
+                        // Local PR info is sourced from `GitRepoStatusModel`, so it is not
+                        // written to metadata here.
+                        me.apply_git_op_delta(commits, upstream_ref, ctx);
+                        Ok(pr_info)
+                    }
+                    Err(e) => Err(e.to_string()),
+                };
+                ctx.emit(DiffStateModelEvent::GitOpCompleted(
+                    GitOpResult::CommitChainCompleted(domain_result),
+                ));
+            },
+        );
     }
 
     /// Pushes `branch` (setting upstream) on the local working tree, applies
@@ -1320,6 +1348,17 @@ impl LocalDiffStateModel {
             return;
         };
         let path_future = Self::interactive_path_future(ctx);
+        ctx.spawn(
+            async move {
+                let path_env = path_future.await;
+                crate::util::git::create_pr(&repo_path, None, None, path_env.as_deref()).await
+            },
+            |_me, result, ctx| {
+                ctx.emit(DiffStateModelEvent::GitOpCompleted(GitOpResult::PrCreated(
+                    result.map_err(|e| e.to_string()),
+                )));
+            },
+        );
     }
 
     /// Generates an AI commit message for the working tree and emits `CommitMessageGenerated`.

@@ -24,10 +24,10 @@ use warpui::{
 };
 
 use super::left_panel::{MAX_SIDEBAR_WIDTH_RATIO, MIN_SIDEBAR_WIDTH};
-
 use crate::appearance::{Appearance, AppearanceEvent};
 use crate::code::buffer_location::LocalOrRemotePath;
 use crate::code_review::code_review_header::HEADER_BUTTON_PADDING;
+use crate::code_review::context::AgentReviewCommentBatch;
 #[cfg(feature = "local_fs")]
 use crate::code_review::code_review_view::CodeReviewAction;
 use crate::code_review::code_review_view::{
@@ -46,7 +46,7 @@ use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::input::MenuPositioning;
 use crate::terminal::resizable_data::{ModalType, ResizableData};
-use crate::terminal::view::TerminalView;
+use crate::terminal::view::{CliAgentRouting, TerminalView};
 use crate::ui_components::buttons::icon_button_with_color;
 use crate::ui_components::icons;
 use crate::util::bindings::{CustomAction, keybinding_name_to_display_string};
@@ -1255,9 +1255,10 @@ impl RightPanelView {
                     }
                 }
                 CodeReviewViewEvent::SubmitReviewComments {
-                    
+                    comments,
                     repo_path,
                 } => {
+                    Self::route_review_comments(me, &code_review, comments.clone(), repo_path, ctx);
                 }
                 #[cfg(feature = "local_fs")]
                 CodeReviewViewEvent::OpenFileWithTarget {
@@ -1294,6 +1295,61 @@ impl RightPanelView {
         Some(code_review_view)
     }
 
+
+    /// Routes review comments to the CLI agent in the best available terminal.
+    /// Tries the preferred terminal first, then falls back to other terminals
+    /// in the same repo working directory.
+    fn route_review_comments(
+        &mut self,
+        code_review_view: &ViewHandle<CodeReviewView>,
+        comments: AgentReviewCommentBatch,
+        repo_path: &LocalOrRemotePath,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let terminal_view = self
+            .active_pane_group
+            .as_ref()
+            .and_then(|pane_group| self.find_review_terminal(pane_group, repo_path, false, ctx))
+            .filter(|tv| tv.read(ctx, |t, ctx| t.active_cli_agent(ctx)).is_some());
+        let Some(terminal_view) = terminal_view else {
+            log::warn!("No terminal with a running CLI agent found for submitting review comments");
+            code_review_view.update(ctx, |view, ctx| {
+                view.handle_review_submission_result(ReviewSubmissionResult::Error, ctx);
+            });
+            return;
+        };
+
+        let comment_count = comments.comments.len();
+        let file_count = comments
+            .comments
+            .iter()
+            .filter_map(|c| {
+                c.target
+                    .absolute_file_path()
+                    .map(LocalOrRemotePath::display_path)
+            })
+            .collect::<std::collections::HashSet<_>>()
+            .len();
+
+        let routing = terminal_view.update(ctx, |terminal, ctx| {
+            terminal.send_review_to_cli_agent_or_rich_input(&comments, ctx)
+        });
+        let submission_result = match routing {
+            Some(routing) => ReviewSubmissionResult::Success {
+                comment_count,
+                file_count,
+                destination: match routing {
+                    CliAgentRouting::RichInput => CodeReviewContextDestination::RichInput,
+                    CliAgentRouting::Pty => CodeReviewContextDestination::Pty,
+                },
+            },
+            None => ReviewSubmissionResult::Error,
+        };
+
+        code_review_view.update(ctx, |view, ctx| {
+            view.handle_review_submission_result(submission_result, ctx);
+        });
+    }
 
     fn format_optional_path(path: Option<&Path>) -> String {
         path.map(|path| path.display().to_string())
