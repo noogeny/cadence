@@ -7,4 +7,3 @@ pub mod retry_strategies;
 pub mod server_api;
 pub mod team_scope;
 pub mod telemetry;
-pub mod voice_transcriber;
