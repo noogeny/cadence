@@ -1,3 +1,6 @@
+use crate::agent_status::ConversationStatus;
+use crate::agent_status::STATUS_ELEMENT_PADDING;
+use crate::agent_status::render_status_element;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;

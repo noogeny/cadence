@@ -9,6 +9,7 @@ pub mod listener;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) mod plugin_manager;
 
+use crate::agent_status::ConversationStatus;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
@@ -57,8 +58,7 @@ pub enum CLIAgentSessionStatus {
 }
 
 impl CLIAgentSessionStatus {
-    pub fn to_conversation_status(&self) -> crate::ai::agent::conversation::ConversationStatus {
-
+    pub fn to_conversation_status(&self) -> ConversationStatus {
         match self {
             CLIAgentSessionStatus::InProgress => ConversationStatus::InProgress,
             CLIAgentSessionStatus::Success => ConversationStatus::Success,

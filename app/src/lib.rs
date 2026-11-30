@@ -1,5 +1,7 @@
 #![allow(clippy::doc_lazy_continuation)]
 
+mod agent_notifications;
+mod agent_status;
 mod alloc;
 mod antivirus;
 #[cfg(target_os = "macos")]
@@ -112,6 +114,7 @@ pub mod settings_view;
 pub mod tab_configs;
 pub mod terminal;
 pub mod themes;
+use crate::agent_notifications::AgentNotificationsModel;
 use ::ai::hooks::{HookRegistry, LogOnlyMessenger, UnavailableRunner};
 use ::ai::index::DEFAULT_SYNC_REQUESTS_PER_MIN;
 #[cfg(feature = "local_fs")]
@@ -1952,7 +1955,7 @@ pub(crate) fn initialize_app(
     timer.mark_interval_end("INITIALIZE_TELEMETRY_COLLECTION");
 
     // Register initial keybindings prior to creating menus
-    ai::init(ctx);
+    agent_notifications::init(ctx);
     app_services::init(ctx);
     // // TODO: Temporarily disabling keybindings for WASM builds. Will be implemented in future WASM support.
     #[cfg(not(target_family = "wasm"))]

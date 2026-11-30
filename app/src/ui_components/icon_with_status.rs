@@ -1,3 +1,5 @@
+use crate::agent_status::ConversationStatus;
+use crate::agent_status::StatusColorStyle;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use warp_core::ui::icons::Icon as WarpIcon;

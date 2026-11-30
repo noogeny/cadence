@@ -10,6 +10,7 @@
 //!
 //! Adding a new canonical state is a one-enum-variant + one `expected` arm + one `*_inputs`
 //! arm change; the table test below enforces every surface agrees.
+use crate::agent_status::ConversationStatus;
 use chrono::Utc;
 use warp_cli::agent::Harness;
 

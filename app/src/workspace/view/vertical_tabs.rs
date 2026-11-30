@@ -1,6 +1,10 @@
 mod status_border_animation;
 pub mod telemetry;
 
+use crate::agent_status::ConversationStatus;
+use crate::agent_status::StatusColorStyle;
+use crate::agent_notifications::AgentNotificationsModel;
+use crate::agent_status::render_status_element;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

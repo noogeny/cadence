@@ -1,3 +1,4 @@
+use crate::agent_status::ConversationStatus;
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::HashMap;

@@ -1,5 +1,6 @@
 //! Implementation of terminal panes.
 #[cfg(not(target_family = "wasm"))]
+use crate::agent_status::ConversationStatus;
 use std::collections::HashMap;
 use std::sync::mpsc::SyncSender;
 

@@ -1,3 +1,6 @@
+use crate::agent_status::ConversationStatus;
+use crate::agent_status::STATUS_ELEMENT_PADDING;
+use crate::agent_status::render_status_element;
 use chrono::{DateTime, Local};
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;

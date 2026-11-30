@@ -1,3 +1,4 @@
+use crate::agent_status::ConversationStatus;
 use std::collections::{HashMap, HashSet};
 use std::iter::once;
 use std::path::PathBuf;

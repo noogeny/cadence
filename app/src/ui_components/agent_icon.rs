@@ -8,6 +8,7 @@
 //! whichever source they hold and feed the resulting variant into
 //! [`render_icon_with_status`]. The pure inner functions in this module are exercised
 //! directly by the cross-surface consistency tests in `agent_icon_tests.rs`.
+use crate::agent_status::ConversationStatus;
 use warp_cli::agent::Harness;
 use warpui::{AppContext, SingletonEntity};
 

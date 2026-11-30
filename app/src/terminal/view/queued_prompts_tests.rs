@@ -4,6 +4,7 @@
 //! `FinishedReceivingOutput`. The lightweight tests below exercise the per-conversation singleton
 //! semantics directly; the heavier tests construct a full `TerminalView` to validate the V2
 //! cloud-mode integration paths.
+use crate::agent_status::ConversationStatus;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::str::FromStr;

@@ -1,3 +1,4 @@
+use crate::agent_status::ConversationStatus;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
