@@ -1509,20 +1509,6 @@ define_settings_group!(AISettings, settings: [
         toml_path: "agents.profiles.agent_mode_coding_file_read_allowlist",
         description: "File paths the agent can read without asking for permission.",
     }
-    // The complete execution-profile collection shared by GUI and TUI.
-    // GUI cloud synchronization respects the user's settings-sync preference;
-    // TUI settings mode keeps this value local.
-    execution_profiles: ExecutionProfiles {
-        
-        
-        supported_platforms: SupportedPlatforms::ALL,
-        sync_to_cloud: SyncToCloud::Globally(RespectUserSyncSetting::Yes),
-        surface: settings::SettingSurfaces::ALL,
-        private: false,
-        toml_path: "agents.execution_profiles",
-        max_table_depth: 2,
-        description: "AI execution profiles and their permissions.",
-    }
     // Non-secret custom inference endpoint definitions shared by GUI and TUI.
     // Credentials remain in each surface's secure-storage namespace.
     custom_endpoints: CustomEndpoints {

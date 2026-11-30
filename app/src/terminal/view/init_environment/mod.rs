@@ -74,7 +74,7 @@ impl InitEnvironmentBlock {
 
 
         Self {
-            setup_state: SetupState::Pending { action_view },
+            setup_state: SetupState::Pending { },
             repos,
             use_current_dir,
         }
@@ -95,7 +95,7 @@ impl View for InitEnvironmentBlock {
         let appearance = Appearance::as_ref(app);
 
         let rendered_step = match &self.setup_state {
-            SetupState::Pending { action_view } => self.render_pending_step(action_view, app),
+            SetupState::Pending { } => self.render_pending_step(action_view, app),
             SetupState::Skipped => RenderableAction::new("Environment setup cancelled", app)
                 .with_icon(cancelled_icon(appearance).finish())
                 .with_content_item_spacing()

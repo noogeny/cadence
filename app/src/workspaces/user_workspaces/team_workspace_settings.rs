@@ -764,12 +764,6 @@ impl UserWorkspaces {
     /// into org settings, we should remove `is_enabled` from the policy and delete this function.
     pub fn is_ai_autonomy_allowed<S: TeamScope + ?Sized>(&self, scope: &S) -> bool {
         let settings = self.ai_autonomy_settings(scope);
-        let all_settings_none = settings.apply_code_diffs_setting.is_none()
-            && settings.read_files_setting.is_none()
-            && settings.read_files_allowlist.is_none()
-            && settings.execute_commands_setting.is_none()
-            && settings.execute_commands_allowlist.is_none()
-            && settings.execute_commands_denylist.is_none();
 
         if !all_settings_none {
             return true;

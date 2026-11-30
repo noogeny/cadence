@@ -953,7 +953,7 @@ impl BlockListElement {
             rich_content_elements: HashMap::new(),
             rich_content_metadata: HashMap::new(),
             shared_session_banner_state: shared_session_banners,
-            presence_manager: None,
+            
             presence_avatars: HashMap::new(),
             horizontal_clipped_scroll_state: terminal_view_render_context
                 .horizontal_clipped_scroll_state,
@@ -2087,14 +2087,6 @@ impl BlockListElement {
                 else {
                     continue;
                 };
-                let start = WithinBlock::<IndexPoint>::from_session_sharing_block_point(
-                    start.clone(),
-                    block_list,
-                );
-                let end = WithinBlock::<IndexPoint>::from_session_sharing_block_point(
-                    end.clone(),
-                    block_list,
-                );
 
                 // TODO: if either of these are None, we should probably find the closest, relevant point.
                 // For example, if there is displayed output in our grid and a remote selection is made
@@ -4092,7 +4084,7 @@ impl Element for BlockListElement {
                     let mut render_params = CLISubagentRenderParams {
                         block_id: block.id().clone(),
                         view_origin: None,
-                        should_clip_view: !block.is_agent_blocked(),
+                        
                     };
 
                     if let Some(cli_subagent_view) = self.cli_subagent_views.get_mut(block.id()) {

@@ -154,16 +154,16 @@ impl PromptDisplay {
                     chip_result.clone(),
                     next_chip_kind,
                     DisplayChipConfig {
-                        ai_input_model: self.ai_input_model.clone(),
-                        ai_context_model: self.ai_context_model.clone(),
+                        
+                        
                         terminal_view_id: self.terminal_view_id,
                         menu_positioning_provider: self.menu_positioning_provider.clone(),
                         session_context: self.session_context.clone(),
                         current_repo_path: self.current_repo_path.clone(),
                         model_events: self.model_events.clone(),
                         is_shared_session_viewer,
-                        agent_view_controller: self.agent_view_controller.clone(),
-                        ambient_agent_view_model: None,
+                        
+                        
                     },
                 );
                 chip.maybe_set_git_line_changes_info(git_line_changes_info.clone());
@@ -204,12 +204,12 @@ impl PromptDisplay {
                     ctx.notify();
                 }
                 PromptDisplayChipEvent::OpenAIDocument {
-                    document_id,
+                    
                     document_version,
                 } => {
                     ctx.emit(PromptDisplayEvent::OpenAIDocument {
-                        document_id: *document_id,
-                        document_version: *document_version,
+                        
+                        
                     });
                     ctx.notify();
                 }

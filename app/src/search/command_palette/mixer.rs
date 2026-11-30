@@ -88,9 +88,9 @@ impl CommandPaletteItemAction {
                 pane_group_id: *pane_group_id,
             },
             CommandPaletteItemAction::NavigateToConversation {
-                conversation_id, ..
+                 ..
             } => ItemSummary::Conversation {
-                id: *conversation_id,
+                
             },
             CommandPaletteItemAction::ForkConversation { .. } => ItemSummary::ForkConversation,
             CommandPaletteItemAction::NewSession { source } => ItemSummary::NewSession {

@@ -32,7 +32,6 @@ impl InputSuggestionsModeModel {
             return;
         }
 
-        let input_config_to_restore = self.mode.input_config_to_restore();
 
         // If we're setting a new non-closed mode while the current mode is also non-closed,
         // first emit a mode change for the implicit close before transitioning to the new mode.
@@ -73,7 +72,6 @@ impl InputSuggestionsModeModel {
         }
 
         let buffer_to_restore = self.buffer_to_restore.take();
-        let input_config_to_restore = self.mode.input_config_to_restore();
         self.mode = InputSuggestionsMode::Closed;
         ctx.emit(InputSuggestionsModeEvent::ModeChanged {
             buffer_to_restore,
@@ -209,8 +207,6 @@ pub enum InputSuggestionsModeEvent {
         /// The saved buffer state to restore, if this mode change is an inline menu closing.
         /// `None` for all other transitions.
         buffer_to_restore: Option<BufferState>,
-        /// The saved input config to restore, if this mode change closes inline history menu
-        /// without accepting the temporary preview state.
-        input_config_to_restore: Option<InputConfig>,
+        
     },
 }

@@ -1255,10 +1255,9 @@ impl RightPanelView {
                     }
                 }
                 CodeReviewViewEvent::SubmitReviewComments {
-                    comments,
+                    
                     repo_path,
                 } => {
-                    Self::route_review_comments(me, &code_review, comments.clone(), repo_path, ctx);
                 }
                 #[cfg(feature = "local_fs")]
                 CodeReviewViewEvent::OpenFileWithTarget {

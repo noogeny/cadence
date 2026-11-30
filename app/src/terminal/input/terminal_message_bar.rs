@@ -73,14 +73,12 @@ impl View for TerminalInputMessageBar {
 
         let terminal_model = self.terminal_model.lock();
         let current_buffer = self.input_buffer_model.as_ref(app).current_value();
-        let context_model = self.context_model.as_ref(app);
-        let input_model = self.ai_input_model.as_ref(app);
 
         let args = TerminalMessageArgs {
             current_input: current_buffer,
             terminal_model: &terminal_model,
-            context_model,
-            input_model,
+            
+            
             app,
             promotion_close_mouse_state: &self.promotion_close_mouse_state,
         };
@@ -132,7 +130,6 @@ struct ErroredBlockMessageProducer;
 impl MessageProvider<TerminalMessageArgs<'_>> for ErroredBlockMessageProducer {
     fn produce_message(&self, args: TerminalMessageArgs<'_>) -> Option<Message> {
         let block = args.terminal_model.block_list().last_non_hidden_block()?;
-        let context_block_ids = args.context_model.pending_context_block_ids();
         if block.exit_code().was_successful()
             || !args.current_input.is_empty()
             || !context_block_ids.is_empty()
@@ -382,24 +379,6 @@ impl MessageTransformer<TerminalMessageArgs<'_>> for AutodetectedPromptMessageTr
             return false;
         }
 
-        // Don't append this message if there is attached context, just cause its
-        // too much text and overwhelming.
-        if args.context_model.pending_context_block_ids().is_empty()
-            && args.context_model.pending_context_selected_text().is_none()
-        {
-            let set_terminal_mode_keystroke =
-                keybinding_name_to_keystroke(SET_INPUT_MODE_TERMINAL_ACTION_NAME, args.app)
-                    .unwrap_or_else(|| Keystroke {
-                        key: "escape".to_owned(),
-                        ..Default::default()
-                    });
-
-            message.items.extend([
-                MessageItem::text(" (autodetected) "),
-                MessageItem::keystroke(set_terminal_mode_keystroke),
-                MessageItem::text(" to override"),
-            ]);
-        }
         message.set_color(message_magenta(Appearance::as_ref(args.app).theme()));
         true
     }
@@ -408,7 +387,6 @@ impl MessageTransformer<TerminalMessageArgs<'_>> for AutodetectedPromptMessageTr
 struct AttachedBlocksMessageTransformer;
 impl MessageTransformer<TerminalMessageArgs<'_>> for AttachedBlocksMessageTransformer {
     fn transform_message(&self, message: &mut Message, args: TerminalMessageArgs<'_>) -> bool {
-        let context_block_ids = args.context_model.pending_context_block_ids();
         if context_block_ids.is_empty() {
             return false;
         }
@@ -443,11 +421,6 @@ impl MessageTransformer<TerminalMessageArgs<'_>> for AttachedBlocksMessageTransf
 struct AttachedTextSelectionMessageTransformer;
 impl MessageTransformer<TerminalMessageArgs<'_>> for AttachedTextSelectionMessageTransformer {
     fn transform_message(&self, message: &mut Message, args: TerminalMessageArgs<'_>) -> bool {
-        if args.context_model.pending_context_selected_text().is_none()
-            || !args.context_model.pending_context_block_ids().is_empty()
-        {
-            return false;
-        }
         message.append_text(" with text selection attached");
         true
     }

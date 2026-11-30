@@ -3142,7 +3142,7 @@ impl EditorView {
             autocomplete_symbols_setting: *editor_settings_handle.as_ref(ctx).autocomplete_symbols,
             cursor_display_override,
             autosuggestion_state: None,
-            next_command_model: None,
+            
             editor_height_shrink_delay: Arc::new(Mutex::new(EditorHeightShrinkDelay {
                 editor_height_before_shrink: 0.,
                 editor_height_shrink_start: None,
@@ -3185,7 +3185,7 @@ impl EditorView {
             voice_new_feature_popup: Self::create_voice_new_feature_popup(ctx),
             is_ai_input: false,
             convert_newline_to_space: options.convert_newline_to_space,
-            context_model: None,
+            
             image_context_options: ImageContextOptions::Disabled,
             image_context_button_mouse_handle: Default::default(),
             ai_context_menu_state,
@@ -3540,11 +3540,6 @@ impl EditorView {
 
     /// Clears any next command state. Autosuggestion (ghosted text) is not cleared.
     fn clear_next_command_state(&mut self, ctx: &mut ViewContext<Self>) {
-        if let Some(next_command_model) = &self.next_command_model {
-            next_command_model.update(ctx, |model, _| {
-                model.clear_state();
-            });
-        }
         ctx.notify();
     }
 
@@ -4301,34 +4296,7 @@ impl EditorView {
                     .active_session_view(ctx)
             });
 
-        // If an agent is responding, we don't want ctrl+c to clear the persistent input.
-        let is_agent_responding = terminal_view
-            .as_ref()
-            .and_then(|terminal_view| {
-                BlocklistAIHistoryModel::as_ref(ctx).active_conversation(terminal_view.id())
-            })
-            .is_some_and(|conversation| {
-                conversation.status().is_in_progress() && conversation.exchange_count() > 0
-            });
 
-        // If there is a pending passive ai block, we don't want ctrl+c to clear the buffer.
-        let is_pending_passive_ai_block = terminal_view.is_some_and(|terminal_view| {
-            let terminal_model = terminal_view.as_ref(ctx).model.lock();
-            terminal_model
-                .block_list()
-                .last_non_hidden_ai_block_handle(ctx)
-                .is_some_and(|ai_block| {
-                    let block = ai_block.as_ref(ctx);
-                    // Ctrl+c should dismiss the passive ai block only if the keybindings for the block are not hidden.
-                    block.is_passive_conversation()
-                        && (block.find_undismissed_code_diff(ctx).is_some()
-                            || block.pending_unit_test_suggestion(ctx).is_some_and(
-                                |suggested_prompt| {
-                                    !suggested_prompt.as_ref(ctx).is_keybindings_hidden()
-                                },
-                            ))
-                })
-        });
 
         let mut cleared_buffer_len = 0;
         if (!self.vim_mode_enabled(ctx)
@@ -5268,11 +5236,6 @@ impl EditorView {
                     });
                 }
 
-                if let Some(context_model) = &this.context_model {
-                    context_model.update(ctx, |context_model, ctx| {
-                        context_model.append_pending_images(pending_images, ctx);
-                    });
-                }
 
                 ctx.emit(Event::ProcessingAttachedImages(false));
             },
@@ -8610,29 +8573,6 @@ impl View for EditorView {
             ctx,
         );
 
-        let editor_element = EditorElement::new(
-            view_snapshot,
-            scroll_state,
-            self.command_x_ray_mouse_handle.clone(),
-            self.soft_wrap,
-            soft_wrap_state,
-            self.placeholder_soft_wrap,
-            self.vim_mode(ctx),
-            text_colors,
-            editor_decorator_elements,
-            local_selection_data,
-            remote_selections_data,
-            self.cursor_display_override,
-            self.voice_input_toggle_key_code(ctx),
-        )
-        .with_input_editor_icons(
-            &self.accept_autosuggestion_keybinding_view,
-            &self.autosuggestion_ignore_view,
-            self.show_autosuggestion_keybinding_hint,
-            self.show_autosuggestion_ignore_button,
-            self.next_command_state(ctx).is_cycling(),
-            ctx,
-        );
 
         #[cfg(feature = "voice_input")]
         let editor_element = self.configure_editor_element_voice(editor_element, appearance);

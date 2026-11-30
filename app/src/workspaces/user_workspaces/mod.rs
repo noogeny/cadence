@@ -230,7 +230,7 @@ impl UserWorkspaces {
             window_team_uids: Default::default(),
             joinable_teams: Default::default(),
             user_tier: Default::default(),
-            workspaceless_models_by_feature: None,
+            
             team_client,
             workspace_client,
         };
@@ -672,8 +672,6 @@ impl UserWorkspaces {
             Ok(response) => {
                 let _ = response.pricing_info;
 
-                if let Some(availability) = response.metadata.ai_credit_availability {
-                }
 
                 let workspaces = response.metadata.workspaces;
                 let joinable_teams = response.metadata.joinable_teams;

@@ -115,7 +115,7 @@ impl InlineHistoryMenuDataSource {
                         OrderedFloat(results.len() as f64),
                     )
                 }
-                HistoryInputSuggestion::AIQuery { entry } => (
+                HistoryInputSuggestion::AIQuery { } => (
                     InlineHistoryItem::ai_prompt(normalized_text, entry.start_time)
                         .with_prefix_match_len(prefix_match_len),
                     OrderedFloat(results.len() as f64),
@@ -157,7 +157,7 @@ impl InlineHistoryMenuDataSource {
                 order: HistoryOrder::CurrentSession,
                 sort_timestamp: timestamp,
                 item: MenuItem::Conversation {
-                    conversation_id: conversation.id(),
+                    
                     title,
                     status: conversation.status().clone(),
                     match_result,
@@ -236,7 +236,6 @@ impl SyncDataSource for InlineHistoryMenuDataSource {
         let prefix_match_len = trimmed_query.len();
 
         let session_id = self.active_session.as_ref(app).session(app).map(|s| s.id());
-        let is_agent_view = self.agent_view_controller.as_ref(app).is_active();
 
         if is_agent_view {
             return Ok(self.build_agent_view_results(query, prefix_match_len, session_id, app));
@@ -302,7 +301,7 @@ impl SyncDataSource for InlineHistoryMenuDataSource {
             let score = OrderedFloat(results.len() as f64);
             let search_item = match entry.item {
                 MenuItem::Conversation {
-                    conversation_id,
+                    
                     title,
                     status,
                     match_result,

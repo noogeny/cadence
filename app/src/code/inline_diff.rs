@@ -102,8 +102,7 @@ impl InlineDiffView {
             file_path,
             was_edited: false,
             backing_file_id: None,
-            #[cfg(not(target_family = "wasm"))]
-            session_type: None,
+            
             #[cfg(not(target_family = "wasm"))]
             persistence: PersistenceState::Unpersisted,
         };

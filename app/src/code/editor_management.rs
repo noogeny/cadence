@@ -334,7 +334,7 @@ impl CodeManager {
             return;
         };
 
-        ctx.emit(CodeManagerEvent::EditCompleted { action_id: id })
+        ctx.emit(CodeManagerEvent::EditCompleted { })
     }
 }
 

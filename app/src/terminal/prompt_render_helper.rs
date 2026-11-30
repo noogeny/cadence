@@ -559,13 +559,6 @@ impl PromptRenderHelper {
         let is_universal_input =
             InputSettings::as_ref(app).is_universal_developer_input_enabled(app);
 
-        let should_render_prompt_using_editor_decorator_elements =
-            should_render_prompt_using_editor_decorator_elements(
-                is_universal_input,
-                &self.ai_input_model,
-                terminal_model,
-                app,
-            );
         let view_id = self.prompt_parent_view_id;
         let position_id = format!("{prompt_side}_{view_id}");
         let size_info = app.model(&self.input_render_state_model_handle).size_info();

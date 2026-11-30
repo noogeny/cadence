@@ -106,7 +106,7 @@ impl CLIAgentsPageView {
             cli_agent_footer_command_editor,
             cli_agent_footer_command_mouse_state_handles,
             cli_agent_footer_command_agent_dropdowns: Self::create_cli_agent_dropdowns(ctx),
-            cli_agent_toolbar_inline_editor,
+            
         }
     }
 

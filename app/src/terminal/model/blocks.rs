@@ -111,9 +111,7 @@ impl RichContentItem {
         match transcript_scope {
             TranscriptScope::Unfiltered => false,
             TranscriptScope::Terminal => self.agent_view_conversation_id.is_some(),
-            TranscriptScope::Conversation(conversation_id) => {
-                Some(*conversation_id) != self.agent_view_conversation_id
-            }
+            
         }
     }
 }
@@ -2476,21 +2474,6 @@ impl BlockList {
         restored_block_was_local: Option<bool>,
     ) {
         let honor_ps1 = self.honor_ps1;
-        let mut block = Block::new(
-            block_id,
-            self.block_size(),
-            self.event_proxy.clone(),
-            self.background_executor.clone(),
-            bootstrap_stage,
-            self.show_warp_bootstrap_block,
-            self.show_in_band_command_blocks,
-            self.show_memory_stats,
-            self.blocks.len().into(),
-            honor_ps1,
-            self.obfuscate_secrets,
-            self.is_ai_ugc_telemetry_enabled,
-            self.active_conversation_id(),
-        );
         if let Some(is_local) = restored_block_was_local {
             block.set_restored_block_was_local(is_local);
         }
@@ -2823,8 +2806,6 @@ impl BlockList {
                 .ok()
                 .flatten()
         }) {
-            self.active_block_mut()
-                .set_interaction_mode_from_serialized_ai_metadata(serialized_ai_metadata);
         }
 
         // For whatever reason, the pattern here in restore_block() is to create a block and then

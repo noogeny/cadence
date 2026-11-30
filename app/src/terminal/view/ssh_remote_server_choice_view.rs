@@ -70,7 +70,7 @@ impl SshRemoteServerChoiceView {
 
         Self {
             session_id,
-            buttons,
+            
             do_not_ask_again_mouse_state: MouseStateHandle::default(),
             do_not_ask_again_label_mouse_state: MouseStateHandle::default(),
             manage_settings_mouse_state: MouseStateHandle::default(),
@@ -192,7 +192,6 @@ impl View for SshRemoteServerChoiceView {
         if !focus_ctx.is_self_focused() {
             return;
         }
-        ctx.focus(&self.buttons);
     }
 
     fn render(&self, app: &AppContext) -> Box<dyn Element> {

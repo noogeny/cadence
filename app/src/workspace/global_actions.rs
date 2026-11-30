@@ -237,12 +237,12 @@ fn fork_ai_conversation(params: &ForkAIConversationParams, ctx: &mut AppContext)
     dispatch_to_active_workspace(
         ctx,
         WorkspaceAction::ForkAIConversation {
-            conversation_id: params.conversation_id,
+            
             fork_from_exchange: params.fork_from_exchange,
             summarize_after_fork: params.summarize_after_fork,
             summarization_prompt: params.summarization_prompt.clone(),
             initial_prompt: params.initial_prompt.clone(),
-            initial_attachments: vec![],
+            
             destination: params.destination,
         },
     );

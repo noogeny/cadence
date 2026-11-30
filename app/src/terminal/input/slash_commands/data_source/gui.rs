@@ -6,7 +6,7 @@ use warp_cli::agent::Harness;
 use warp_core::features::FeatureFlag;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
-use super::core::subscribe_to_shared_dependencies;
+
 use super::{
     InlineItem, SlashCommandDataSource, SlashCommandDataSourceState, UpdatedActiveCommands,
 };
@@ -62,14 +62,6 @@ impl GuiSlashCommandDataSource {
         is_cloud_mode_v2: bool,
         ctx: &mut ModelContext<Self>,
     ) -> Self {
-        let GuiDataSourceArgs {
-            active_session,
-            agent_view_controller,
-            cli_subagent_controller,
-            terminal_view_id,
-            ambient_agent_view_model,
-            team_context_resolver,
-        } = args;
 
         subscribe_to_shared_dependencies(
             &active_session,
@@ -79,9 +71,7 @@ impl GuiSlashCommandDataSource {
             ctx,
         );
         ctx.subscribe_to_model(&agent_view_controller, |me, _, event, ctx| match event {
-            => {
-                me.recompute_active_commands(ctx);
-            }
+
             _ => (),
         });
         // Preserve the existing GUI subscriptions whose settings affect GUI-only command gates.
@@ -103,20 +93,14 @@ impl GuiSlashCommandDataSource {
         });
 
         let mut me = Self {
-            state: SlashCommandDataSourceState::new(
-                active_session,
-                cli_subagent_controller,
-                terminal_view_id,
-                team_context_resolver,
-            ),
-            agent_view_controller,
-            ambient_agent_view_model: None,
+            
+            
+            
             is_cloud_mode_v2,
         };
         // Route ambient wiring through the setter so construction and the lazy shared-session
         // viewer path share one implementation.
         if let Some(ambient_agent_view_model) = ambient_agent_view_model {
-            me.set_ambient_agent_view_model(ambient_agent_view_model, ctx);
         } else {
             me.recompute_active_commands(ctx);
         }
@@ -191,13 +175,6 @@ impl GuiSlashCommandDataSource {
             availability |= Availability::CLOUD_MODE_V2_COMPOSER;
         }
 
-        // Setup debugging can start before a conversation exists, so its first prompt must not
-        // require an active conversation.
-        let is_retained_setup_failure_debug_pane = self
-            .ambient_agent_view_model
-            .as_ref()
-            .and_then(|model| model.as_ref(ctx).task_id())
-            .is_some_and(|task_id| is_retained_setup_failure_debug_editable_for_task(task_id, ctx));
 
         if is_retained_setup_failure_debug_pane {
             availability |= Availability::NOT_CLOUD_AGENT;

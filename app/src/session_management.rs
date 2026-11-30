@@ -141,16 +141,6 @@ pub struct RunningSessionSummary<'a> {
 
 impl<'a> RunningSessionSummary<'a> {
     pub fn new(sessions: &'a [SessionNavigationData]) -> Self {
-        let long_running_cmds: Vec<_> = sessions
-            .iter()
-            .filter(|session| {
-                matches!(
-                    session.command_context(),
-                    CommandContext::RunningCommand { .. } | CommandContext::RunningAIBlock { .. }
-                ) && !session.shared_session_status().is_viewer()
-                    && !session.is_read_only()
-            })
-            .collect();
         Self { long_running_cmds }
     }
 

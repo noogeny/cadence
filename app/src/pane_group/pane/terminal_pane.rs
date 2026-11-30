@@ -263,14 +263,6 @@ impl PaneContent for TerminalPane {
                         })
                         .unwrap_or(false);
 
-                    handle_ai_history_event(
-                        event,
-                        terminal_view_id,
-                        terminal_pane_id,
-                        model_event_sender,
-                        is_shared_ambient_agent_session,
-                        ctx,
-                    );
                 },
             );
         }
@@ -279,16 +271,11 @@ impl PaneContent for TerminalPane {
         // message bar can perform pane-group-scoped visibility checks.
         let pane_group_id = ctx.view_id();
         let terminal_view = self.terminal_view(ctx);
-        let agent_view_controller = terminal_view.as_ref(ctx).agent_view_controller().clone();
         agent_view_controller.update(ctx, |controller, _ctx| {
             controller.set_pane_group_id(pane_group_id);
         });
         let active_session = terminal_view.as_ref(ctx).active_session().clone();
         let active_stack_view = pane_stack.as_ref(ctx).active_view().clone();
-        let active_ambient_session_registration = active_stack_view
-            .as_ref(ctx)
-            .ambient_agent_task_id_for_details_panel(ctx)
-            .map(|task_id| (active_stack_view.id(), task_id));
     }
 
     fn detach(
@@ -335,13 +322,6 @@ impl PaneContent for TerminalPane {
         ctx.unsubscribe_to_model(&pane_stack);
 
         ctx.unsubscribe_to_view(&self.view);
-        ctx.unsubscribe_to_model(
-            &self
-                .terminal_view(ctx)
-                .as_ref(ctx)
-                .agent_view_controller()
-                .clone(),
-        );
 
 
         #[cfg(feature = "local_fs")]
@@ -353,21 +333,8 @@ impl PaneContent for TerminalPane {
         let view = self.terminal_view(app).as_ref(app);
         let is_active = view.is_active_session(app);
 
-        // Capture the current input_config from the AI input model
-        let current_input_config = view.input_config(app.as_ref());
 
         if view.model.lock().shared_session_status().is_viewer() {
-            // We save and restore ambient agent sessions
-            // (restoring the shared session if it's still open and the conversation transcript otherwise).
-            if let Some(ambient_model) = view.ambient_agent_view_model() {
-                let ambient_model = ambient_model.as_ref(app);
-                let task_id = ambient_model.task_id();
-
-                return LeafContents::AmbientAgent(AmbientAgentPaneSnapshot {
-                    uuid: self.uuid.clone(),
-                    task_id,
-                });
-            }
 
             LeafContents::Terminal(TerminalPaneSnapshot {
                 uuid: self.uuid.clone(),
@@ -390,9 +357,6 @@ impl PaneContent for TerminalPane {
                 task_id: Some(task_id),
             })
         } else if view.model.lock().is_conversation_transcript_viewer() {
-            // Conversation transcript viewers (opened from the conversation list)
-            // can be restored via the ambient agent task if one exists.
-            let task_id = view.model.lock().ambient_agent_task_id();
             if task_id.is_some() {
                 LeafContents::AmbientAgent(AmbientAgentPaneSnapshot {
                     uuid: self.uuid.clone(),
@@ -414,25 +378,8 @@ impl PaneContent for TerminalPane {
             }
         } else {
 
-            let active_profile_id = AIExecutionProfilesModel::as_ref(app)
-                .active_profile(Some(self.terminal_view(app).id()), app)
-                .id()
-                .clone();
 
 
-            // Capture agent view state: if fullscreen, store the active conversation ID
-            let active_conversation_id = view
-                .agent_view_controller()
-                .as_ref(app)
-                .agent_view_state()
-                .display_mode()
-                .filter(|mode| mode.is_fullscreen())
-                .and_then(|_| {
-                    view.agent_view_controller()
-                        .as_ref(app)
-                        .agent_view_state()
-                        .active_conversation_id()
-                });
 
             LeafContents::Terminal(TerminalPaneSnapshot {
                 uuid: self.uuid.clone(),
@@ -490,8 +437,6 @@ impl PaneContent for TerminalPane {
             return Err(ShareableLinkError::Expected);
         }
 
-        // Check for shared session status
-        let session_status = lock.shared_session_status();
         match session_status {
             
             
@@ -761,9 +706,7 @@ fn handle_terminal_view_event(
             Event::OpenPluginInstructionsPane(agent, kind) => {
                 ctx.emit(pane_group::Event::OpenPluginInstructionsPane(*agent, *kind));
             }
-            Event::AskAIAssistant(ask_type) => {
-                ctx.emit(pane_group::Event::AskAIAssistant(ask_type.to_owned()))
-            }
+            
             Event::SyncInput(sync_event) => {
                 if SyncedInputState::as_ref(ctx)
                     .should_sync_this_pane_group(ctx.view_id(), ctx.window_id())
@@ -813,8 +756,8 @@ fn handle_terminal_view_event(
                     },
                 });
             }
-            Event::OpenCodeDiff { view } => {
-                ctx.emit(pane_group::Event::OpenCodeDiff { view: view.clone() });
+            Event::OpenCodeDiff { } => {
+                ctx.emit(pane_group::Event::OpenCodeDiff { });
             }
             Event::OpenCodeReviewPane(arg) => {
                 ctx.emit(pane_group::Event::OpenCodeReviewPane(arg.clone()));
@@ -844,7 +787,7 @@ fn handle_terminal_view_event(
             Event::ToggleCodeReviewPane(arg) => {
                 ctx.emit(pane_group::Event::ToggleCodeReviewPane(arg.clone()));
             }
-            Event::OpenShareSessionModal { open_source } => {
+            Event::OpenShareSessionModal { } => {
                 group.open_share_session_modal(terminal_pane_id, *open_source, ctx)
             }
             // When the host's manual share stops, also stop the share on
@@ -863,14 +806,12 @@ fn handle_terminal_view_event(
                 group.focus_pane(terminal_pane_id.into(), true, ctx);
                 ctx.emit(pane_group::Event::FocusPaneGroup);
             }
-            Event::OpenSharedSessionRoleChangeModal { source } => match source {
+            Event::OpenSharedSessionRoleChangeModal { } => match source {
                 
                 
                 
             },
-            Event::CloseSharedSessionRoleChangeModal(source) => {
-                group.close_shared_session_role_change_modal(*source, ctx);
-            }
+            
             Event::RoleRequestInFlight { role_request_id } => {
                 group.set_shared_session_role_change_modal_request_id(role_request_id.clone(), ctx);
             }
@@ -975,8 +916,8 @@ fn handle_terminal_view_event(
             Event::OpenThemeChooser => {
                 ctx.emit(pane_group::Event::OpenThemeChooser);
             }
-            Event::OpenMCPSettingsPage { page } => {
-                ctx.emit(pane_group::Event::OpenMCPSettingsPage { page: *page });
+            Event::OpenMCPSettingsPage { } => {
+                ctx.emit(pane_group::Event::OpenMCPSettingsPage { });
             }
             Event::OpenFilesPalette { source } => {
                 ctx.emit(pane_group::Event::OpenFilesPalette { source: *source })
@@ -1011,37 +952,25 @@ fn handle_terminal_view_event(
                 });
             }
             Event::ToggleAIDocumentPane {
-                document_id,
+                
                 document_version,
             } => {
                 if let Some(conversation_id) =
                     crate::ai::document::ai_document_model::AIDocumentModel::as_ref(ctx)
                         .get_conversation_id_for_document_id(document_id)
                 {
-                    group.toggle_ai_document_pane(
-                        conversation_id,
-                        *document_id,
-                        *document_version,
-                        ctx,
-                    );
                 }
             }
             Event::OrchestrationChildSharedSessionJoinFailed {
-                conversation_id,
+                
                 session_id,
             } => {
-                group.recover_viewer_child_join_failure(
-                    pane_id,
-                    *conversation_id,
-                    *session_id,
-                    ctx,
-                );
             }
             Event::HideAIDocumentPanes => {
                 group.close_all_ai_document_panes(ctx);
             }
             Event::OpenAIDocumentPane {
-                document_id,
+                
                 document_version,
                 is_auto_open,
             } => {
@@ -1066,17 +995,11 @@ fn handle_terminal_view_event(
                         crate::ai::document::ai_document_model::AIDocumentModel::as_ref(ctx)
                             .get_conversation_id_for_document_id(document_id)
                 {
-                    group.open_ai_document_pane(
-                        conversation_id,
-                        *document_id,
-                        *document_version,
-                        ctx,
-                    );
                 }
             }
-            Event::OpenAgentProfileEditor { profile_id } => {
+            Event::OpenAgentProfileEditor { } => {
                 ctx.emit(pane_group::Event::OpenAgentProfileEditor {
-                    profile_id: profile_id.clone(),
+                    
                 });
             }
             Event::InsertCodeReviewComments {
@@ -1092,32 +1015,30 @@ fn handle_terminal_view_event(
                     open_code_review: open_code_review.clone(),
                 });
             }
-            Event::RevealChildAgent { conversation_id } => {
+            Event::RevealChildAgent { } => {
                 // Routed through the swap mechanism to land all reveal cases in one path.
                 if group.ensure_hidden_child_agent_pane_for_conversation(*conversation_id, ctx) {
-                    group.swap_active_pane_to_conversation(pane_id, *conversation_id, ctx);
                 } else {
                     log::warn!(
                         "RevealChildAgent: failed to materialize child conversation {conversation_id:?}"
                     );
                 }
             }
-            Event::SwapPaneToConversation { conversation_id } => {
+            Event::SwapPaneToConversation { } => {
                 // Swap visibility instead of cloning so in-flight state in the
                 // target pane is preserved.
                 if group.ensure_hidden_child_agent_pane_for_conversation(*conversation_id, ctx) {
-                    group.swap_active_pane_to_conversation(pane_id, *conversation_id, ctx);
                 } else {
                     log::warn!(
                         "SwapPaneToConversation: failed to materialize conversation {conversation_id:?}"
                     );
                 }
             }
-            Event::OpenChildAgentInNewTab { conversation_id } => {
+            Event::OpenChildAgentInNewTab { } => {
                 // Pane group can't add tabs; forward to the workspace.
                 if group.ensure_hidden_child_agent_pane_for_conversation(*conversation_id, ctx) {
                     ctx.emit(pane_group::Event::OpenChildAgentInNewTab {
-                        conversation_id: *conversation_id,
+                        
                     });
                 } else {
                     log::warn!(
@@ -1125,7 +1046,7 @@ fn handle_terminal_view_event(
                     );
                 }
             }
-            Event::OpenChildAgentInNewPane { conversation_id } => {
+            Event::OpenChildAgentInNewPane { } => {
                 // Reuse the existing hidden child pane to preserve in-flight
                 // state and the live transcript instead of creating a new view.
                 if group.ensure_hidden_child_agent_pane_for_conversation(*conversation_id, ctx) {
@@ -1143,24 +1064,14 @@ fn handle_terminal_view_event(
                     );
                 }
             }
-            Event::StopAgentConversation { conversation_id } => {
-                stop_agent_conversation(group, *conversation_id, ctx);
+            Event::StopAgentConversation { } => {
             }
-            Event::KillAgentConversation { conversation_id } => {
+            Event::KillAgentConversation { } => {
                 let source_terminal_view_id = group
                     .terminal_view_from_pane_id(terminal_pane_id, ctx)
                     .map(|terminal_view| terminal_view.id());
-                kill_agent_conversation(group, source_terminal_view_id, *conversation_id, ctx);
             }
-            Event::StartAgentConversation(request) => {
-                dispatch_start_agent_conversation(
-                    group,
-                    pane_id,
-                    terminal_pane_id,
-                    request.clone(),
-                    ctx,
-                );
-            }
+            
             _ => {}
         }
     } else {

@@ -540,13 +540,6 @@ impl TabData {
         // Disable the item (rather than silently no-op) when the Manager does not yet have a
         // session id (e.g. during ViewPending / SharePending while the session is still setting up).
         let focused_session_view = self.pane_group.as_ref(ctx).focused_session_view(ctx);
-        let focused_session_status = focused_session_view.as_ref().map(|view| {
-            view.as_ref(ctx)
-                .model
-                .lock()
-                .shared_session_status()
-                .clone()
-        });
 
 
         menu_items
@@ -1296,8 +1289,6 @@ impl<'a> TabComponent<'a> {
         let terminal_view = tab.pane_group.as_ref(app).focused_session_view(app)?;
         let terminal_view_ref = terminal_view.as_ref(app);
         let is_long_running = terminal_view_ref.is_long_running();
-        let conversation =
-            BlocklistAIHistoryModel::as_ref(app).active_conversation(terminal_view_ref.id())?;
 
         // Show in-progress indicator when a shell command is running in the AgentView.
         // This matches vertical-tab behavior.
@@ -1376,7 +1367,6 @@ impl<'a> TabComponent<'a> {
             .as_ref(ctx)
             .focused_session_view(ctx)
             .map(|view| view.id())?;
-        let ai_history_model = BlocklistAIHistoryModel::as_ref(ctx);
         let conversation = ai_history_model.active_conversation(terminal_view_id)?;
 
         // Don't show tooltip for passive conversations

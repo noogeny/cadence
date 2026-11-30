@@ -1271,42 +1271,7 @@ impl LocalDiffStateModel {
             ));
             return;
         };
-        // AI title/body generation runs only for the create-PR stage when the
-        // caller asked for it (mirrors the daemon's gating).
-        let ai_client = (matches!(mode, CommitChainMode::CommitAndCreatePr)
-            && autogenerate_pr_content)
-            .then(|| ServerApiProvider::handle(ctx).as_ref(ctx).get_ai_client());
         let path_future = Self::interactive_path_future(ctx);
-        ctx.spawn(
-            async move {
-                let path_env = path_future.await;
-                git_actions::run_commit_chain(
-                    &repo_path,
-                    mode,
-                    &message,
-                    include_unstaged,
-                    &branch,
-                    ai_client.as_deref(),
-                    path_env.as_deref(),
-                )
-                .await
-            },
-            |me, result, ctx| {
-                let domain_result = match result {
-                    Ok((commits, upstream_ref, pr_info)) => {
-                        // Apply the delta for an immediate header refresh. Local
-                        // PR info is sourced from `GitRepoStatusModel`, so it is
-                        // not written to metadata here.
-                        me.apply_git_op_delta(commits, upstream_ref, ctx);
-                        Ok(pr_info)
-                    }
-                    Err(e) => Err(e.to_string()),
-                };
-                ctx.emit(DiffStateModelEvent::GitOpCompleted(
-                    GitOpResult::CommitChainCompleted(domain_result),
-                ));
-            },
-        );
     }
 
     /// Pushes `branch` (setting upstream) on the local working tree, applies
@@ -1354,26 +1319,7 @@ impl LocalDiffStateModel {
             )));
             return;
         };
-        let ai_client = autogenerate_content
-            .then(|| ServerApiProvider::handle(ctx).as_ref(ctx).get_ai_client());
         let path_future = Self::interactive_path_future(ctx);
-        ctx.spawn(
-            async move {
-                let path_env = path_future.await;
-                git_actions::create_pr(
-                    &repo_path,
-                    &branch,
-                    ai_client.as_deref(),
-                    path_env.as_deref(),
-                )
-                .await
-            },
-            |_me, result, ctx| {
-                ctx.emit(DiffStateModelEvent::GitOpCompleted(GitOpResult::PrCreated(
-                    result.map_err(|e| e.to_string()),
-                )));
-            },
-        );
     }
 
     /// Generates an AI commit message for the working tree and emits `CommitMessageGenerated`.
@@ -1389,23 +1335,6 @@ impl LocalDiffStateModel {
             )));
             return;
         };
-        let ai_client = ServerApiProvider::handle(ctx).as_ref(ctx).get_ai_client();
-        ctx.spawn(
-            async move {
-                git_actions::generate_commit_message(
-                    &repo_path,
-                    &branch_name,
-                    include_unstaged,
-                    ai_client.as_ref(),
-                )
-                .await
-            },
-            |_me, result, ctx| {
-                ctx.emit(DiffStateModelEvent::CommitMessageGenerated(
-                    result.map_err(|e| e.to_string()),
-                ));
-            },
-        );
     }
 
     /// Future resolving to the user's interactive-shell `PATH` (or `None`),

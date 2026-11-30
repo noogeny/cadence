@@ -237,14 +237,6 @@ pub trait SlashCommandDataSource {
             availability |= Availability::REPOSITORY;
         }
 
-        if !self
-            .state()
-            .cli_subagent_controller
-            .as_ref(ctx)
-            .is_agent_in_control()
-        {
-            availability |= Availability::NO_LRC_CONTROL;
-        }
 
         if UserWorkspaces::as_ref(ctx).is_codebase_context_enabled(ctx) {
             availability |= Availability::CODEBASE_CONTEXT;

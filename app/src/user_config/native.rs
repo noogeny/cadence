@@ -8,9 +8,9 @@ use repo_metadata::RepositoryUpdate;
 use warpui::{ModelContext, ModelHandle, SingletonEntity};
 
 use super::util::{
-    for_each_dir_entry, has_name, is_config_file, parse_model_config_dir_entry,
-    parse_multi_launch_config_dir_entry, parse_single_theme_dir_entry, parse_tab_config_dir_entry,
+    for_each_dir_entry, has_name, is_config_file, parse_multi_launch_config_dir_entry, parse_single_theme_dir_entry, parse_tab_config_dir_entry,
 };
+
 use super::{
     LAUNCH_CONFIG_COMMENT, WarpConfigUpdateEvent, custom_model_routers_dir, launch_configs_dir,
     tab_configs_dir, themes_dir,
@@ -54,17 +54,6 @@ impl super::WarpConfig {
             );
         }
         if FeatureFlag::CustomModelRouters.is_enabled() {
-            let _ = ctx.spawn(
-                async move { load_model_configs(&custom_model_routers_dir()) },
-                |me, (models, errors), ctx| {
-                    me.custom_model_routers = models;
-                    me.custom_model_router_errors = errors;
-                    ctx.emit(WarpConfigUpdateEvent::ModelConfigs);
-                    // Don't emit ModelConfigErrors on startup — like tab configs,
-                    // the error toast should only appear when the user saves a
-                    // file, not on app restart.
-                },
-            );
         }
         ctx.subscribe_to_model(
             &WarpManagedPathsWatcher::handle(ctx),
@@ -126,17 +115,6 @@ impl super::WarpConfig {
             && update_touches_dir(update, &custom_model_routers_dir())
         {
             let dir_path = custom_model_routers_dir();
-            let _ = ctx.spawn(
-                async move { load_model_configs(&dir_path) },
-                |me, (models, errors), ctx| {
-                    me.custom_model_routers = models;
-                    me.custom_model_router_errors = errors.clone();
-                    ctx.emit(WarpConfigUpdateEvent::ModelConfigs);
-                    if !errors.is_empty() {
-                        ctx.emit(WarpConfigUpdateEvent::ModelConfigErrors(errors));
-                    }
-                },
-            );
         }
 
         if FeatureFlag::SettingsFile.is_enabled()

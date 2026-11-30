@@ -1152,27 +1152,12 @@ impl TerminalModel {
         self.ordered_terminal_events_for_shared_session_tx = None;
     }
 
-    fn ai_metadata_to_protocol(metadata: &AgentInteractionMetadata) -> AICommandMetadata {
-        AICommandMetadata {
-            tool_call_id: metadata
-                .requested_command_action_id()
-                .map(|id| id.to_string())
-                .unwrap_or_default(),
-            // Any command with a long-running control state is considered agent-monitored.
-            is_agent_monitored: metadata.long_running_control_state().is_some(),
-        }
-    }
 
     pub fn set_write_to_pty_events_for_shared_session_tx(&mut self, tx: Sender<Vec<u8>>) {
         self.write_to_pty_events_for_shared_session_tx = Some(tx);
     }
 
     pub fn send_write_to_pty_events_for_shared_session(&mut self, bytes: Vec<u8>) {
-        if !FeatureFlag::SharedSessionWriteToLongRunningCommands.is_enabled()
-            || !self.shared_session_status().is_executor()
-        {
-            return;
-        }
 
         if let Some(tx) = &self.write_to_pty_events_for_shared_session_tx
             && let Err(e) = tx.try_send(bytes)
@@ -1319,7 +1304,6 @@ impl TerminalModel {
     // terminal model for the viewers so that we're guaranteed that
     // loading scrollback is the first thing that we do.
     pub fn load_shared_session_scrollback(&mut self, scrollback: &[SerializedBlock]) {
-        debug_assert!(self.shared_session_status().is_viewer());
 
         self.block_list_mut()
             .load_shared_session_scrollback(scrollback);
@@ -1330,7 +1314,6 @@ impl TerminalModel {
     }
 
     pub fn append_followup_shared_session_scrollback(&mut self, scrollback: &[SerializedBlock]) {
-        debug_assert!(self.shared_session_status().is_viewer());
 
         self.block_list_mut()
             .append_followup_shared_session_scrollback(scrollback);
@@ -1635,53 +1618,7 @@ impl TerminalModel {
         outcome
     }
 
-    /// Starts the execution for a command in a shared session (sharer or viewer).
-    pub fn start_command_execution_for_shared_session(
-        &mut self,
-        participant_id: ParticipantId,
-        agent_metadata: Option<AgentInteractionMetadata>,
-    ) -> StartCommandOutcome {
-        let outcome = self.start_command_execution_for_kind(CommandStartKind::SharedSession);
-        if !outcome.is_accepted() {
-            return outcome;
-        }
 
-        // If this command has AI metadata, attach it to the active block.
-        if let Some(ai_metadata) = &agent_metadata {
-            self.block_list
-                .active_block_mut()
-                .set_agent_interaction_mode(ai_metadata.clone());
-        }
-
-        // TODO (suraj): add participant ID to active block metadata.
-
-        // If this is a sharer, send an event to indicate the start of the command execution
-        // along with the identity of the participant that ran the command.
-        if let Some(tx) = &self.ordered_terminal_events_for_shared_session_tx
-            && let Err(e) = tx.try_send(OrderedTerminalEventType::CommandExecutionStarted {
-                participant_id,
-                ai_metadata: agent_metadata.as_ref().map(Self::ai_metadata_to_protocol),
-            })
-        {
-            log::warn!("Failed to send OrderedTerminalEventType::CommandExecutionStarted: {e}");
-        }
-        outcome
-    }
-
-    /// Starts the command execution (per `Self::start_command_execution`) and additionally sets
-    /// the given `ai_metadata` on the active block.
-    pub fn start_command_execution_with_ai_metadata(
-        &mut self,
-        agent_metadata: AgentInteractionMetadata,
-    ) -> StartCommandOutcome {
-        let outcome = self.start_command_execution_for_kind(CommandStartKind::UserOrQueued);
-        if outcome.is_accepted() {
-            self.block_list
-                .active_block_mut()
-                .set_agent_interaction_mode(agent_metadata);
-        }
-        outcome
-    }
 
     pub(in crate::terminal) fn start_in_band_command_execution(&mut self) -> StartCommandOutcome {
         self.start_command_execution_for_kind(CommandStartKind::InBand)
@@ -2020,11 +1957,7 @@ impl TerminalModel {
             // - Sharers skip reflow when honoring a viewer's reported size
             //   (the viewer's smaller size is transient and shouldn't reshape history).
             let update_old_blocks = match size_update.update_reason {
-                SizeUpdateReason::SharerSizeChanged { .. }
-                    if self.shared_session_status().is_viewer() =>
-                {
-                    false
-                }
+                
                 SizeUpdateReason::ViewerSizeReported { .. } => false,
                 _ => true,
             };
@@ -2139,11 +2072,6 @@ impl TerminalModel {
 
     /// Sets whether any content within a grid that is "secret-like" should be obfuscated.
     pub fn set_obfuscate_secrets(&mut self, obfuscate_secrets: ObfuscateSecrets) {
-        // Secret obfuscation is forced off in shared sessions so changing
-        // the setting during a shared session should be a no-op (for this session).
-        if self.shared_session_status.is_sharer_or_viewer() {
-            return;
-        }
 
         self.obfuscate_secrets = obfuscate_secrets;
         self.alt_screen.set_obfuscate_secrets(obfuscate_secrets);
@@ -2158,12 +2086,6 @@ impl TerminalModel {
         &mut self,
         first_scrollback_block_index: BlockIndex,
     ) {
-        if !self.shared_session_status.is_sharer() {
-            log::warn!(
-                "Tried to disable secret obfuscation without being a shared session creator."
-            );
-            return;
-        }
 
         let setting = ObfuscateSecrets::No;
         self.obfuscate_secrets = setting;
@@ -2258,12 +2180,6 @@ impl TerminalModel {
             },
             self.block_list.active_block_index(),
         );
-        let was_entered_during_agent_requested_command =
-            completed_block_index.is_some_and(|index| {
-                self.block_list
-                    .block_at(index)
-                    .is_some_and(|block| block.agent_interaction_metadata().is_some())
-            });
         if was_entered_during_agent_requested_command {
             return None;
         }
@@ -3244,20 +3160,6 @@ impl ansi::Handler for TerminalModel {
         // Send a copy of the bytes to subscribers.
         self.event_proxy.send_pty_read_event(bytes);
 
-        // Send a copy of the bytes for the active shared session, if applicable.
-        // When processing a synchronized output frame, `on_finish_byte_processing` is called
-        // both when the frame is flushed and when we initially process the raw bytes (the ordering of the two
-        // depends on whether we receive the start and end markers in the same batch of bytes). We only want to send
-        // the raw bytes to viewers, not the flushed frame - they'll handle the synchronized output framing themselves.
-        if !input.is_synchronized_output_frame()
-            && self.shared_session_status().is_sharer()
-            && let Some(tx) = &self.ordered_terminal_events_for_shared_session_tx
-            && let Err(e) = tx.try_send(OrderedTerminalEventType::PtyBytesRead {
-                bytes: bytes.to_owned(),
-            })
-        {
-            log::warn!("Failed to send OrderedTerminalEventType::PtyBytesRead: {e}");
-        }
 
         delegate!(self.on_finish_byte_processing(input))
     }

@@ -69,7 +69,7 @@ impl HistoryItemIdentity {
     fn from_item(item: &AcceptHistoryItem) -> Self {
         match item {
             AcceptHistoryItem::Conversation {
-                conversation_id, ..
+                 ..
             } => Self::Conversation(*conversation_id),
             AcceptHistoryItem::Command { command, .. } => Self::Command(command.clone()),
             AcceptHistoryItem::AIPrompt { query_text } => Self::AIPrompt(query_text.clone()),
@@ -78,12 +78,7 @@ impl HistoryItemIdentity {
 
     fn matches(&self, item: &AcceptHistoryItem) -> bool {
         match (self, item) {
-            (
-                Self::Conversation(expected_id),
-                AcceptHistoryItem::Conversation {
-                    conversation_id, ..
-                },
-            ) => *expected_id == *conversation_id,
+            
             (Self::Command(expected_command), AcceptHistoryItem::Command { command, .. }) => {
                 expected_command == command
             }

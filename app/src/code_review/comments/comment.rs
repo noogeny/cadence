@@ -144,24 +144,24 @@ impl From<AttachedReviewComment> for api::ReviewComment {
                     diff_content: content.content,
                     lines_added: content.lines_added.as_u32(),
                     lines_removed: content.lines_removed.as_u32(),
-                    current: val.head.to_owned().map(Into::into),
-                    base: val.base.map(Into::into),
+                    
+                    
                 })
             }
             AttachedReviewCommentTarget::File { absolute_file_path } => {
                 api::review_comment::CommentTarget::CommentedFile(
                     api::review_comment::CommentedFile {
                         file_path: absolute_file_path.display_path(),
-                        current: val.head.to_owned().map(Into::into),
-                        base: val.base.map(Into::into),
+                        
+                        
                     },
                 )
             }
             AttachedReviewCommentTarget::General => {
                 api::review_comment::CommentTarget::CommentedDiffset(
                     api::review_comment::CommentedDiffset {
-                        current: val.head.to_owned().map(Into::into),
-                        base: val.base.map(Into::into),
+                        
+                        
                     },
                 )
             }

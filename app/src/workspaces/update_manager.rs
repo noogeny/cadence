@@ -364,8 +364,6 @@ impl TeamUpdateManager {
             Ok(response) => {
                 let _ = response.pricing_info;
 
-                if let Some(availability) = response.metadata.ai_credit_availability {
-                }
 
                 let workspaces = response.metadata.workspaces;
                 let joinable_teams = response.metadata.joinable_teams;
@@ -478,8 +476,6 @@ impl TeamUpdateManager {
                 let joinable_teams = user_workspaces_access.joinable_teams;
                 let user_tier = user_workspaces_access.user_tier;
 
-                if let Some(availability) = user_workspaces_access.ai_credit_availability {
-                }
 
                 UserWorkspaces::handle(ctx).update(ctx, |user_workspaces, ctx| {
                     user_workspaces.set_user_tier(user_tier);

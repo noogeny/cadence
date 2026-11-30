@@ -73,7 +73,7 @@ impl PluginInstructionsBlock {
             instructions,
             is_remote_session,
             close_button,
-            step_code_handles,
+            
             should_hide: false,
             resolved_commands,
         }
@@ -128,25 +128,11 @@ impl View for PluginInstructionsBlock {
         content.add_child(subtitle);
 
         for (step_index, step) in self.instructions.steps.iter().enumerate() {
-            let handles = self
-                .step_code_handles
-                .get(step_index)
-                .cloned()
-                .unwrap_or_default();
             let command = self
                 .resolved_commands
                 .get(step_index)
                 .map(String::as_str)
                 .unwrap_or(step.command);
-            content.add_child(self.render_step(
-                step_index,
-                step.description,
-                command,
-                step.executable,
-                step.link,
-                handles,
-                app,
-            ));
         }
 
         for note in self.instructions.post_install_notes {

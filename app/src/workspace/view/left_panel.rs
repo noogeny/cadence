@@ -413,7 +413,7 @@ impl LeftPanelView {
             resizable_state_handle,
             mouse_state_handles: Default::default(),
             close_button_mouse_state: Default::default(),
-            conversation_list_view,
+            
             active_view: active_view_state::new(active_view),
             toolbelt_buttons,
             active_pane_group: None,
@@ -791,9 +791,6 @@ impl LeftPanelView {
                 );
             }
             ToolPanelView::ConversationListView => {
-                self.conversation_list_view.update(ctx, |view, ctx| {
-                    view.on_left_panel_focused(ctx);
-                });
             }
         }
     }
@@ -1116,9 +1113,6 @@ impl LeftPanelView {
         let is_available = self.active_view.get() == ToolPanelView::ConversationListView
             && self.active_view_availability(ctx) == ToolPanelAvailability::Available;
         let window_id = ctx.window_id();
-        let view_id = self.conversation_list_view.id();
-        let team_context_resolver =
-            UserWorkspaces::team_context_resolver(self.conversation_list_view.downgrade());
         AgentConversationsModel::handle(ctx).update(ctx, move |model, ctx| {
             if is_now_open && is_available {
                 model.register_view_open(window_id, view_id, team_context_resolver, ctx);

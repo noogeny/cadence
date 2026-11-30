@@ -150,7 +150,7 @@ impl AltScreenElement {
                 use_ligature_rendering: false,
                 hide_cursor_cell: false,
             },
-            presence_manager: None,
+            
             scroll_top,
             visible_lines: None,
             max_scroll_top: None,
@@ -453,11 +453,6 @@ impl AltScreenElement {
             delta.y().into_lines()
         };
 
-        // The alt screen can be vertically scrollable iff we're a shared session reader
-        // and our window is smaller than the sharer's.
-        if self.model.lock().shared_session_status().is_reader() {
-            ScrollableElement::scroll(self, delta.to_pixels(cell_height), ctx);
-        }
 
         ctx.dispatch_typed_action(TerminalAction::MaybeDismissToolTip {
             from_keybinding: false,

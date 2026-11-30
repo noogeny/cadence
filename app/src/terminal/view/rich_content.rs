@@ -137,19 +137,7 @@ impl RichContent {
         matches!(self.metadata, Some(RichContentMetadata::InitStep { .. }))
     }
 
-    pub fn init_step_kind(&self) -> Option<InitStepKind> {
-        match &self.metadata {
-            Some(RichContentMetadata::InitStep { step_kind, .. }) => Some(*step_kind),
-            _ => None,
-        }
-    }
 
-    pub fn init_step_block_handle(&self) -> Option<&ViewHandle<InitStepBlock>> {
-        match &self.metadata {
-            Some(RichContentMetadata::InitStep { block_handle, .. }) => Some(block_handle),
-            _ => None,
-        }
-    }
 
     pub fn ai_block_metadata(&self) -> Option<&AIBlockMetadata> {
         match &self.metadata {
@@ -181,8 +169,8 @@ pub enum RichContentMetadata {
     },
     UsageFooter,
     InitStep {
-        step_kind: InitStepKind,
-        block_handle: ViewHandle<InitStepBlock>,
+        
+        
     },
     InitEnvironment {
         block_handle: ViewHandle<InitEnvironmentBlock>,
@@ -246,7 +234,6 @@ impl TerminalView {
                     | RichContentMetadata::TerminalViewZeroState
             )
         );
-        let is_use_agent_footer = handle.id() == self.use_agent_footer.id();
 
         let (agent_view_conversation_id, should_hide) = if is_agent_view_scoped_terminal_content {
             (None, self.agent_view_controller.as_ref(ctx).is_active())
@@ -268,18 +255,9 @@ impl TerminalView {
             )
         };
         let is_agent_transcript_user_query = match &metadata {
-            Some(RichContentMetadata::AIBlock(AIBlockMetadata {
-                ai_block_handle, ..
-            })) => ai_block_handle.as_ref(ctx).has_user_input(ctx),
+            
             _ => false,
         };
-        let item = RichContentItem::new_with_agent_transcript_user_query(
-            content_type,
-            handle.id(),
-            agent_view_conversation_id,
-            should_hide,
-            is_agent_transcript_user_query,
-        );
 
         match position {
             RichContentInsertionPosition::Append {
@@ -314,7 +292,6 @@ impl TerminalView {
             }
         }
 
-        let mut rich_content = RichContent::new(handle, agent_view_conversation_id);
         if let Some(metadata) = metadata {
             rich_content = rich_content.with_metadata(metadata);
         }

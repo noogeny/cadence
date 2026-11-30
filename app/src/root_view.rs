@@ -329,10 +329,6 @@ pub fn init(app: &mut AppContext) {
         "root_view:open_conversation_viewer",
         open_conversation_viewer,
     );
-    app.add_action(
-        "root_view:open_cloud_conversation_in_existing_window",
-        RootView::open_cloud_conversation_in_existing_window,
-    );
 
     app.add_global_action("root_view:create_environment", create_environment);
     app.add_global_action(
@@ -699,7 +695,7 @@ fn open_from_restored(arg: &OpenFromRestoredArg, ctx: &mut AppContext) {
                                 global_resource_handles.clone(),
                                 NewWorkspaceSource::Restored {
                                     window_snapshot: window.clone(),
-                                    block_lists: app_state.block_lists.clone(),
+                                    
                                 },
                                 ctx,
                             );
@@ -739,7 +735,7 @@ fn open_from_restored(arg: &OpenFromRestoredArg, ctx: &mut AppContext) {
                                     global_resource_handles.clone(),
                                     NewWorkspaceSource::Restored {
                                         window_snapshot: window.clone(),
-                                        block_lists: app_state.block_lists.clone(),
+                                        
                                     },
                                     ctx,
                                 );
@@ -791,7 +787,7 @@ fn open_from_restored(arg: &OpenFromRestoredArg, ctx: &mut AppContext) {
                             global_resource_handles,
                             NewWorkspaceSource::Restored {
                                 window_snapshot: window.clone(),
-                                block_lists: app_state.block_lists.clone(),
+                                
                             },
                             ctx,
                         );
@@ -1671,15 +1667,6 @@ impl RootView {
         let window_id = ctx.window_id();
         if let AuthOnboardingState::Terminal(handle) = &self.auth_onboarding_state {
             handle.update(ctx, |view, ctx| {
-                view.add_tab_with_pane_layout(
-                    PanesLayout::SingleTerminal(Box::new(
-                        NewTerminalOptions::default()
-                            .with_initial_directory_opt(path_if_directory(path).map(Into::into)),
-                    )),
-                    Arc::new(HashMap::new()),
-                    None,
-                    ctx,
-                );
                 ctx.windows().show_window_and_focus_app(window_id);
                 ctx.notify();
             })
@@ -1723,12 +1710,6 @@ impl RootView {
             let repos = arg.repos.clone();
 
             handle.update(ctx, |workspace, ctx| {
-                workspace.add_tab_with_pane_layout(
-                    PanesLayout::SingleTerminal(Box::default()),
-                    Arc::new(HashMap::new()),
-                    None,
-                    ctx,
-                );
 
                 workspace
                     .active_tab_pane_group()
@@ -1768,12 +1749,6 @@ impl RootView {
         let repos = arg.repos.clone();
 
         handle.update(ctx, |workspace, ctx| {
-            workspace.add_tab_with_pane_layout(
-                PanesLayout::SingleTerminal(Box::default()),
-                Arc::new(HashMap::new()),
-                None,
-                ctx,
-            );
 
             workspace
                 .active_tab_pane_group()

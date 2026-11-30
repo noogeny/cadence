@@ -418,31 +418,7 @@ impl Input {
                 ctx.dispatch_typed_action(&TerminalAction::OpenAddRulePane);
             }
             SlashCommandKind::Agent | SlashCommandKind::New => {
-                // Without this, a fast `/agent` right after an ambient tombstone renders (before
-                // its async task fetch resolves) would fall through to `EnterAgentView` below and
-                // start a local conversation instead of the retained cloud one.
-                if self.block_submission_while_ambient_task_unresolved(
-                    self.ambient_agent_task_id(ctx),
-                    ctx,
-                ) {
-                    return true;
-                }
 
-                let needs_session_attachment = {
-                    let model = self.model.lock();
-                    matches!(
-                        resolve_ai_query_routing(
-                            self.terminal_view_id,
-                            self.ambient_agent_view_model(),
-                            &model,
-                            ctx,
-                        ),
-                        AIQueryRouting::LiveRemoteVm {
-                            is_executor: false,
-                            ..
-                        }
-                    )
-                };
                 if needs_session_attachment {
                     show_error_toast(
                         "Reopen the Oz session link in a new pane to send a query.".to_string(),
@@ -451,35 +427,6 @@ impl Input {
                     return true;
                 }
 
-                if !self
-                    .ai_context_model
-                    .as_ref(ctx)
-                    .can_start_new_conversation()
-                {
-                    self.ephemeral_message_model.update(ctx, |model, ctx| {
-                        let appearance = Appearance::handle(ctx).as_ref(ctx);
-                        let message = Message::from_text(
-                            "cannot start new conversation while terminal command is running",
-                        )
-                        .with_text_color(appearance.theme().ansi_fg_red());
-                    });
-                    return true;
-                }
-                // Keybindings can be triggered reflexively while users are already in an active
-                // conversation, so we gate only this path behind a second-press confirmation.
-                // Typed `/agent`/`/new` and slash-menu execution stay single-step by design.
-                if trigger.is_keybinding() && self.agent_view_controller.as_ref(ctx).is_active() {
-                    let should_start_new_conversation =
-                        self.agent_view_controller.update(ctx, |controller, ctx| {
-                            controller
-                                .should_start_new_conversation_for_keybinding(command.name, ctx)
-                        });
-                    if !should_start_new_conversation {
-                        // Keep the current input/conversation untouched on first press; only the
-                        // ephemeral confirmation prompt should change.
-                        return true;
-                    }
-                }
 
                 let prompt = argument.and_then(|argument| {
                     let trimmed = argument.trim();
@@ -492,7 +439,7 @@ impl Input {
 
                 ctx.emit(Event::EnterAgentView {
                     initial_prompt: prompt,
-                    conversation_id: None,
+                    
                     
                 });
             }
@@ -519,11 +466,6 @@ impl Input {
                         model.set_mode(InputSuggestionsMode::Closed, ctx);
                     });
                     self.clear_buffer_and_reset_undo_stack(ctx);
-                    if let Some(view) = self.cloud_mode_v2_history_menu_view.clone() {
-                        view.update(ctx, |v, ctx| {
-                            v.arm_initial_buffer_sync(ctx);
-                        });
-                    }
                     ctx.dispatch_typed_action_deferred(InputAction::OpenInlineHistoryMenu);
                     return true;
                 } else if FeatureFlag::AgentView.is_enabled() {
@@ -726,7 +668,6 @@ impl Input {
                     return true;
                 };
 
-                let action_model = self.ai_action_model.as_ref(ctx);
                 let conversation_text = conversation.export_to_markdown(Some(action_model));
 
                 ctx.clipboard()
@@ -742,10 +683,6 @@ impl Input {
                 });
             }
             SlashCommandKind::CopyDebuggingId => {
-                let conversation_id = self
-                    .ai_context_model
-                    .as_ref(ctx)
-                    .selected_conversation_id(ctx);
                 match debugging_payload {
                     Some(debugging_payload) => {
                         ctx.clipboard()
@@ -830,23 +767,10 @@ impl Input {
                 if !FeatureFlag::ListSkills.is_enabled() {
                     return false;
                 }
-                if self.is_cloud_mode_input_v2_composing(ctx) {
-                    return true;
-                }
                 // Open the skill selector menu for invocation - skill command will be inserted into buffer
                 self.open_invoke_skill_selector(ctx);
             }
             SlashCommandKind::Host => {
-                if !self.is_cloud_mode_input_v2_composing(ctx) {
-                    return false;
-                }
-                // Only open the host selector when a default host is configured.
-                if self
-                    .host_selector()
-                    .is_none_or(|h| !h.as_ref(ctx).has_default_host())
-                {
-                    return false;
-                }
                 self.suggestions_mode_model.update(ctx, |model, ctx| {
                     model.set_mode(InputSuggestionsMode::Closed, ctx);
                 });
@@ -855,11 +779,6 @@ impl Input {
                 return true;
             }
             SlashCommandKind::Harness => {
-                if !self.is_cloud_mode_input_v2_composing(ctx) {
-                    // Defensive: the command is registered only when the V2 flag is on and its
-                    // availability requires CLOUD_MODE_V2_COMPOSER, so this branch should be unreachable.
-                    return false;
-                }
                 self.suggestions_mode_model.update(ctx, |model, ctx| {
                     model.set_mode(InputSuggestionsMode::Closed, ctx);
                 });
@@ -868,9 +787,6 @@ impl Input {
                 return true;
             }
             SlashCommandKind::Environment => {
-                if !self.is_cloud_mode_input_v2_composing(ctx) {
-                    return false;
-                }
                 self.suggestions_mode_model.update(ctx, |model, ctx| {
                     model.set_mode(InputSuggestionsMode::Closed, ctx);
                 });
@@ -884,9 +800,6 @@ impl Input {
                         model.set_mode(InputSuggestionsMode::Closed, ctx);
                     });
                     self.clear_buffer_and_reset_undo_stack(ctx);
-                    self.agent_input_footer.update(ctx, |footer, ctx| {
-                        footer.open_v2_model_selector(ctx);
-                    });
                     return true;
                 } else if trigger.is_keybinding() {
                 } else {
@@ -917,15 +830,6 @@ impl Input {
                     || !FeatureFlag::HOARemoteControl.is_enabled()
                 {
                     return false;
-                }
-                if self
-                    .model
-                    .lock()
-                    .shared_session_status()
-                    .is_sharer_or_viewer()
-                {
-                    show_error_toast("Session is already being shared".to_owned(), ctx);
-                    return true;
                 }
                 ctx.emit(Event::StartRemoteControl);
             }
@@ -965,11 +869,9 @@ impl Input {
                     .filter(|argument| !argument.is_empty())
                     .map(str::to_owned);
                 if let Some(prompt) = prompt {
-                    // `/handoff query` auto-submits, same as `& query`.
-                    let attachments = self.collect_cloud_launch_attachments(ctx);
                     ctx.dispatch_typed_action_deferred(
                         WorkspaceAction::OpenLocalToCloudHandoffPane {
-                            launch: Some(launch),
+                            
                             environment_id: None,
                             
                         },
@@ -981,7 +883,7 @@ impl Input {
                     // launch and collects attachments.
                     ctx.dispatch_typed_action_deferred(
                         WorkspaceAction::OpenLocalToCloudHandoffPane {
-                            launch: None,
+                            
                             environment_id: None,
                             
                         },
@@ -1010,20 +912,14 @@ impl Input {
                 let destination =
                     ForkedConversationDestination::for_fork_trigger(trigger.is_cmd_or_ctrl_enter());
 
-                // Move any pending attachments out of the source input so they travel with the
-                // initial prompt into the forked pane and no longer linger on the original input.
-                // Only drain them when a non-empty prompt will actually be sent; the fork drops
-                // attachments when there is no initial prompt, which would silently discard them.
-                let initial_attachments =
-                    self.maybe_take_attachments_for_initial_prompt(argument, ctx);
 
                 ctx.dispatch_typed_action(&WorkspaceAction::ForkAIConversation {
-                    conversation_id,
+                    
                     fork_from_exchange: None,
                     summarize_after_fork: false,
                     summarization_prompt: None,
                     initial_prompt: argument.cloned(),
-                    initial_attachments,
+                    
                     destination,
                 });
             }
@@ -1045,32 +941,18 @@ impl Input {
                     return true;
                 };
 
-                if !conversation_is_cloud_oz_for_slash_command(conversation_id, ctx) {
-                    show_error_toast(
-                        "/continue-locally is only available for cloud Oz conversations".to_owned(),
-                        ctx,
-                    );
-                    return true;
-                }
 
                 let destination =
                     ForkedConversationDestination::for_fork_trigger(trigger.is_cmd_or_ctrl_enter());
 
-                // Move any pending attachments out of the source input so they travel with the
-                // initial prompt into the continued local pane and no longer linger on the
-                // original input. Only drain them when a non-empty prompt will actually be sent;
-                // the fork drops attachments when there is no initial prompt, which would
-                // silently discard them.
-                let initial_attachments =
-                    self.maybe_take_attachments_for_initial_prompt(argument, ctx);
 
                 ctx.dispatch_typed_action(&WorkspaceAction::ForkAIConversation {
-                    conversation_id,
+                    
                     fork_from_exchange: None,
                     summarize_after_fork: false,
                     summarization_prompt: None,
                     initial_prompt: argument.cloned(),
-                    initial_attachments,
+                    
                     destination,
                 });
             }
@@ -1091,12 +973,12 @@ impl Input {
                     ForkedConversationDestination::for_fork_trigger(trigger.is_cmd_or_ctrl_enter());
 
                 ctx.dispatch_typed_action(&WorkspaceAction::ForkAIConversation {
-                    conversation_id,
+                    
                     fork_from_exchange: None,
                     summarize_after_fork: true,
                     summarization_prompt: None,
                     initial_prompt: argument.cloned(),
-                    initial_attachments: vec![],
+                    
                     destination,
                 });
             }
@@ -1127,12 +1009,6 @@ impl Input {
                         report_error!("Queued /compact-and missing queued query id");
                         return true;
                     };
-                    self.execute_queued_compact_and(
-                        conversation_id,
-                        queued_query_id,
-                        argument.cloned(),
-                        ctx,
-                    );
                 } else {
                     let summarize = WorkspaceAction::SummarizeAIConversation {
                         prompt: None,
@@ -1166,9 +1042,6 @@ impl Input {
                     });
 
                 if should_queue {
-                    let attachments = self.ai_context_model.update(ctx, |context_model, ctx| {
-                        context_model.take_pending_attachments(ctx)
-                    });
                 } else {
                     // Not in progress: submit immediately as a regular (non-queued) user query so
                     // the live staging is sent and reset, rather than treated as a queued-row fire.
@@ -1225,18 +1098,7 @@ impl Input {
             });
         }
 
-        // If the command must be executed in AI mode, and we're not already in an agent view,
-        // enter the agent view.
-        if FeatureFlag::AgentView.is_enabled()
-            && command.auto_enter_ai_mode
-            && !self.agent_view_controller.as_ref(ctx).is_active()
-        {
-            self.agent_view_controller.update(ctx, |controller, ctx| {
-            });
-        }
 
-        let is_in_agent_view = FeatureFlag::AgentView.is_enabled()
-            && self.agent_view_controller.as_ref(ctx).is_active();
         record_static_slash_command_accepted(command.name, is_in_agent_view, ctx);
         true
     }
@@ -1285,11 +1147,7 @@ impl Input {
                     ctx,
                 )
             }
-            SlashCommandEntryState::SkillCommand(_)
-                if self.is_cloud_mode_input_v2_composing(ctx) =>
-            {
-                false
-            }
+            
             SlashCommandEntryState::SkillCommand(detected_skill) => {
                 let reference = detected_skill.reference.clone();
                 let user_query = detected_skill.argument.clone();
@@ -1304,9 +1162,6 @@ impl Input {
         &mut self,
         ctx: &mut ViewContext<Self>,
     ) -> bool {
-        if !self.is_cloud_mode_input_v2_composing(ctx) {
-            return false;
-        }
         let Some(view) = self.cloud_mode_v2_slash_commands_view.clone() else {
             return false;
         };
@@ -1370,11 +1225,7 @@ impl Input {
                     ctx,
                 )
             }
-            SlashCommandEntryState::SkillCommand(_)
-                if self.is_cloud_mode_input_v2_composing(ctx) =>
-            {
-                false
-            }
+            
             SlashCommandEntryState::SkillCommand(detected_skill) => {
                 let reference = detected_skill.reference.clone();
                 let user_query = detected_skill.argument.clone();

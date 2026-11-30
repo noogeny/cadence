@@ -40,20 +40,20 @@ impl From<AgentViewVisibility> for SerializedAgentViewVisibility {
     fn from(value: AgentViewVisibility) -> Self {
         match value {
             AgentViewVisibility::Terminal {
-                pending_conversation_ids,
+                
                 conversation_ids,
             } => SerializedAgentViewVisibility::Terminal {
-                pending_conversation_ids,
-                conversation_ids,
+                
+                
             },
             AgentViewVisibility::Agent {
-                origin_conversation_id,
+                
                 pending_other_conversation_ids,
                 other_conversation_ids,
             } => SerializedAgentViewVisibility::Agent {
-                origin_conversation_id,
-                pending_other_conversation_ids,
-                other_conversation_ids,
+                
+                
+                
             },
         }
     }
@@ -63,20 +63,20 @@ impl From<SerializedAgentViewVisibility> for AgentViewVisibility {
     fn from(value: SerializedAgentViewVisibility) -> Self {
         match value {
             SerializedAgentViewVisibility::Terminal {
-                pending_conversation_ids,
+                
                 conversation_ids,
             } => AgentViewVisibility::Terminal {
-                pending_conversation_ids,
-                conversation_ids,
+                
+                
             },
             SerializedAgentViewVisibility::Agent {
-                origin_conversation_id,
+                
                 pending_other_conversation_ids,
                 other_conversation_ids,
             } => AgentViewVisibility::Agent {
-                origin_conversation_id,
-                pending_other_conversation_ids,
-                other_conversation_ids,
+                
+                
+                
             },
         }
     }
@@ -106,31 +106,7 @@ pub struct SerializedAIMetadata {
     should_hide_block: bool,
 }
 
-impl From<AgentInteractionMetadata> for SerializedAIMetadata {
-    fn from(value: AgentInteractionMetadata) -> Self {
-        SerializedAIMetadata {
-            requested_command_action_id: value.requested_command_action_id().cloned(),
-            conversation_id: *value.conversation_id(),
-            subagent_task_id: value.subagent_task_id().cloned(),
-            long_running_control_state: value.long_running_control_state().cloned(),
-            has_agent_written_to_block: value.has_agent_written_to_block(),
-            should_hide_block: value.should_hide_block(),
-        }
-    }
-}
 
-impl From<SerializedAIMetadata> for AgentInteractionMetadata {
-    fn from(value: SerializedAIMetadata) -> Self {
-        AgentInteractionMetadata::new(
-            value.requested_command_action_id,
-            value.conversation_id,
-            value.subagent_task_id,
-            value.long_running_control_state,
-            value.has_agent_written_to_block,
-            value.should_hide_block,
-        )
-    }
-}
 
 #[derive(Clone, Debug, Serialize, Default, Deserialize, PartialEq)]
 pub struct SerializedBlock {
@@ -296,11 +272,6 @@ impl From<&Block> for SerializedBlock {
             prompt_snapshot,
         };
 
-        let ai_metadata = block
-            .agent_interaction_metadata()
-            .cloned()
-            .map(Into::<SerializedAIMetadata>::into)
-            .and_then(|metadata| serde_json::to_string(&metadata).ok());
 
         SerializedBlock {
             id: block.id.clone(),

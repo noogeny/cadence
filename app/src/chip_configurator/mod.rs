@@ -116,7 +116,7 @@ impl ControlItemRenderer {
 
     pub fn new_with_label_and_icon(label: String, icon: crate::ui_components::icons::Icon) -> Self {
         Self {
-            kind: None,
+            
             custom_label: Some(label),
             custom_icon: Some(icon),
             identifier: None,

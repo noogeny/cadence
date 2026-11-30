@@ -165,23 +165,6 @@ impl Input {
 
         // We don't show input command decorations in AI mode, but we keep slash command prefix highlighting.
         let buffer_text = self.editor.as_ref(ctx).buffer_text(ctx);
-        if self.ai_input_model.as_ref(ctx).is_ai_input_enabled()
-            || (FeatureFlag::AgentView.is_enabled()
-                && self
-                    .slash_command_model
-                    .as_ref(ctx)
-                    .state()
-                    .is_detected_command_or_skill())
-        {
-            self.clear_decorations(ctx);
-            self.apply_slash_command_prefix_highlighting(&buffer_text, ctx);
-            mode.command_decoration = false;
-
-            // Return early because there are no input background jobs to run.
-            if mode.no_jobs_to_run() {
-                return;
-            }
-        }
 
         match self.completion_session_context_or_empty_context(ctx) {
             CompletionSessionContext::Session(completion_context) => {
@@ -236,7 +219,6 @@ impl Input {
                     // No session context available (e.g., shared session viewer).
                     // Use a dedicated detection context that does not expose top-level commands.
                     let buffer_text = self.editor.as_ref(ctx).buffer_text(ctx);
-                    let ai_input_model = self.ai_input_model.clone();
                     ctx.spawn(
                         async move {
                             parse_current_commands_and_tokens(buffer_text, &detection_ctx).await

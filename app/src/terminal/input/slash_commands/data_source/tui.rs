@@ -5,7 +5,7 @@ use std::sync::Arc;
 use parking_lot::FairMutex;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity as _};
 
-use super::core::subscribe_to_shared_dependencies;
+
 use super::{
     InlineItem, SlashCommandDataSource, SlashCommandDataSourceState, UpdatedActiveCommands,
 };
@@ -42,13 +42,6 @@ pub struct TuiSlashCommandDataSource {
 
 impl TuiSlashCommandDataSource {
     pub fn new(args: TuiDataSourceArgs, ctx: &mut ModelContext<Self>) -> Self {
-        let TuiDataSourceArgs {
-            active_session,
-            cli_subagent_controller,
-            terminal_view_id,
-            terminal_model,
-            team_context_resolver,
-        } = args;
 
         subscribe_to_shared_dependencies(
             &active_session,
@@ -73,12 +66,7 @@ impl TuiSlashCommandDataSource {
         }
 
         let mut me = Self {
-            state: SlashCommandDataSourceState::new(
-                active_session,
-                cli_subagent_controller,
-                terminal_view_id,
-                team_context_resolver,
-            ),
+            
             terminal_model,
         };
         me.recompute_active_commands(ctx);

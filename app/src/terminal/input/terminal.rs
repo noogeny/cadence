@@ -224,9 +224,6 @@ impl Input {
                     if is_slash_commands && !should_render_below {
                         column.add_child(ChildView::new(&self.inline_slash_commands_view).finish());
                     } else if is_conversation_menu && !should_render_below {
-                        column.add_child(
-                            ChildView::new(&self.inline_conversation_menu_view).finish(),
-                        );
                     } else if FeatureFlag::ListSkills.is_enabled()
                         && is_skill_menu
                         && !should_render_below
@@ -235,19 +232,14 @@ impl Input {
                     } else if is_inline_history_menu && !should_render_below {
                         column.add_child(ChildView::new(&self.inline_history_menu_view).finish());
                     } else if is_repos_menu && !should_render_below {
-                        column.add_child(ChildView::new(&self.inline_repos_menu_view).finish());
                     }
                 }
 
-                column.add_children([ChildView::new(&self.agent_status_view).finish(), input]);
 
                 if !hide_menu {
                     if is_slash_commands && should_render_below {
                         column.add_child(ChildView::new(&self.inline_slash_commands_view).finish());
                     } else if is_conversation_menu && should_render_below {
-                        column.add_child(
-                            ChildView::new(&self.inline_conversation_menu_view).finish(),
-                        );
                     } else if FeatureFlag::ListSkills.is_enabled()
                         && is_skill_menu
                         && should_render_below
@@ -256,7 +248,6 @@ impl Input {
                     } else if is_inline_history_menu && should_render_below {
                         column.add_child(ChildView::new(&self.inline_history_menu_view).finish());
                     } else if is_repos_menu && should_render_below {
-                        column.add_child(ChildView::new(&self.inline_repos_menu_view).finish());
                     }
                 }
             }

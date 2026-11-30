@@ -69,7 +69,7 @@ impl AgentNotificationToastStack {
             | AgentManagementEvent::AllNotificationsMarkedRead => {
                 me.remove_dismissed_toasts(ctx);
             }
-            AgentManagementEvent::ConversationNeedsAttention { .. } => {}
+            
         });
 
         Self {

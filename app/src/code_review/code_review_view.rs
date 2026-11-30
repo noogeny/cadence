@@ -88,11 +88,11 @@ use crate::code_review::DiffSetScope;
 use crate::code_review::comments::{
     AttachedReviewCommentTarget, CommentId, ReviewCommentBatch, ReviewCommentBatchEvent,
 };
-use crate::code_review::context::convert_file_diffs_to_diffset_hunks;
+
 #[cfg(feature = "local_fs")]
 use crate::code_review::context::{
-    create_attachment_reference_and_key, register_diffset_attachment,
-};
+    create_attachment_reference_and_key, };
+
 use crate::code_review::diff_selector::{DiffSelector, DiffSelectorEvent, DiffTarget};
 use crate::code_review::diff_state::{
     DiffHunk, DiffLineType, DiffMode, DiffState, DiffStateModel, DiffStateModelEvent, DiffStats,
@@ -1733,15 +1733,13 @@ impl CodeReviewView {
                         me.update_review_comment(updated, ctx);
                     }
                 } else {
-                    let base = me.get_diff_base(ctx).ok();
-                    let head = me.get_current_head(ctx);
                     let new_comment = AttachedReviewComment {
                         id: CommentId::new(),
                         content: comment_text.clone(),
                         target: AttachedReviewCommentTarget::General,
                         last_update_time: chrono::Local::now(),
-                        base,
-                        head,
+                        
+                        
                         outdated: false,
                         origin: CommentOrigin::Native,
                     };
@@ -3176,14 +3174,6 @@ impl CodeReviewView {
                     );
                     return;
                 };
-                let base = self.get_diff_base(ctx).ok();
-                let head = self.get_current_head(ctx);
-                let comment_with_file_context = AttachedReviewComment::from_editor_review_comment(
-                    comment.clone(),
-                    file_location,
-                    base,
-                    head,
-                );
                 self.update_review_comment(comment_with_file_context, ctx);
                 ctx.notify();
             }
@@ -4026,7 +4016,6 @@ impl CodeReviewView {
             .repo_path()
             .and_then(LocalOrRemotePath::to_local_path)
             .map(|path| {
-                let has_steps = InitProjectModel::should_have_available_steps(path, app);
                 let is_terminal_in_correct_dir = self
                     .focused_terminal(app)
                     .and_then(|view| {
@@ -4159,10 +4148,9 @@ impl CodeReviewView {
         };
 
         let active_batch = ReviewCommentBatch::from_comments(active_comments);
-        let diff_set = self.collect_diff_set(&active_batch);
 
         ctx.emit(CodeReviewViewEvent::SubmitReviewComments {
-            comments: agent_comment_batch,
+            
             repo_path,
         });
     }
@@ -5596,8 +5584,6 @@ impl CodeReviewView {
             terminal_view.update(ctx, |terminal_view, ctx| {
                 terminal_view.input().update(ctx, |input, ctx| {
                     input.append_to_buffer(&location, ctx);
-                    // Ensure agent mode for AI features
-                    input.ensure_agent_mode_for_ai_features(true, None, ctx);
                 });
             });
         }
@@ -5654,9 +5640,6 @@ impl CodeReviewView {
                     };
                     let file_diffs =
                         convert_file_diffs_to_diffset_hunks(files_to_process.into_iter());
-                    let routing = terminal_view.update(ctx, |tv, ctx| {
-                        tv.send_diff_context_to_cli_agent_or_rich_input(&file_diffs, ctx)
-                    });
                     let destination = match routing {
                         Some(CliAgentRouting::RichInput) => CodeReviewContextDestination::RichInput,
                         _ => CodeReviewContextDestination::Pty,
@@ -5707,15 +5690,6 @@ impl CodeReviewView {
                 // Use the shared function to convert diff data with relative paths
                 let file_diffs = convert_file_diffs_to_diffset_hunks(files_to_process.into_iter());
 
-                let base = match self.get_diff_base(ctx) {
-                    Ok(base) => base,
-                    Err(err) => {
-                        report_error!(err.context(
-                            "CodeReviewView could not find diff base when attaching diff as context"
-                        ));
-                        return;
-                    }
-                };
 
                 // Create attachment reference and key based on scope
                 let main_branch_name = self.diff_state_model.as_ref(ctx).get_main_branch_name(ctx);
@@ -5729,31 +5703,9 @@ impl CodeReviewView {
                 terminal_view.update(ctx, |terminal_view, ctx| {
                     terminal_view.input().update(ctx, |input, ctx| {
                         input.append_to_buffer(&format!("{attachment_reference} "), ctx);
-                        input.ensure_agent_mode_for_ai_features(true, None, ctx);
                     });
                 });
 
-                // Register the DiffSet attachment in the terminal view's AI context model.
-                let current = self.get_current_head(ctx);
-                terminal_view.update(ctx, |terminal_view, ctx| {
-                    register_diffset_attachment(
-                        terminal_view.ai_context_model(),
-                        attachment_key,
-                        file_diffs,
-                        current,
-                        base,
-                        ctx,
-                    );
-
-                    // Enter agent view if enabled and not already active
-                    if FeatureFlag::AgentView.is_enabled()
-                        && !terminal_view
-                            .agent_view_controller()
-                            .as_ref(ctx)
-                            .is_active()
-                    {
-                    }
-                });
             }
         }
     }
@@ -5858,7 +5810,6 @@ impl CodeReviewView {
                 terminal_view.update(ctx, |terminal_view, ctx| {
                     terminal_view.input().update(ctx, |input, ctx| {
                         input.append_to_buffer(&format!("{attachment_reference} "), ctx);
-                        input.ensure_agent_mode_for_ai_features(true, None, ctx);
                     });
                 });
 
@@ -5890,23 +5841,6 @@ impl CodeReviewView {
                 };
 
 
-                // Register the attachment with the terminal's AI controller using the new key format
-                terminal_view.update(ctx, |terminal_view, ctx| {
-                    terminal_view
-                        .ai_context_model()
-                        .update(ctx, |context_model, _| {
-                            context_model.register_diff_hunk_attachment(diff_hunk_key, attachment);
-                        });
-
-                    // Enter agent view if enabled and not already active
-                    if FeatureFlag::AgentView.is_enabled()
-                        && !terminal_view
-                            .agent_view_controller()
-                            .as_ref(ctx)
-                            .is_active()
-                    {
-                    }
-                });
             }
         }
     }

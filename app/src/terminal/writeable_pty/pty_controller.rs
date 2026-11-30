@@ -614,7 +614,7 @@ impl<T: EventLoopSender> PtyController<T> {
                 on_write_fn,
                 Some(shell_type),
             ),
-            PtyWrite::AgentInput { bytes, mode } => {
+            PtyWrite::AgentInput { bytes, } => {
                 let decorated_bytes =
                     mode.decorate_bytes(bytes.into_owned(), self.is_bracketed_paste_enabled);
                 (decorated_bytes.into(), false, None, None)

@@ -228,11 +228,11 @@ impl SearchItem for InlineHistoryItem {
     fn accept_result(&self) -> Self::Action {
         match &self.item_type {
             HistoryItemType::Conversation {
-                conversation_id,
+                
                 title,
                 ..
             } => AcceptHistoryItem::Conversation {
-                conversation_id: *conversation_id,
+                
                 title: title.clone(),
             },
             HistoryItemType::Command { command } => AcceptHistoryItem::Command {

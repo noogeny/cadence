@@ -60,7 +60,7 @@ impl DataSourceStore {
 
             launch_config_data_source,
             new_session_data_source,
-            all_conversation_data_source,
+            
             repo_data_source,
             tabs_data_source: None,
         }
@@ -123,10 +123,6 @@ impl DataSourceStore {
 
             // Add conversation search if AI is enabled
             if AISettings::as_ref(ctx).is_any_ai_enabled(ctx) {
-                mixer.add_sync_source(
-                    self.all_conversation_data_source.clone(),
-                    HashSet::from([QueryFilter::Conversations]),
-                );
             }
 
             mixer.add_sync_source(
@@ -247,7 +243,7 @@ impl DataSourceStore {
                 // For now, return None as projects aren't expected in the regular command palette.
                 None
             }
-            ItemSummary::Conversation { id } => conversations::DataSource::query_result(id, app),
+            ItemSummary::Conversation { } => conversations::DataSource::query_result(id, app),
 
             ItemSummary::NewConversation => {
                 // The new conversation item should not show up in the recent command list,

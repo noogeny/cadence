@@ -1192,13 +1192,13 @@ impl From<&TeamAiAutonomySettings> for AiAutonomySettings {
         }
 
         Self {
-            apply_code_diffs_setting: team.apply_code_diffs.value,
-            read_files_setting: team.read_files.value,
+            
+            
             read_files_allowlist: override_list(
                 &team.read_files_allowlist,
                 ToPathBufs::to_path_bufs,
             ),
-            execute_commands_setting: team.execute_commands.value,
+            
             execute_commands_allowlist: override_list(
                 &team.execute_commands_allowlist,
                 ToAgentModeCommandExecutionPredicates::to_predicates,
@@ -1207,8 +1207,8 @@ impl From<&TeamAiAutonomySettings> for AiAutonomySettings {
                 &team.execute_commands_denylist,
                 ToAgentModeCommandExecutionPredicates::to_predicates,
             ),
-            write_to_pty_setting: team.write_to_pty.value,
-            computer_use_setting: team.computer_use.value,
+            
+            
         }
     }
 }

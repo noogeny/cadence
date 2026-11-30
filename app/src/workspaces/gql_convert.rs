@@ -166,7 +166,7 @@ impl From<GqlTeamByoSettings> for TeamByoSettings {
 impl From<GqlByoFirstPartyKey> for ByoFirstPartyKey {
     fn from(gql_key: GqlByoFirstPartyKey) -> ByoFirstPartyKey {
         Self {
-            provider: gql_key.provider.into(),
+            
             credential_uid: gql_key.credential_uid.into_inner(),
         }
     }
@@ -874,7 +874,7 @@ impl From<warp_graphql::workspace::LlmSettings> for LlmSettings {
         }
         Self {
             enabled: gql_settings.enabled,
-            host_configs,
+            
         }
     }
 }
@@ -931,22 +931,13 @@ impl From<GqlWorkspaceSettings> for WorkspaceSettings {
             is_invite_link_enabled: gql_workspace_settings.is_invite_link_enabled,
             is_discoverable: gql_workspace_settings.is_discoverable,
             ai_autonomy_settings: AiAutonomySettings {
-                apply_code_diffs_setting: gql_workspace_settings
-                    .ai_autonomy_settings
-                    .apply_code_diffs_setting
-                    .and_then(convert_gql_ai_autonomy_value_to_action_permission),
-                read_files_setting: gql_workspace_settings
-                    .ai_autonomy_settings
-                    .read_files_setting
-                    .and_then(convert_gql_ai_autonomy_value_to_action_permission),
+                
+                
                 read_files_allowlist: gql_workspace_settings
                     .ai_autonomy_settings
                     .read_files_allowlist
                     .map(|allowlist| allowlist.to_path_bufs()),
-                execute_commands_setting: gql_workspace_settings
-                    .ai_autonomy_settings
-                    .execute_commands_setting
-                    .and_then(convert_gql_ai_autonomy_value_to_action_permission),
+                
                 execute_commands_allowlist: gql_workspace_settings
                     .ai_autonomy_settings
                     .execute_commands_allowlist
@@ -955,14 +946,8 @@ impl From<GqlWorkspaceSettings> for WorkspaceSettings {
                     .ai_autonomy_settings
                     .execute_commands_denylist
                     .map(|denylist| denylist.to_predicates()),
-                write_to_pty_setting: gql_workspace_settings
-                    .ai_autonomy_settings
-                    .write_to_pty_setting
-                    .and_then(convert_gql_write_to_pty_autonomy_value_to_write_to_pty_permission),
-                computer_use_setting: gql_workspace_settings
-                    .ai_autonomy_settings
-                    .computer_use_setting
-                    .and_then(convert_gql_computer_use_autonomy_value_to_computer_use_permission),
+                
+                
             },
             usage_based_pricing_settings: UsageBasedPricingSettings {
                 enabled: gql_workspace_settings.usage_based_pricing_settings.enabled,
@@ -1084,60 +1069,12 @@ impl From<GqlTeamSettings> for TeamSettings {
                 },
             },
             ai_autonomy: TeamAiAutonomySettings {
-                apply_code_diffs: EnforceableSetting {
-                    value: convert_gql_ai_autonomy_value_to_action_permission(
-                        gql_team_settings.ai_autonomy.apply_code_diffs.value,
-                    ),
-                    is_enforced_by_workspace: gql_team_settings
-                        .ai_autonomy
-                        .apply_code_diffs
-                        .is_enforced_by_workspace,
-                },
-                read_files: EnforceableSetting {
-                    value: convert_gql_ai_autonomy_value_to_action_permission(
-                        gql_team_settings.ai_autonomy.read_files.value,
-                    ),
-                    is_enforced_by_workspace: gql_team_settings
-                        .ai_autonomy
-                        .read_files
-                        .is_enforced_by_workspace,
-                },
-                create_plans: EnforceableSetting {
-                    value: convert_gql_ai_autonomy_value_to_action_permission(
-                        gql_team_settings.ai_autonomy.create_plans.value,
-                    ),
-                    is_enforced_by_workspace: gql_team_settings
-                        .ai_autonomy
-                        .create_plans
-                        .is_enforced_by_workspace,
-                },
-                execute_commands: EnforceableSetting {
-                    value: convert_gql_ai_autonomy_value_to_action_permission(
-                        gql_team_settings.ai_autonomy.execute_commands.value,
-                    ),
-                    is_enforced_by_workspace: gql_team_settings
-                        .ai_autonomy
-                        .execute_commands
-                        .is_enforced_by_workspace,
-                },
-                write_to_pty: EnforceableSetting {
-                    value: convert_gql_write_to_pty_autonomy_value_to_write_to_pty_permission(
-                        gql_team_settings.ai_autonomy.write_to_pty.value,
-                    ),
-                    is_enforced_by_workspace: gql_team_settings
-                        .ai_autonomy
-                        .write_to_pty
-                        .is_enforced_by_workspace,
-                },
-                computer_use: EnforceableSetting {
-                    value: convert_gql_computer_use_autonomy_value_to_computer_use_permission(
-                        gql_team_settings.ai_autonomy.computer_use.value,
-                    ),
-                    is_enforced_by_workspace: gql_team_settings
-                        .ai_autonomy
-                        .computer_use
-                        .is_enforced_by_workspace,
-                },
+                
+                
+                
+                
+                
+                
                 read_files_allowlist: split_string_list(
                     gql_team_settings.ai_autonomy.read_files_allowlist,
                 ),
@@ -1267,7 +1204,7 @@ impl Team {
             // Team-effective settings come from the team payload, not from a
             // clone of the workspace settings.
             settings: team_settings_from_gql(gql_team.settings),
-            feature_model_choice: feature_model_choice_from_gql(gql_team.feature_model_choice),
+            
             is_eligible_for_discovery: gql_workspace.is_eligible_for_discovery,
             has_billing_history: gql_workspace.has_billing_history,
             visibility: gql_team.visibility.into(),
@@ -1310,9 +1247,7 @@ impl From<GqlWorkspace> for Workspace {
                 .map(convert_billing_cycle_usage),
             has_billing_history: gql_workspace.has_billing_history,
             settings: gql_workspace.settings.clone().into(),
-            feature_model_choice: feature_model_choice_from_gql(
-                gql_workspace.feature_model_choice.clone(),
-            ),
+            
             invite_link_domain_restrictions: gql_workspace
                 .invite_link_domain_restrictions
                 .clone()
@@ -1387,7 +1322,7 @@ pub fn workspaces_metadata_response_from_gql(
     WorkspacesMetadataResponse {
         workspaces,
         joinable_teams,
-        ai_credit_availability: Some(gql_user.ai_credit_availability.into()),
+        
         user_tier,
     }
 }
