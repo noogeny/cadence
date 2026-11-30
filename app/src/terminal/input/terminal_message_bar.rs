@@ -120,9 +120,7 @@ pub struct TerminalMessageArgs<'a> {
 
 impl<'a> TerminalMessageArgs<'a> {
     fn is_input_ai_detected(&self) -> bool {
-        !self.current_input.is_empty()
-            && self.input_model.is_ai_input_enabled()
-            && !self.input_model.is_input_type_locked()
+        false
     }
 }
 

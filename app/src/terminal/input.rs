@@ -2957,14 +2957,7 @@ impl Input {
         let is_powershell_with_nld_enabled = self.editor.as_ref(ctx).shell_family()
             == Some(ShellFamily::PowerShell)
             && AISettings::as_ref(ctx).is_ai_autodetection_enabled(ctx);
-        *edit_origin == EditOrigin::UserTyped
-            && AISettings::as_ref(ctx).is_ampersand_handoff_enabled(ctx)
-            && !is_powershell_with_nld_enabled
-            && FeatureFlag::AgentView.is_enabled()
-            && self.agent_view_controller.as_ref(ctx).is_fullscreen()
-            && !is_cloud
-            && !CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id)
-            && self.prefix_mode(ctx) == InputPrefixMode::None
+        false
     }
 
     fn maybe_activate_cloud_handoff_prefix(
@@ -4377,7 +4370,7 @@ impl Input {
 
         // We also return true for shared session executors since they're able to view the history
         // of a shared session without yet being hooked up to the history model.
-        is_bootstrapped && (is_history_queryable || model.shared_session_status().is_executor())
+        is_bootstrapped && (is_history_queryable )
     }
 
     /// Returns enum indicating if we can execute a command in the active session.
@@ -5556,14 +5549,8 @@ impl Input {
             });
         } else {
             if FeatureFlag::AgentView.is_enabled()
-                && !self.agent_view_controller.as_ref(ctx).is_fullscreen()
-            {
-                if self.ai_input_model.as_ref(ctx).is_ai_input_enabled() {
-                    // This implies the contents of the terminal input are autodetected as an agent
-                    // prompt; overrides the autodetection by explicitly setting input mode back to
-                    // terminal.
-                    self.set_input_mode_terminal(false, ctx);
-                }
+                {
+                
             } else {
                 self.set_input_mode_natural_language_detection(ctx);
             }
@@ -6310,21 +6297,12 @@ impl Input {
                         EditOrigin::UserInitiated
                         | EditOrigin::UserTyped
                         | EditOrigin::SyncedTerminalInput => {
-                            !is_inline_menu_open
-                                && self
-                                    .ai_input_model
-                                    .as_ref(ctx)
-                                    .should_run_input_autodetection(ctx)
+                            false
                         }
                         // Remote edits from shared session viewers should trigger autodetection
                         // on the sharer's side, so that the sharer's input mode adjusts as viewers type.
                         EditOrigin::RemoteEdit => {
-                            !is_inline_menu_open
-                                && is_sharer
-                                && self
-                                    .ai_input_model
-                                    .as_ref(ctx)
-                                    .should_run_input_autodetection(ctx)
+                            false
                         }
                         // System edits should never trigger autodetection.
                         EditOrigin::SystemEdit => false,
@@ -6844,13 +6822,7 @@ impl Input {
                 });
             }
             EditorEvent::DeleteAllLeft => {
-                if self.ai_input_model.as_ref(ctx).is_input_type_locked() {
-                    let is_cli_agent_input_open =
-                        CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id);
-                    if is_agent_view_fullscreen || is_cli_agent_input_open {
-                        self.exit_shell_mode_to_ai(ctx);
-                    }
-                }
+                
             }
             EditorEvent::CmdUpOnFirstRow => ctx.emit(Event::SelectRecentBlocks { count: 1 }),
             EditorEvent::Copy => ctx.emit(Event::Copy),
@@ -7565,8 +7537,7 @@ impl Input {
         let buffer_text = editor.buffer_text(ctx);
 
         self.is_completions_while_typing_turned_on(ctx)
-            && (!self.ai_input_model.as_ref(ctx).is_ai_input_enabled()
-                || should_show_completions_in_ai_input(&buffer_text))
+            && (true)
             && buffer_text.len() >= MIN_BUFFER_LEN_TO_SHOW_COMPLETIONS_WHILE_TYPING
             && self.is_cursor_in_valid_position_for_completions_while_typing(ctx)
     }
@@ -8901,26 +8872,10 @@ impl Input {
         } else if self.suggestions_mode_model.as_ref(ctx).is_plan_menu() {
             return;
         } else if self.suggestions_mode_model.as_ref(ctx).is_slash_commands() {
-            if self.is_cloud_mode_input_v2_composing(ctx) {
-                if let Some(view) = self.cloud_mode_v2_slash_commands_view.clone() {
-                    view.update(ctx, |view, ctx| {
-                        view.accept_selected_item(false, ctx);
-                    });
-                }
-            } else {
+            {
                 self.inline_slash_commands_view.update(ctx, |view, ctx| {
                     view.accept_selected_item(false, ctx);
                 });
-            }
-            return;
-        } else if self
-            .queued_prompts_panel
-            .as_ref()
-            .is_some_and(|panel| panel.as_ref(ctx).enter_sends_queued_prompt(ctx))
-        {
-            if let (Some(conversation_id), Some((query_id, text, is_command))) =
-                (conversation_id, top_row)
-            {
             }
             return;
         } else if self.maybe_launch_cloud_handoff_request(ctx)
@@ -8946,12 +8901,6 @@ impl Input {
             self.input_suggestions.update(ctx, |suggestions, ctx| {
                 suggestions.confirm(ctx);
             });
-        } else if FeatureFlag::AgentMode.is_enabled()
-            && AISettings::as_ref(ctx).is_any_ai_enabled(ctx)
-            && (self.ai_input_model.as_ref(ctx).is_ai_input_enabled()
-                || self.is_cloud_mode_input_v2_composing(ctx))
-        {
-
         } else {
             let command = self.get_command(ctx);
             if !self.try_execute_command(&command, ctx) {
@@ -9409,9 +9358,7 @@ impl Input {
         // - long-running commands with an agent tagged in or in control.
         // - local -> cloud handoff prompts (these must be agent mode prompts)
         let terminal_model = self.model.lock();
-        let active_block = terminal_model.block_list().active_block();
-        terminal_model.shared_session_status().is_reader()
-            || active_block.is_agent_in_control_or_tagged_in()
+        let active_block = terminal_model.block_list().active_block(); active_block.is_agent_in_control_or_tagged_in()
             || self.prefix_mode(ctx) == InputPrefixMode::CloudHandoff
     }
 
@@ -10275,9 +10222,7 @@ impl Input {
 
     /// Returns whether the buffer contains any attachment patterns (blocks, drive objects, or diffs).
     /// These patterns indicate the user is referencing context that requires AI mode.
-    fn buffer_contains_attachment_patterns(buffer_text: &str) -> bool {
-        BLOCK_CONTEXT_ATTACHMENT_REGEX.is_match(buffer_text)
-            || DRIVE_OBJECT_ATTACHMENT_REGEX.is_match(buffer_text)
+    fn buffer_contains_attachment_patterns(buffer_text: &str) -> bool { DRIVE_OBJECT_ATTACHMENT_REGEX.is_match(buffer_text)
             || DIFF_HUNK_ATTACHMENT_REGEX.is_match(buffer_text)
     }
 
@@ -10661,7 +10606,6 @@ impl View for Input {
         if FeatureFlag::CloudMode.is_enabled() && should_show_status_footer {
             self.render_ambient_agent_status_footer(app)
         } else if FeatureFlag::AgentView.is_enabled()
-            && !self.agent_view_controller.as_ref(app).is_active()
             && !should_render_ps1_prompt(&self.model.lock(), app)
         {
             self.render_terminal_input(app)

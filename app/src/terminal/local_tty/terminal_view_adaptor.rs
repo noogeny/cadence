@@ -100,7 +100,7 @@ fn accept_agent_prompt(
     // with an explicit unavailable origin and falls back to `prompt` + `attachments`.
     let base = match request.user_query_b64.as_deref() {
         Some(encoded) => BaseUserQuery::decode_b64(encoded)
-            .unwrap_or_else(|| BaseUserQuery::unattributed("user_query_unavailable")),
+            .unwrap_or_else(),
         None => {
             let profile =
                 presence.and_then(|presence| presence.participant_profile(&participant_id));

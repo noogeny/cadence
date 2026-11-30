@@ -2593,9 +2593,7 @@ impl BlockListElement {
                     ctx,
                     terminal_view_id,
                     cursor_hint_text,
-                    if block.is_agent_in_control() {
-                        ai_brand_color(&block_grid_params.grid_render_params.warp_theme)
-                    } else {
+                    {
                         block_grid_params
                             .grid_render_params
                             .warp_theme

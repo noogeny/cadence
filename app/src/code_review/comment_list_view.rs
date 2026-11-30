@@ -915,8 +915,7 @@ impl CommentListView {
             ReviewDestination::Warp => {
                 let user_workspaces = UserWorkspaces::as_ref(ctx);
                 let scope = user_workspaces.team_context(&self.view_handle, ctx);
-                AIRequestUsageModel::as_ref(ctx).has_any_ai_remaining(&scope, ctx)
-                    && has_sendable_comments
+                false
             }
         }
     }

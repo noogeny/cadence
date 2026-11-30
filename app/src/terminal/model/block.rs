@@ -1155,8 +1155,7 @@ impl Block {
                 .as_ref()
                 .is_some_and(|metadata| metadata.should_hide_block)
             || (self.is_for_in_band_command && !self.show_in_band_command_blocks)
-            || self.interaction_mode.should_hide_block()
-    }
+            }
 
     pub fn is_hidden(&self) -> bool {
         self.hidden
@@ -2578,8 +2577,7 @@ impl Block {
     pub fn can_be_ai_context(&self, transcript_scope: &TranscriptScope) -> bool {
         self.is_visible(transcript_scope)
             && !self.is_in_band_command_block()
-            && !self.is_agent_monitoring()
-    }
+            }
 
     pub fn estimated_heap_usage_bytes(&self) -> usize {
         // For now, we're only factoring in heap allocations in grids, and not

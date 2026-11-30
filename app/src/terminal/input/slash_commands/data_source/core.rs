@@ -340,10 +340,7 @@ pub trait SlashCommandDataSource {
     /// There is always an active conversation in the agent view.
     fn has_active_conversation(&self, is_agent_view_active: bool, ctx: &AppContext) -> bool {
         is_agent_view_active
-            || crate::ai::blocklist::BlocklistAIHistoryModel::as_ref(ctx)
-                .active_conversation(self.terminal_view_id())
-                .is_some()
-    }
+            }
 
     /// Returns `true` if the CLI agent rich input is currently open for this terminal.
     fn is_cli_agent_input_open(&self, ctx: &AppContext) -> bool {
