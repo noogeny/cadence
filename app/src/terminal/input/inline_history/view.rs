@@ -79,7 +79,7 @@ impl InlineHistoryMenuView {
         ctx: &mut ViewContext<Self>,
     ) -> Self {
         let data_source =
-            ctx.add_model(|_| InlineHistoryMenuDataSource::new(terminal_view_id, active_session));
+            ctx.add_model(|_| InlineHistoryMenuDataSource::new(active_session));
 
         let mixer = ctx.add_model(|ctx| {
             let mut mixer = SearchMixer::<AcceptHistoryItem>::new();

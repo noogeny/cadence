@@ -15,7 +15,6 @@ use crate::terminal::model::session::{Session, SessionId};
 use crate::util::dedupe_from_last;
 
 mod up_arrow;
-pub use up_arrow::UpArrowHistoryConfig;
 
 /// Data model for a history command persisted to sqlite, used as an intermediate representation
 /// between the sqlite schema (sqlite::model::Command) and the [`History`] model.
@@ -187,16 +186,6 @@ pub struct HistoryEntry {
     pub is_agent_executed: bool,
 }
 
-fn serialized_block_is_agent_executed(block: &SerializedBlock) -> bool {
-    let Some(ai_metadata) = block.ai_metadata.as_ref() else {
-        return false;
-    };
-
-    serde_json::from_str::<SerializedAIMetadata>(ai_metadata)
-        .ok()
-        .map(AgentInteractionMetadata::from)
-        .is_some_and(|metadata| metadata.requested_command_action_id().is_some())
-}
 
 impl HistoryEntry {
     pub fn command_only<S: Into<String>>(command: S) -> Self {
@@ -275,7 +264,7 @@ impl HistoryEntry {
             git_head: block.git_head.clone(),
             shell_host: block.shell_host.clone(),
             is_for_restored_block: false,
-            is_agent_executed: serialized_block_is_agent_executed(block),
+            is_agent_executed: false,
         }
     }
 

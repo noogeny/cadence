@@ -128,7 +128,7 @@ use super::view::{
 };
 use super::warpify::SubshellSource;
 use super::{
-    History, HistoryEntry, SizeInfo, TerminalModel, UpArrowHistoryConfig, prompt,
+    History, HistoryEntry, SizeInfo, TerminalModel, prompt,
     should_right_click_paste,
 };
 #[allow(unused_imports)]
@@ -7045,15 +7045,7 @@ impl Input {
         &'a self,
         ctx: &'a ViewContext<Self>,
     ) -> Vec<HistoryInputSuggestion<'a>> {
-        let input_config = self.ai_input_model.as_ref(ctx).input_config();
-        let config = UpArrowHistoryConfig::for_input_config(&input_config);
-
-        History::as_ref(ctx).up_arrow_suggestions_for_terminal_surface(
-            self.terminal_view_id,
-            self.active_block_session_id(),
-            config,
-            ctx,
-        )
+        History::as_ref(ctx).up_arrow_suggestions(self.active_block_session_id(), ctx)
     }
 
     fn update_last_word_insertion_state(&mut self) {
