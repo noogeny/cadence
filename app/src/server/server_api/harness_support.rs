@@ -19,13 +19,6 @@ use warp_graphql::mutations::report_harness_transport::{
 #[cfg(not(target_family = "wasm"))]
 use warp_server_client::PresignedDownloadResponse;
 
-#[path = "harness_usage/publication.rs"]
-mod publication;
-pub use publication::HarnessUsageCapability;
-#[cfg(test)]
-use publication::parse_harness_usage_retry_after;
-#[cfg(not(target_family = "wasm"))]
-pub use publication::{HarnessUsageError, HarnessUsageErrorKind, HarnessUsagePublicationStatus};
 
 use super::ServerApi;
 #[cfg(feature = "local_fs")]
@@ -274,11 +267,6 @@ pub struct ResolvedHarnessPrompt {
     /// after any resumption preamble.
     #[serde(default)]
     pub context: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "publication::deserialize_harness_usage_capability"
-    )]
-    pub harness_usage: Option<HarnessUsageCapability>,
     /// Standard-Base64 serialized `Request.Input.UserQuery` carrying the attribution of the
     /// query that opens this execution. Absent when the server has none to give.
     #[serde(default)]
