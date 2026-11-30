@@ -4322,13 +4322,12 @@ impl EditorView {
             || self
                 .vim_mode(ctx)
                 .is_some_and(|vim_mode| matches![vim_mode, VimMode::Normal | VimMode::Insert]))
-            && !is_agent_responding
             && !is_pending_passive_ai_block
         {
             cleared_buffer_len = self.buffer_size(ctx).as_usize();
             self.clear_buffer(ctx);
         }
-        if !is_agent_responding || !is_pending_passive_ai_block {
+        {
             self.vim_interrupt(ctx);
         }
 

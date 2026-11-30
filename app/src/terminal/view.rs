@@ -2948,21 +2948,10 @@ impl TerminalView {
                 size_info,
                 menu_positioning_provider,
                 current_prompt.clone(),
-                ai_controller.clone(),
-                ai_context_model.clone(),
-                ai_input_model.clone(),
-                ai_action_model.clone(),
-                conversation_selection.clone(),
-                cli_subagent_controller.clone(),
                 terminal_view_id,
                 None, // current_repo_path - will be set when CWD is determined
                 model_events_handle.clone(),
-                agent_view_controller.clone(),
-                // Pass the model in so `Input::new` self-wires internally through
-                // `attach_ambient_agent_view_model` (the same setter the lazy viewer path uses).
-                ambient_agent_view_model.clone(),
                 active_session.clone(),
-                ephemeral_message_model.clone(),
                 ctx,
             )
         });
@@ -6762,7 +6751,7 @@ impl TerminalView {
             }
         };
 
-        if !has_any_ai {
+        {
             return false;
         }
 
@@ -20445,9 +20434,7 @@ impl TypedActionView for TerminalView {
                 });
             }
             ToggleAutoexecuteMode => {
-                if is_locked {
-                    return;
-                }
+                
 
                 // If there's a pending (blocked) requested code diff, accept it first.
                 if let Some(ai_block) = self.last_ai_block() {
@@ -20468,9 +20455,7 @@ impl TypedActionView for TerminalView {
                     return;
                 };
                 QueuedQueryModel::handle(ctx).update(ctx, |model, ctx| {
-                    if lrc_auto_queue_active {
-                        model.toggle_queue_next_prompt_during_lrc(conversation_id, ctx);
-                    } else {
+                    {
                         model.toggle_queue_next_prompt(conversation_id, ctx);
                     }
                 });

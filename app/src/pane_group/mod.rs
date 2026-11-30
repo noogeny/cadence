@@ -150,6 +150,7 @@ use crate::workspace::{
     self, CommandSearchOptions, PaneViewLocator, TabBarLocation, WorkspaceAction,
 };
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
+use crate::terminal::model::block::SerializedBlockListItem;
 
 pub mod focus_state;
 pub mod pane;
@@ -1286,7 +1287,6 @@ impl PaneGroup {
                         Some(cwd).filter(|p| p.exists()),
                         HashMap::new(),
                         uuid.as_bytes(),
-                        IsSharedSessionCreator::No,
                         resources,
                         None,
                         None, // no conversation restoration for launch config
@@ -1556,7 +1556,6 @@ impl PaneGroup {
                     startup_directory,
                     HashMap::new(),
                     uuid.0.as_slice(),
-                    IsSharedSessionCreator::No,
                     resources,
                     block_list,
                     conversation_restoration,
@@ -2646,7 +2645,6 @@ impl PaneGroup {
             options.initial_directory,
             options.env_vars,
             uuid.as_bytes(),
-            options.is_shared_session_creator,
             resources,
             None,
             options.conversation_restoration,
@@ -5010,7 +5008,6 @@ impl PaneGroup {
             startup_directory,
             HashMap::new(),
             uuid.as_bytes(),
-            IsSharedSessionCreator::No,
             resources,
             None,
             Some(restoration),
@@ -5112,7 +5109,6 @@ impl PaneGroup {
         &self,
         startup_directory: Option<PathBuf>,
         env_vars: HashMap<OsString, OsString>,
-        is_shared_session_creator: IsSharedSessionCreator,
         chosen_shell: Option<AvailableShell>,
         conversation_restoration: Option<ConversationRestorationInNewPaneType>,
         ctx: &mut ViewContext<Self>,
@@ -5129,7 +5125,6 @@ impl PaneGroup {
             startup_directory,
             env_vars,
             uuid.as_bytes(),
-            is_shared_session_creator,
             resources,
             None,
             conversation_restoration,
@@ -5173,7 +5168,6 @@ impl PaneGroup {
         let (pane_data, view) = self.create_terminal_pane_data(
             startup_directory,
             HashMap::new(),
-            IsSharedSessionCreator::No,
             chosen_shell,
             conversation_restoration,
             ctx,

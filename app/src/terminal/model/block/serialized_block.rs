@@ -348,3 +348,33 @@ impl From<crate::persistence::model::Block> for SerializedBlock {
 #[cfg(test)]
 #[path = "serialized_block_tests.rs"]
 mod tests;
+
+/// A block stored in SQLite for session restoration.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SerializedBlockListItem {
+    Command { block: Box<SerializedBlock> },
+}
+
+impl SerializedBlockListItem {
+    pub(crate) fn start_ts(&self) -> Option<DateTime<Local>> {
+        match self {
+            Self::Command { block } => block.start_ts,
+        }
+    }
+}
+
+impl From<crate::persistence::model::Block> for SerializedBlockListItem {
+    fn from(value: crate::persistence::model::Block) -> Self {
+        Self::Command {
+            block: Box::new(SerializedBlock::from(value)),
+        }
+    }
+}
+
+impl From<SerializedBlock> for SerializedBlockListItem {
+    fn from(value: SerializedBlock) -> Self {
+        Self::Command {
+            block: Box::new(value),
+        }
+    }
+}

@@ -89,7 +89,6 @@ fn create_docker_sandbox_view(
             let terminal_init = LocalTtyTerminalManager::<TerminalView>::create_model(
                 None,
                 HashMap::new(),
-                IsSharedSessionCreator::No,
                 None, /* restored_blocks */
                 user_default_shell_unsupported_banner_model_handle,
                 initial_size,

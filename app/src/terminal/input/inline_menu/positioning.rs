@@ -56,7 +56,6 @@ impl InlineMenuPositioner {
 
     pub fn new(
         suggestions_mode_model: &ModelHandle<InputSuggestionsModeModel>,
-        agent_view_controller: &ModelHandle<AgentViewController>,
         terminal_content_position_id: String,
         input_save_position_id: String,
         size_info: SizeInfo,

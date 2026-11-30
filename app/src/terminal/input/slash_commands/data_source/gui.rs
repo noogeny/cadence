@@ -185,9 +185,7 @@ impl GuiSlashCommandDataSource {
         }
 
 
-        if is_retained_setup_failure_debug_pane {
-            availability |= Availability::NOT_CLOUD_AGENT;
-        } else if self.is_cloud_mode(ctx) {
+        if self.is_cloud_mode(ctx) {
             availability |= Availability::CLOUD_AGENT;
         } else {
             availability |= Availability::NOT_CLOUD_AGENT;

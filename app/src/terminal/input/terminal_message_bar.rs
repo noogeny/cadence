@@ -51,9 +51,7 @@ impl TerminalInputMessageBar {
 
     pub fn new(
         terminal_model: Arc<FairMutex<TerminalModel>>,
-        ai_input_model: ModelHandle<BlocklistAIInputModel>,
         input_buffer_model: ModelHandle<InputBufferModel>,
-        context_model: ModelHandle<BlocklistAIContextModel>,
         suggestions_mode_model: ModelHandle<InputSuggestionsModeModel>,
         inline_history_model: ModelHandle<InlineMenuModel<AcceptHistoryItem, HistoryTab>>,
         ctx: &mut ViewContext<Self>,
@@ -163,9 +161,6 @@ struct ErroredBlockMessageProducer;
 impl MessageProvider<TerminalMessageArgs<'_>> for ErroredBlockMessageProducer {
     fn produce_message(&self, args: TerminalMessageArgs<'_>) -> Option<Message> {
         let block = args.terminal_model.block_list().last_non_hidden_block()?;
-        if block.exit_code().was_successful()
-            || !args.current_input.is_empty()
-            || !context_block_ids.is_empty()
         {
             return None;
         }
@@ -420,9 +415,7 @@ impl MessageTransformer<TerminalMessageArgs<'_>> for AutodetectedPromptMessageTr
 struct AttachedBlocksMessageTransformer;
 impl MessageTransformer<TerminalMessageArgs<'_>> for AttachedBlocksMessageTransformer {
     fn transform_message(&self, message: &mut Message, args: TerminalMessageArgs<'_>) -> bool {
-        if context_block_ids.is_empty() {
-            return false;
-        }
+        
 
         let Some(block_command) = context_block_ids
             .iter()
@@ -432,9 +425,7 @@ impl MessageTransformer<TerminalMessageArgs<'_>> for AttachedBlocksMessageTransf
             return false;
         };
 
-        if context_block_ids.len() == 1 {
-            message.append_text(format!(" with `{}` attached", block_command).as_str());
-        } else {
+        {
             let text = if context_block_ids.len() == 2 {
                 format!(" with `{}` and 1 other command attached", block_command)
             } else {

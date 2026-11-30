@@ -66,6 +66,7 @@ use crate::view_components::ToastFlavor;
 #[cfg(not(any(test, feature = "integration_tests")))]
 use crate::workspaces::user_workspaces::TeamScope;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
+use crate::terminal::model::block::SerializedBlockListItem;
 
 const ACL_UPDATE_FAILURE_RESPONSE: &str = "Something went wrong. Please try again.";
 
@@ -334,9 +335,7 @@ impl TerminalManager<TerminalView> {
         ctx: &mut AppContext,
     ) {
 
-        if conversations.is_empty() {
-            return;
-        }
+        
 
         // Get the sharer's participant id to use for historical conversations
         let sharer_id = terminal_view

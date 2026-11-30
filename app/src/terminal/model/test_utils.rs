@@ -32,6 +32,7 @@ use super::{ObfuscateSecrets, TerminalModel};
 use crate::terminal::color::{self, Colors};
 use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::{BlockPadding, SizeInfo};
+use crate::terminal::model::block::SerializedBlockListItem;
 
 pub fn block_size() -> BlockSize {
     BlockSize {

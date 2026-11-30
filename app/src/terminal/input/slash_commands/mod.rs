@@ -1287,12 +1287,9 @@ impl Input {
                 )
             }
             
-            SlashCommandEntryState::SkillCommand(detected_skill) => {
-                let reference = detected_skill.reference.clone();
-                let user_query = detected_skill.argument.clone();
-                self.execute_skill_command(reference, user_query, None, None, ctx)
-            }
-            SlashCommandEntryState::None | SlashCommandEntryState::Composing { .. } => false,
+            SlashCommandEntryState::SkillCommand(_)
+            | SlashCommandEntryState::None
+            | SlashCommandEntryState::Composing { .. } => false,
         }
     }
 
@@ -1359,12 +1356,9 @@ impl Input {
                 )
             }
             
-            SlashCommandEntryState::SkillCommand(detected_skill) => {
-                let reference = detected_skill.reference.clone();
-                let user_query = detected_skill.argument.clone();
-                self.execute_skill_command(reference, user_query, None, None, ctx)
-            }
-            SlashCommandEntryState::None | SlashCommandEntryState::Composing { .. } => false,
+            SlashCommandEntryState::SkillCommand(_)
+            | SlashCommandEntryState::None
+            | SlashCommandEntryState::Composing { .. } => false,
         }
     }
 

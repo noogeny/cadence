@@ -72,7 +72,7 @@ impl CreateProjectView {
     fn handle_editor_event(&mut self, event: &GlowingEditorEvent, ctx: &mut ViewContext<Self>) {
         match event {
             GlowingEditorEvent::Submit(prompt) => {
-                if should_collect_ugc {}
+                
 
                 ctx.emit(CreateProjectEvent::SubmitPrompt(prompt.clone()));
             }

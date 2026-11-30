@@ -147,7 +147,6 @@ impl SlashCommandModel {
 
     pub fn new(
         buffer_model: &ModelHandle<InputBufferModel>,
-        ai_input_model: &ModelHandle<BlocklistAIInputModel>,
         data_source: ModelHandle<GuiSlashCommandDataSource>,
         ctx: &mut ModelContext<Self>,
     ) -> Self {

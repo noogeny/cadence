@@ -14,6 +14,7 @@ use super::{ShellLaunchState, TerminalManager, TerminalModel, TerminalView};
 
 use crate::context_chips::prompt_type::PromptType;
 use crate::pane_group::TerminalViewResources;
+use crate::terminal::model::block::SerializedBlockListItem;
 
 
 pub struct MockTerminalManager {

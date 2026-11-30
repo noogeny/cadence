@@ -282,7 +282,6 @@ impl CurrentPrompt {
     pub fn subscribe_to_input_editor(
         &mut self,
         editor: ViewHandle<EditorView>,
-        agent_view_controller: ModelHandle<AgentViewController>,
         terminal_view_id: EntityId,
         ctx: &mut ModelContext<Self>,
     ) {

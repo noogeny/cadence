@@ -418,6 +418,7 @@ use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
 use crate::workspaces::workspace::AdminEnablementSetting;
 use crate::{AgentNotificationsModel, GlobalResourceHandles, settings};
+use crate::terminal::model::block::SerializedBlockListItem;
 
 /// The padding that should be applied to the workspace as a whole.
 ///
