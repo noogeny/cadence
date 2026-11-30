@@ -59,6 +59,7 @@ use crate::workspace::WorkspaceAction;
 use crate::workspaces::workspace::{BillingMetadata, CustomerType};
 
 mod about_page;
+mod ai_shared;
 mod appearance_page;
 mod cli_agents_page;
 mod code_editor_review_page;
@@ -1152,10 +1153,6 @@ impl SettingsView {
             None
         };
 
-        ctx.subscribe_to_view(&mcp_servers_page_handle, |me, _, event, ctx| {
-            me.handle_mcp_servers_page_event(event, ctx);
-        });
-
         let font_family = Appearance::as_ref(ctx).ui_font_family();
         let search_editor = ctx.add_typed_action_view(|ctx| {
             let options = SingleLineEditorOptions {
@@ -1198,7 +1195,6 @@ impl SettingsView {
         }
 
         settings_pages.extend(vec![
-            SettingsPage::new(mcp_servers_page_handle),
             SettingsPage::new(about_page_handle),
         ]);
 

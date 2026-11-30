@@ -25,14 +25,16 @@ use warpui::{
     Action, AppContext, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle, id,
 };
 
-
+use super::ai_shared::{
+    render_ai_feature_switch, render_ai_setting_toggle, styles,
+    update_editor_interaction_state,
+};
 use super::settings_page::{
     AdditionalInfo, CONTENT_FONT_SIZE, LocalOnlyIconState, MatchData, PageTitle, PageType,
     SettingsPageMeta, SettingsPageViewHandle, SettingsWidget, ToggleState, build_toggle_element,
     render_body_item_label,
 };
 use super::{SettingsAction, SettingsSection, ToggleSettingActionPair, flags};
-
 use crate::appearance::Appearance;
 use crate::menu::{MenuItem, MenuItemFields};
 use crate::settings::{
@@ -53,7 +55,6 @@ pub struct CLIAgentsPageView {
     cli_agent_footer_command_editor: ViewHandle<SubmittableTextInput>,
     cli_agent_footer_command_mouse_state_handles: Vec<MouseStateHandle>,
     cli_agent_footer_command_agent_dropdowns: Vec<ViewHandle<Dropdown<CLIAgentsPageAction>>>,
-
 }
 
 impl CLIAgentsPageView {
@@ -64,6 +65,11 @@ impl CLIAgentsPageView {
             input.set_placeholder_text("command (supports regex)", ctx);
             input
         });
+        update_editor_interaction_state(
+            cli_agent_footer_command_editor.as_ref(ctx).editor().clone(),
+            true,
+            ctx,
+        );
         ctx.subscribe_to_view(
             &cli_agent_footer_command_editor,
             |_, _, event, ctx| match event {
@@ -106,7 +112,6 @@ impl CLIAgentsPageView {
             cli_agent_footer_command_editor,
             cli_agent_footer_command_mouse_state_handles,
             cli_agent_footer_command_agent_dropdowns: Self::create_cli_agent_dropdowns(ctx),
-            
         }
     }
 
@@ -118,7 +123,6 @@ impl CLIAgentsPageView {
             Box::new(CLIAgentAutoDismissRichInputWidget::default()),
             Box::new(CLIAgentSubmitRichInputWidget::default()),
             Box::new(CLIAgentCommandsWidget),
-            Box::new(CLIAgentToolbarLayoutWidget),
         ];
         PageType::new_uncategorized(widgets, Some(PageTitle::new(PAGE_TITLE)))
     }
@@ -407,6 +411,15 @@ impl SettingsWidget for CLIAgentWidget {
     ) -> Box<dyn Element> {
         let ai_settings = AISettings::as_ref(app);
 
+        let cli_agent_footer_toggle = render_ai_setting_toggle::<ShouldRenderCLIAgentToolbar>(
+            "Show coding agent toolbar",
+            CLIAgentsPageAction::ToggleCLIAgentToolbar,
+            *ai_settings.should_render_cli_agent_footer,
+            true,
+            self.cli_agent_footer_toggle.clone(),
+            &view.local_only_icon_tooltip_states,
+            app,
+        );
 
         let description_fragments = vec![
             FormattedTextFragment::plain_text(
@@ -420,6 +433,14 @@ impl SettingsWidget for CLIAgentWidget {
             FormattedTextFragment::plain_text("."),
         ];
 
+        let description = FormattedTextElement::new(
+            FormattedText::new([FormattedTextLine::Line(description_fragments)]),
+            appearance.ui_font_size(),
+            appearance.ui_font_family(),
+            appearance.monospace_font_family(),
+            styles::description_font_color(true, app).into(),
+            HighlightedHyperlink::default(),
+        );
 
         Flex::column()
             .with_child(cli_agent_footer_toggle)
@@ -469,6 +490,26 @@ impl SettingsWidget for CLIAgentAutoToggleRichInputWidget {
             return Empty::new().finish();
         }
 
+        let label = render_body_item_label::<CLIAgentsPageAction>(
+            "Auto show/hide Rich Input based on agent status".into(),
+            Some(styles::header_font_color(true, app)),
+            Some(AdditionalInfo {
+                mouse_state: self.info_tooltip.clone(),
+                on_click_action: None,
+                secondary_text: None,
+                tooltip_override_text: Some(
+                    "Requires the Cadence plugin for your coding agent".to_owned(),
+                ),
+            }),
+            LocalOnlyIconState::for_setting(
+                AutoToggleRichInput::storage_key(),
+                AutoToggleRichInput::sync_to_cloud(),
+                &mut view.local_only_icon_tooltip_states.borrow_mut(),
+                app,
+            ),
+            ToggleState::Enabled,
+            appearance,
+        );
 
         build_toggle_element(
             label,
@@ -707,6 +748,22 @@ impl SettingsWidget for CLIAgentCommandsWidget {
             list_column.add_child(row);
         }
 
+        let description = appearance
+            .ui_builder()
+            .paragraph("Add regex patterns to show the coding agent toolbar for matching commands.")
+            .with_style(UiComponentStyles {
+                font_size: Some(appearance.ui_font_size()),
+                font_color: Some(styles::description_font_color(true, app).into()),
+                margin: Some(
+                    Coords::default()
+                        .top(4.)
+                        .bottom(styles::DESCRIPTION_MARGIN_BOTTOM)
+                        .right(styles::TOGGLE_WIDTH_MARGIN),
+                ),
+                ..Default::default()
+            })
+            .build()
+            .finish();
 
         Flex::column()
             .with_child(list_column.finish())
@@ -715,29 +772,4 @@ impl SettingsWidget for CLIAgentCommandsWidget {
     }
 }
 
-struct CLIAgentToolbarLayoutWidget;
 
-impl SettingsWidget for CLIAgentToolbarLayoutWidget {
-    type View = CLIAgentsPageView;
-
-    fn search_terms(&self) -> &str {
-        "third party cli coding agent toolbar layout chip chips rearrange re-arrange"
-    }
-
-    fn should_render(&self, app: &AppContext) -> bool {
-        should_render_cli_agent_detail(app) && FeatureFlag::AgentToolbarEditor.is_enabled()
-    }
-
-    fn render(
-        &self,
-        view: &Self::View,
-        appearance: &Appearance,
-        app: &AppContext,
-    ) -> Box<dyn Element> {
-        if !self.should_render(app) {
-            return Empty::new().finish();
-        }
-
-        render_toolbar_layout_editor(&view.cli_agent_toolbar_inline_editor, appearance)
-    }
-}
