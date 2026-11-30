@@ -13054,13 +13054,7 @@ impl TerminalView {
                 } else {
                     // Clear the current block selection upon clicking on a rich content block
                     self.clear_selected_blocks(ctx);
-
-                    // As part of Code Mode V2, we're introducing left and right panels which might be focused
-                    // but we want to allow users to click to refocus to a terminal session
-                    // so if the terminal isn't focused and a user clicks into the terminal, we want to force focusing the input
-                    else if !ctx.is_self_or_child_focused() {
-                        self.focus_input_box(ctx);
-                    }
+                    self.focus_terminal(ctx);
                 }
             }
             BlockSelectAction::MouseUp {
@@ -21081,44 +21075,6 @@ impl View for TerminalView {
             }
         }
 
-        // Add a border above the input view when there's an overhanging block (or below in input at the top
-        // mode).
-        if ((viewport.overhanging_bottom_block(app).is_some()
-            && FeatureFlag::MinimalistUI.is_enabled())
-            || *BlockListSettings::as_ref(app).show_block_dividers.value())
-            && self.is_input_box_visible(&model, app)
-            && !(FeatureFlag::AgentView.is_enabled()
-                && self.agent_view_controller.as_ref(app).is_fullscreen())
-        {
-            let positioning = match input_mode {
-                InputMode::PinnedToBottom | InputMode::Waterfall => {
-                    OffsetPositioning::offset_from_save_position_element(
-                        self.input.as_ref(app).save_position_id(),
-                        vec2f(0., 0.),
-                        PositionedElementOffsetBounds::WindowByPosition,
-                        PositionedElementAnchor::TopLeft,
-                        ChildAnchor::BottomLeft,
-                    )
-                }
-                _ => OffsetPositioning::offset_from_save_position_element(
-                    self.input.as_ref(app).save_position_id(),
-                    vec2f(0., 0.),
-                    PositionedElementOffsetBounds::WindowByPosition,
-                    PositionedElementAnchor::BottomLeft,
-                    ChildAnchor::BottomLeft,
-                ),
-            };
-            stack.add_positioned_child(
-                ConstrainedBox::new(
-                    Container::new(Empty::new().finish())
-                        .with_background(appearance.theme().outline())
-                        .finish(),
-                )
-                .with_height(1.)
-                .finish(),
-                positioning,
-            );
-        }
 
 
         let cloud_agents_require_team = UserWorkspaces::as_ref(app).cloud_agents_require_team();
