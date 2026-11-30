@@ -6,9 +6,9 @@ use super::{
     ContextMenuState, ContextMenuType, EntityId, FeatureFlag, ForkAIConversationParams,
     ForkFromExchange, ForkedConversationDestination, MenuItem, MenuItemFields, RichContentLink,
     TerminalAction, TerminalModel, TerminalView, Tip,
-    TipHint, Vector2F, ViewContext, fork_label_for_query,
-    mark_feature_used_and_write_to_user_defaults,
+    TipHint, Vector2F, ViewContext, mark_feature_used_and_write_to_user_defaults,
 };
+
 
 impl TerminalView {
 
