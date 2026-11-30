@@ -2,7 +2,6 @@ mod status_border_animation;
 pub mod telemetry;
 
 use crate::agent_status::ConversationStatus;
-use crate::agent_status::StatusColorStyle;
 use crate::agent_notifications::AgentNotificationsModel;
 use crate::agent_status::render_status_element;
 use std::cell::RefCell;
@@ -6931,7 +6930,7 @@ fn render_detail_status_pill(
     appearance: &Appearance,
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
-    let (icon, color) = status.status_icon_and_color(theme, StatusColorStyle::Standard);
+    let (icon, color) = status.status_icon_and_color(theme);
     Container::new(
         Flex::row()
             .with_main_axis_size(MainAxisSize::Min)

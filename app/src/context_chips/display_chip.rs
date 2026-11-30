@@ -1748,24 +1748,15 @@ impl DisplayChip {
             .with_cursor(Cursor::PointingHand)
             .finish()
         } else {
-            // Non-interactive chip (either show_menu is false or in active ambient agent)
             let font_color = if self.is_in_agent_view {
-                // Use disabled text color when in active ambient agent
-                if is_in_active_ambient_agent {
-                    theme
-                        .disabled_text_color(blended_colors::neutral_1(theme).into())
-                        .into_solid()
-                } else {
-                    // In agent view but the chip is non-interactive for reasons other than an active
-                    // ambient agent session. Keep the normal agent-view subtext styling (not disabled).
-                    agent_view_chip_color(appearance)
-                }
+                agent_view_chip_color(appearance)
             } else {
                 theme.ansi_fg_cyan()
             };
 
             let chip_text = self.text.clone();
             let is_in_agent_view = self.is_in_agent_view;
+            let is_cli_agent_active = self.is_cli_agent_session_active(app);
 
             Hoverable::new(self.mouse_state.clone(), move |state| {
                 let mut config =

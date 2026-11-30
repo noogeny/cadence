@@ -60,10 +60,6 @@ pub struct PromptDisplay {
 
     /// Whether the pane this prompt belongs to is currently focused.
     pane_is_focused: bool,
-
-    /// Whether this terminal is viewing a shared session.
-
-
 }
 
 const PROMPT_CHIP_DISPLAY_ID: &str = "PromptChipDisplay";

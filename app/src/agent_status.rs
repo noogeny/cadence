@@ -12,14 +12,6 @@ use crate::ui_components::icons::Icon;
 /// Padding around the status icon.
 pub const STATUS_ELEMENT_PADDING: f32 = 2.;
 
-#[derive(Clone, Copy)]
-pub enum StatusColorStyle {
-    /// Foreground-blend colors (`ansi_fg`) used by the regular status badge.
-    Standard,
-    /// Background-blend colors (`ansi_bg`) used by the cloud overlay badge.
-    Cloud,
-}
-
 /// Run state of an agent session, as shown in tabs, the sidebar and notifications.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ConversationStatus {
@@ -69,31 +61,13 @@ impl ConversationStatus {
         warpui::elements::Icon::new(icon.into(), color)
     }
 
-    pub fn status_icon_and_color(
-        &self,
-        theme: &WarpTheme,
-        color_style: StatusColorStyle,
-    ) -> (Icon, ColorU) {
-        let pick = |fg: ColorU, bg: ColorU| match color_style {
-            StatusColorStyle::Standard => fg,
-            StatusColorStyle::Cloud => bg,
-        };
+    pub fn status_icon_and_color(&self, theme: &WarpTheme) -> (Icon, ColorU) {
         match self {
-            ConversationStatus::InProgress => (
-                Icon::ClockLoader,
-                pick(theme.ansi_fg_magenta(), theme.ansi_bg_magenta()),
-            ),
-            ConversationStatus::Success => {
-                (Icon::Check, pick(theme.ansi_fg_green(), theme.ansi_bg_green()))
-            }
-            ConversationStatus::Error => {
-                (Icon::Triangle, pick(theme.ansi_fg_red(), theme.ansi_bg_red()))
-            }
+            ConversationStatus::InProgress => (Icon::ClockLoader, theme.ansi_fg_magenta()),
+            ConversationStatus::Success => (Icon::Check, theme.ansi_fg_green()),
+            ConversationStatus::Error => (Icon::Triangle, theme.ansi_fg_red()),
             ConversationStatus::Cancelled => (Icon::StopFilled, internal_colors::neutral_5(theme)),
-            ConversationStatus::Blocked { .. } => (
-                Icon::StopFilled,
-                pick(theme.ansi_fg_yellow(), theme.ansi_bg_yellow()),
-            ),
+            ConversationStatus::Blocked { .. } => (Icon::StopFilled, theme.ansi_fg_yellow()),
         }
     }
 
@@ -120,7 +94,7 @@ pub fn render_status_element(
     icon_size: f32,
     appearance: &Appearance,
 ) -> Box<dyn Element> {
-    let (icon, color) = status.status_icon_and_color(appearance.theme(), StatusColorStyle::Standard);
+    let (icon, color) = status.status_icon_and_color(appearance.theme());
     Container::new(
         ConstrainedBox::new(icon.to_warpui_icon(Fill::from(color)).finish())
             .with_width(icon_size)
