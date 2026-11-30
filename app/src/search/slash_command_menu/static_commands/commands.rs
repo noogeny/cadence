@@ -12,36 +12,19 @@ use crate::ui_components::color_dot;
 
 
 
-;
-;
-;
-
-;
-
-;
-
-;
-
-;
-
-;
-
-;
-
-;
-
-;
-;
-;
-
-;
-
-;
-
-;
 
 
-;
+
+
+
+
+
+
+
+
+
+
+
 
 
 pub static EDIT_SKILL: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand {
@@ -68,7 +51,6 @@ pub static INVOKE_SKILL: LazyLock<StaticCommand> = LazyLock::new(|| StaticComman
     argument: None,
 });
 
-;
 
 pub static EDIT: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand {
     name: "/open-file",
@@ -133,13 +115,9 @@ pub const OPEN_CODE_REVIEW: StaticCommand = StaticCommand {
     argument: None,
 };
 
-;
 
-;
 
-;
 
-;
 
 pub const OPEN_SETTINGS_FILE: StaticCommand = StaticCommand {
     name: "/open-settings-file",
@@ -181,13 +159,10 @@ pub const OPEN_REPO: StaticCommand = StaticCommand {
     argument: None,
 };
 
-;
 
 
-;
 
 
-;
 
 
 
@@ -210,25 +185,16 @@ pub fn strip_command_prefix(query: &str, name: &str) -> Option<String> {
 
 
 
-;
 
 
-;
-
-;
-
-;
-
-;
-
-;
-
-;
 
 
-;
 
-;
+
+
+
+
+
 
 pub static COMMAND_REGISTRY: LazyLock<Registry> = LazyLock::new(Registry::new);
 

@@ -433,13 +433,7 @@ pub trait SlashCommandDataSource {
     fn ordered_zero_state_commands(&self, app: &AppContext) -> Vec<InlineItem> {
         use itertools::Itertools;
 
-        let prioritized_commands = vec![
-            &*commands::CREATE_ENVIRONMENT,
-            &*commands::EDIT,
-            &commands::CONVERSATIONS,
-            &*commands::PLAN,
-            &commands::AGENT,
-        ];
+        let prioritized_commands = vec![&*commands::EDIT];
 
         let mut active_prioritized_commands = vec![];
         let mut results = vec![];

@@ -622,22 +622,6 @@ impl Input {
     }
 
 
-    pub(super) fn maybe_clear_v2_slash_section_filter(
-        &mut self,
-        ctx: &mut ViewContext<Self>,
-    ) -> bool {
-        let Some(view) = self.cloud_mode_v2_slash_commands_view.clone() else {
-            return false;
-        };
-        let has_filter = view.as_ref(ctx).has_section_filter();
-        if !has_filter {
-            return false;
-        }
-        view.update(ctx, |v, ctx| {
-            v.set_section_filter(None, ctx);
-        });
-        true
-    }
 
     /// Executes a slash command on `enter` keypress.
     ///
