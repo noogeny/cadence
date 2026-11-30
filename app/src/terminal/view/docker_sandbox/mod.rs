@@ -101,11 +101,6 @@ fn create_docker_sandbox_view(
                             resources,
                             model_event_sender: model_event_sender_for_surface,
                             window_id,
-                            initial_input_config: None,
-                            conversation_restoration: None,
-                            has_conversation_restoration: false,
-                            is_historical: false,
-                            should_use_live_appearance: false,
                             has_restored_command_blocks: false,
                         },
                         surface_init,
@@ -127,7 +122,6 @@ fn create_docker_sandbox_view(
                     shell_type: ShellType::Bash,
                 },
                 resources,
-                None, /* restored_blocks */
                 None, /* conversation_restoration */
                 initial_size,
                 ctx.window_id(),
