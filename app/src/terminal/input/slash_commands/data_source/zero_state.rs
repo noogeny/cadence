@@ -42,75 +42,14 @@ impl SyncDataSource for GuiZeroStateDataSource {
         }
 
         let source = self.slash_command_data_source.as_ref(app);
-        let is_cloud_mode_v2 = source.is_cloud_mode_v2();
-        let mut results = source.ordered_zero_state_commands(app);
-
-        if is_cloud_mode_v2
-            && FeatureFlag::ListSkills.is_enabled()
-            && AISettings::as_ref(app).is_any_ai_enabled(app)
-        {
-            let cli_agent_providers = source.active_cli_agent_providers(app);
-            let active_session = source.active_session().as_ref(app);
-            let cwd = active_session.current_working_directory_location(app);
-            let skill_manager_handle = SkillManager::handle(app);
-            let skill_manager = skill_manager_handle.as_ref(app);
-            let skills = skill_manager.get_skills_for_working_directory(cwd.as_ref(), app);
-
-            for mut skill in skills
-                .into_iter()
-                .sorted_by(|a, b| b.name.to_lowercase().cmp(&a.name.to_lowercase()))
-            {
-                if let Some(providers) = &cli_agent_providers {
-                    if !skill_manager.skill_exists_for_any_provider(&skill, providers) {
-                        continue;
-                    }
-                    skill.provider = skill_manager.best_supported_provider(&skill, providers);
-                }
-                results.push(InlineItem::from_skill(&skill, app));
-            }
-        }
-
-        Ok(results
-            .into_iter()
-            .map(|item| item.with_compact_layout(is_cloud_mode_v2).into())
-            .collect())
-    }
-}
-
-pub struct TuiZeroStateDataSource {
-    slash_command_data_source: ModelHandle<TuiSlashCommandDataSource>,
-}
-
-impl TuiZeroStateDataSource {
-    pub fn new(slash_command_data_source: &ModelHandle<TuiSlashCommandDataSource>) -> Self {
-        Self {
-            slash_command_data_source: slash_command_data_source.clone(),
-        }
-    }
-}
-
-impl Entity for TuiZeroStateDataSource {
-    type Event = ();
-}
-
-impl SyncDataSource for TuiZeroStateDataSource {
-    type Action = AcceptSlashCommandOrSavedPrompt;
-
-    fn run_query(
-        &self,
-        query: &Query,
-        app: &warpui::AppContext,
-    ) -> Result<Vec<QueryResult<Self::Action>>, DataSourceRunErrorWrapper> {
-        if !query.text.is_empty() {
-            return Ok(vec![]);
-        }
-
-        Ok(self
-            .slash_command_data_source
-            .as_ref(app)
+        Ok(source
             .ordered_zero_state_commands(app)
             .into_iter()
             .map(Into::into)
             .collect())
     }
 }
+
+
+
+

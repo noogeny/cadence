@@ -65,9 +65,6 @@ fn split_command_and_argument(buffer: &str) -> (&str, Option<&str>) {
 /// These do not depend on GUI-only concepts such as cloud mode or the agent view;
 /// they are computed once per recompute and shared by both surfaces.
 pub struct CommonCommandGates {
-    is_orchestration_enabled: bool,
-    is_cloud_handoff_enabled: bool,
-    has_default_host: bool,
     is_cli_agent_input: bool,
 }
 
@@ -91,13 +88,11 @@ impl SlashCommandDataSourceState {
 
     pub(super) fn new(
         active_session: ModelHandle<ActiveSession>,
-        cli_subagent_controller: ModelHandle<CLISubagentController>,
         terminal_view_id: EntityId,
         team_context_resolver: TeamContextResolver,
     ) -> Self {
         Self {
             active_session,
-            cli_subagent_controller,
             terminal_view_id,
             active_commands_by_id: HashMap::new(),
             active_repo_root: None,
@@ -253,15 +248,6 @@ pub trait SlashCommandDataSource {
             availability |= Availability::REPOSITORY;
         }
 
-
-        if UserWorkspaces::as_ref(ctx).is_codebase_context_enabled(ctx) {
-            availability |= Availability::CODEBASE_CONTEXT;
-        }
-
-        if AISettings::as_ref(ctx).is_any_ai_enabled(ctx) {
-            availability |= Availability::AI_ENABLED;
-        }
-
         availability
     }
 
@@ -316,16 +302,6 @@ pub trait SlashCommandDataSource {
         if !command.is_active(availability) {
             return false;
         }
-        if command.name == commands::ORCHESTRATE_NAME && !gates.is_orchestration_enabled {
-            return false;
-        }
-        if command.name == commands::MOVE_TO_CLOUD.name && !gates.is_cloud_handoff_enabled {
-            return false;
-        }
-        // /host is only useful when a default self-hosted host is configured.
-        if command.name == commands::HOST.name && !gates.has_default_host {
-            return false;
-        }
         // When CLI agent input is open, restrict to the explicit allowlist.
         if gates.is_cli_agent_input && !CLI_AGENT_INPUT_ALLOWED_COMMANDS.contains(&command.name) {
             return false;
@@ -334,29 +310,10 @@ pub trait SlashCommandDataSource {
     }
 
     fn common_command_gates(&self, ctx: &AppContext) -> CommonCommandGates {
-        let ai_settings = AISettings::as_ref(ctx);
-        // Hide /host when no default host is configured (env var or the window's own team
-        // setting), matching the host the command itself resolves when it runs.
-        let has_default_host = std::env::var("WARP_CLOUD_MODE_DEFAULT_HOST")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .is_some()
-            || UserWorkspaces::as_ref(ctx)
-                .default_host_slug(&self.team_context(ctx))
-                .is_some();
         CommonCommandGates {
-            is_orchestration_enabled: ai_settings.is_orchestration_enabled(ctx),
-            is_cloud_handoff_enabled: ai_settings.is_cloud_handoff_enabled(ctx),
-            has_default_host,
             is_cli_agent_input: self.is_cli_agent_input_open(ctx),
         }
     }
-
-    /// Whether there is an active conversation, given whether the agent view is active.
-    /// There is always an active conversation in the agent view.
-    fn has_active_conversation(&self, is_agent_view_active: bool, ctx: &AppContext) -> bool {
-        is_agent_view_active
-            }
 
     /// Returns `true` if the CLI agent rich input is currently open for this terminal.
     fn is_cli_agent_input_open(&self, ctx: &AppContext) -> bool {
@@ -415,8 +372,7 @@ pub trait SlashCommandDataSource {
     /// vector when skills are globally unavailable. The caller decides whether skills apply for its
     /// surface (e.g. GUI hides them in cloud mode).
     fn match_skills(&self, query_text: &str, app: &AppContext) -> Vec<InlineItem> {
-        if !FeatureFlag::ListSkills.is_enabled() || !AISettings::as_ref(app).is_any_ai_enabled(app)
-        {
+        if !FeatureFlag::ListSkills.is_enabled() {
             return Vec::new();
         }
 

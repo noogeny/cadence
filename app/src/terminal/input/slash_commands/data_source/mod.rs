@@ -1,6 +1,5 @@
 mod core;
 mod gui;
-mod tui;
 mod zero_state;
 
 pub use core::{
@@ -9,5 +8,4 @@ pub use core::{
 };
 
 pub use gui::{GuiDataSourceArgs, GuiSlashCommandDataSource};
-pub use tui::{TuiDataSourceArgs, TuiSlashCommandDataSource};
-pub use zero_state::{GuiZeroStateDataSource, TuiZeroStateDataSource};
+pub use zero_state::GuiZeroStateDataSource;
