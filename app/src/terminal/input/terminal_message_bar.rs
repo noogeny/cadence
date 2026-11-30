@@ -426,9 +426,7 @@ impl MessageTransformer<TerminalMessageArgs<'_>> for AttachedBlocksMessageTransf
         };
 
         {
-            let text = if context_block_ids.len() == 2 {
-                format!(" with `{}` and 1 other command attached", block_command)
-            } else {
+            let text = {
                 format!(
                     " with `{}` and {} other commands attached",
                     block_command,
