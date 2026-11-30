@@ -439,7 +439,6 @@ impl ServerApi {
     fn new(
         auth_state: Arc<AuthState>,
         event_sender: async_channel::Sender<AuthEvent>,
-        agent_source: Option<ai::AgentSource>,
         iap_state: Option<Arc<IapState>>,
         ctx: &mut ModelContext<ServerApiProvider>,
     ) -> Self {
@@ -460,7 +459,6 @@ impl ServerApi {
             Arc::new(external_client),
             auth_state,
             event_sender,
-            agent_source,
             iap_token_provider,
             telemetry_api,
         )
@@ -471,7 +469,6 @@ impl ServerApi {
         external_client: Arc<http_client::Client>,
         auth_state: Arc<AuthState>,
         event_sender: async_channel::Sender<AuthEvent>,
-        agent_source: Option<ai::AgentSource>,
         iap_token_provider: Option<Arc<dyn http_client::iap::IapTokenProvider>>,
         telemetry_api: TelemetryApi,
     ) -> Self {
@@ -487,7 +484,7 @@ impl ServerApi {
             external_client,
             auth_state,
             event_sender,
-            agent_source.map(|source| source.as_str().to_string()),
+            None,
             graphql_routing,
             authenticated_graphql,
             iap_token_provider,
@@ -1191,7 +1188,6 @@ impl ServerApiProvider {
     #[cfg_attr(target_family = "wasm", allow(unused_variables))]
     pub fn new(
         auth_state: Arc<AuthState>,
-        agent_source: Option<ai::AgentSource>,
         iap_state: Option<Arc<IapState>>,
         ctx: &mut ModelContext<Self>,
     ) -> Self {
@@ -1200,7 +1196,6 @@ impl ServerApiProvider {
         let server_api = ServerApi::new(
             auth_state.clone(),
             event_sender,
-            agent_source,
             iap_state,
             ctx,
         );
