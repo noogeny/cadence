@@ -1,18 +1,18 @@
-use std::iter;
-
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_geometry::vector::vec2f;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
     Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     Empty, Expanded, Flex, FormattedTextElement, HyperlinkLens, MainAxisAlignment, MainAxisSize,
-    OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, Radius, Stack, Text,
+    MouseStateHandle, OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, Radius, Stack, Text,
 };
 use warpui::fonts::{Properties, Weight};
+use warpui::ui_components::components::UiComponent;
+use warpui::ui_components::link::OnClickFn;
 use warpui::{
-    AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
+    AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext,
+    ViewHandle,
 };
-
 
 use crate::appearance::Appearance;
 use crate::terminal::CLIAgent;
@@ -26,7 +26,8 @@ pub(crate) struct PluginInstructionsBlock {
     instructions: &'static PluginInstructions,
     is_remote_session: bool,
     close_button: ViewHandle<ActionButton>,
-
+    /// Copy / run link mouse states, one pair per step.
+    step_mouse_states: Vec<(MouseStateHandle, MouseStateHandle)>,
     should_hide: bool,
     /// Pre-computed commands with the custom command prefix substituted in.
     /// Each entry corresponds to the same-indexed step in `instructions.steps`.
@@ -41,8 +42,11 @@ impl PluginInstructionsBlock {
         is_remote_session: bool,
         ctx: &mut ViewContext<Self>,
     ) -> Self {
-        let total_steps = instructions.steps.len();
-        let mut step_code_handles = Vec::with_capacity(total_steps);
+        let step_mouse_states = instructions
+            .steps
+            .iter()
+            .map(|_| Default::default())
+            .collect();
 
         // When the session was detected via a custom toolbar command, the
         // user's binary likely differs from the agent's standard CLI tool
@@ -73,20 +77,20 @@ impl PluginInstructionsBlock {
             instructions,
             is_remote_session,
             close_button,
-            
+            step_mouse_states,
             should_hide: false,
             resolved_commands,
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn render_step(
         &self,
         index: usize,
         description: &str,
         command: &str,
         executable: bool,
-        link: Option<&str>,        app: &AppContext,
+        link: Option<&str>,
+        app: &AppContext,
     ) -> Box<dyn Element> {
         let appearance = Appearance::handle(app).as_ref(app);
         let theme = appearance.theme();
@@ -130,10 +134,69 @@ impl PluginInstructionsBlock {
         let mut column = Flex::column().with_spacing(8.);
         column.add_child(title_row);
 
-        if !command.is_empty() {            column.add_child(Container::new(code_block).with_padding_left(40.).finish());
+        if !command.is_empty() {
+            column.add_child(
+                Container::new(self.render_command(index, command, executable, appearance))
+                    .with_padding_left(40.)
+                    .finish(),
+            );
         }
 
         column.finish()
+    }
+
+    fn render_command(
+        &self,
+        index: usize,
+        command: &str,
+        executable: bool,
+        appearance: &Appearance,
+    ) -> Box<dyn Element> {
+        let theme = appearance.theme();
+        let font_size = appearance.monospace_font_size();
+        let (copy_mouse_state, run_mouse_state) =
+            self.step_mouse_states.get(index).cloned().unwrap_or_default();
+        let link = |label: &str, mouse_state, on_click: OnClickFn| {
+            appearance
+                .ui_builder()
+                .link(label.into(), None, Some(on_click), mouse_state)
+                .soft_wrap(false)
+                .build()
+                .finish()
+        };
+        let mut actions = Flex::row().with_spacing(12.).with_child(link(
+            "Copy",
+            copy_mouse_state,
+            Box::new(move |ctx| {
+                ctx.dispatch_typed_action(PluginInstructionsBlockAction::CopyCommand(index))
+            }),
+        ));
+        if executable {
+            let command = command.to_owned();
+            actions.add_child(link(
+                "Run",
+                run_mouse_state,
+                Box::new(move |ctx| {
+                    ctx.dispatch_typed_action(WorkspaceAction::RunCommand(command.clone()))
+                }),
+            ));
+        }
+        let code = Text::new(command.to_owned(), appearance.monospace_font_family(), font_size)
+            .with_color(theme.active_ui_text_color().into_solid())
+            .finish();
+        Container::new(
+            Flex::row()
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_child(Expanded::new(1., code).finish())
+                .with_child(actions.finish())
+                .finish(),
+        )
+        .with_uniform_padding(8.)
+        .with_background(theme.surface_2())
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)))
+        .finish()
     }
 
 }
@@ -190,6 +253,14 @@ impl View for PluginInstructionsBlock {
                 .get(step_index)
                 .map(String::as_str)
                 .unwrap_or(step.command);
+            content.add_child(self.render_step(
+                step_index,
+                step.description,
+                command,
+                step.executable,
+                step.link,
+                app,
+            ));
         }
 
         for note in self.instructions.post_install_notes {

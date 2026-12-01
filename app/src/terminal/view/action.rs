@@ -19,7 +19,7 @@ use warpui::event::ModifiersState;
 use warpui::units::Lines;
 
 use super::inline_banner::{
-    AwsBedrockLoginBannerAction, AwsCliNotInstalledBannerAction, OpenInWarpBannerAction,
+    OpenInWarpBannerAction,
     VimModeBannerAction,
 };
 use super::{
@@ -346,7 +346,7 @@ pub enum TerminalAction {
 
 
 
-    AwsCliNotInstalledBanner(AwsCliNotInstalledBannerAction),
+
 
 
 
@@ -544,7 +544,6 @@ impl fmt::Debug for TerminalAction {
             StartLspServer => write!(f, "StartLspServer"),
             ToggleHideCliResponses => write!(f, "ToggleHideCliResponses"),
             OpenInlineHistoryMenu => write!(f, "OpenInlineHistoryMenu"),
-            AwsCliNotInstalledBanner(action) => write!(f, "AwsCliNotInstalledBanner({action:?})"),
             ToggleSessionRecording => write!(f, "ToggleSessionRecording"),
             ToggleCLIAgentRichInput => write!(f, "ToggleCLIAgentRichInput"),
             Osc52AllowBlockedClipboardOperation => {

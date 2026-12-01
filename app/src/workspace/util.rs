@@ -411,7 +411,10 @@ pub fn team_switcher_menu_items(
         },
         MenuItem::Separator,
     ];
-    items.extend(teams.iter().map(|team| {        fields = if Some(team.uid) == current_team_uid {
+    items.extend(teams.iter().map(|team| {
+        let mut fields = MenuItemFields::new(team.name.clone())
+            .with_on_select_action(WorkspaceAction::OpenNewWindowForTeam { team_uid: team.uid });
+        fields = if Some(team.uid) == current_team_uid {
             fields.with_icon(Icon::Check)
         } else {
             fields.with_indent()

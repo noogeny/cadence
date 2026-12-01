@@ -730,9 +730,6 @@ fn initialize_app_with_streamer(
     });
     app.add_singleton_model(|_| CLIAgentSessionsModel::new());
     app.add_singleton_model(OrchestrationEventService::new);
-    app.add_singleton_model(
-        crate::terminal::view::inline_banner::ByoLlmAuthBannerSessionState::new,
-    );
     app.add_singleton_model(LocalAgentTaskSyncModel::new);
     app.add_singleton_model(
         crate::ai::blocklist::pending_cli_harness_prompt_queue::PendingCliHarnessPromptQueue::new,
