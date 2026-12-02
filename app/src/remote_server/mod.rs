@@ -1,10 +1,6 @@
-#[cfg(not(target_family = "wasm"))]
-use remote_server::manager::RemoteServerManager;
 // Re-export everything from the `remote_server` crate so existing
 // `crate::remote_server::*` imports in `app` continue to work.
 pub use remote_server::*;
-#[cfg(not(target_family = "wasm"))]
-use warpui::SingletonEntity as _;
 
 #[cfg(not(target_family = "wasm"))]
 pub mod auth_context;
@@ -43,20 +39,4 @@ pub fn run_daemon(identity_key: String) -> anyhow::Result<()> {
 #[cfg(not(unix))]
 pub fn run_daemon(_identity_key: String) -> anyhow::Result<()> {
     anyhow::bail!("remote-server-daemon is not supported on this platform")
-}
-
-/// Forwards crash-reporting preference changes to all connected daemons.
-#[cfg(not(target_family = "wasm"))]
-pub fn wire_preference_forwarding(ctx: &mut warpui::AppContext) {
-    use crate::settings::{PrivacySettings, PrivacySettingsChangedEvent};
-    let privacy_settings = PrivacySettings::handle(ctx);
-    let manager = RemoteServerManager::handle(ctx);
-    ctx.subscribe_to_model(&privacy_settings, move |_, event, ctx| {
-        if let &PrivacySettingsChangedEvent::UpdateIsCrashReportingEnabled { new_value, .. } = event
-        {
-            for client in manager.as_ref(ctx).all_connected_clients() {
-                client.update_preferences(new_value);
-            }
-        }
-    });
 }

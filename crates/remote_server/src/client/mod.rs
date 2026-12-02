@@ -144,7 +144,6 @@ pub enum ClientEvent {
 pub struct InitializeParams {
     pub user_id: String,
     pub user_email: String,
-    pub crash_reporting_enabled: bool,
 }
 
 /// A request-failure notification emitted by [`RemoteServerClient::send_request`].
@@ -355,7 +354,6 @@ impl RemoteServerClient {
                 auth_token: auth_token.unwrap_or_default().to_owned(),
                 user_id: params.user_id,
                 user_email: params.user_email,
-                crash_reporting_enabled: params.crash_reporting_enabled,
             }),
         );
 
@@ -379,17 +377,6 @@ impl RemoteServerClient {
         let msg = ClientMessage::notification(notification::Message::Authenticate(Authenticate {
             auth_token: auth_token.to_owned(),
         }));
-        self.send_notification(msg);
-    }
-
-    /// Sends an `UpdatePreferences` notification when the user's privacy
-    /// settings change (e.g. toggling crash reporting).
-    pub fn update_preferences(&self, crash_reporting_enabled: bool) {
-        let msg = ClientMessage::notification(notification::Message::UpdatePreferences(
-            crate::proto::UpdatePreferences {
-                crash_reporting_enabled,
-            },
-        ));
         self.send_notification(msg);
     }
 

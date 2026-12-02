@@ -918,9 +918,6 @@ impl ServerModel {
                     Some(notification::Message::Authenticate(m)) => {
                         self.handle_authenticate(m);
                     }
-                    Some(notification::Message::UpdatePreferences(m)) => {
-                        self.handle_update_preferences(m);
-                    }
                     Some(notification::Message::SessionBootstrapped(m)) => {
                         self.handle_session_bootstrapped(m);
                     }
@@ -1143,15 +1140,6 @@ impl ServerModel {
             msg.auth_token.clone(),
             msg.user_id.clone(),
             msg.user_email.clone(),
-        );
-    }
-
-    /// Handles `UpdatePreferences`. Crash reporting is not supported, so the preferences are only
-    /// logged. This is a notification — no response is sent.
-    fn handle_update_preferences(&mut self, msg: super::proto::UpdatePreferences) {
-        log::info!(
-            "Handling UpdatePreferences: crash_reporting_enabled={}",
-            msg.crash_reporting_enabled
         );
     }
 

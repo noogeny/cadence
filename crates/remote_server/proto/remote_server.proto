@@ -68,10 +68,10 @@ message SessionScopedRequest {
 // Fire-and-forget message. No response is expected.
 // The daemon processes these inline and does not track them.
 message Notification {
+  reserved 3;
   oneof message {
     Abort abort = 1;
     Authenticate authenticate = 2;
-    UpdatePreferences update_preferences = 3;
     SessionBootstrapped session_bootstrapped = 4;
     BufferEdit buffer_edit = 5;
     CloseBuffer close_buffer = 6;
@@ -133,9 +133,7 @@ message Initialize {
   // User identity for Sentry crash reports. Empty when not logged in.
   string user_id = 2;
   string user_email = 3;
-  // Whether the user has enabled crash reporting in their privacy settings.
-  bool crash_reporting_enabled = 4;
-  reserved 5;
+  reserved 4, 5;
 }
 
 // Sent by the client when its bearer credential rotates after initialization.
@@ -147,12 +145,6 @@ message Authenticate {
   string auth_token = 1;
 }
 
-// Sent by the client when the user's privacy preferences change.
-// This is a notification (fire-and-forget) — the server does not send a response.
-message UpdatePreferences {
-  bool crash_reporting_enabled = 1;
-  reserved 2;
-}
 
 // Sent by the client to cancel an in-progress request.
 // This is a notification (fire-and-forget) — the server does not send a response.

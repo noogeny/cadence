@@ -20,7 +20,7 @@ use super::{
     FontSettingsChangedEvent, GPUSettings, InputBoxType, InputModeSettings, InputSettings,
     LocalControlSettings, NewSessionSettings, PaneSettings, SameLinePromptBlockSettings,
     ScrollSettings, SelectionSettings, SharedObjectLimitBannerSettings, SshSettings, ThemeSettings,
-    VimBannerSettings, WarpDrivePrivacySettings,
+    VimBannerSettings,
 };
 
 use crate::appearance;
@@ -82,7 +82,6 @@ pub fn register_all_settings(ctx: &mut AppContext) {
     if ChannelState::iap_config().is_some() {
         super::IapRoutingSettings::register(ctx);
     }
-    WarpDrivePrivacySettings::register(ctx);
     UserAppInstallDetectionSettings::register(ctx);
     AppIconSettings::register(ctx);
     AppEditorSettings::register(ctx);

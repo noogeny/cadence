@@ -22,7 +22,6 @@ pub struct RemoteServerAuthContext {
     remote_server_identity_key: Arc<RemoteServerIdentityKeyFn>,
     user_id: String,
     user_email: String,
-    crash_reporting_enabled: bool,
 }
 
 impl RemoteServerAuthContext {
@@ -31,14 +30,12 @@ impl RemoteServerAuthContext {
         remote_server_identity_key: impl Fn() -> String + Send + Sync + 'static,
         user_id: String,
         user_email: String,
-        crash_reporting_enabled: bool,
     ) -> Self {
         Self {
             get_auth_token: Arc::new(get_auth_token),
             remote_server_identity_key: Arc::new(remote_server_identity_key),
             user_id,
             user_email,
-            crash_reporting_enabled,
         }
     }
 
@@ -56,9 +53,5 @@ impl RemoteServerAuthContext {
 
     pub fn user_email(&self) -> &str {
         &self.user_email
-    }
-
-    pub fn crash_reporting_enabled(&self) -> bool {
-        self.crash_reporting_enabled
     }
 }
