@@ -4,7 +4,6 @@ pub mod block;
 pub(crate) mod download;
 pub mod factory;
 pub mod integrations;
-pub mod team;
 pub mod workspace;
 
 use std::ops::Deref;
@@ -22,7 +21,6 @@ use non_structural_derive::non_structural_derive;
 use parking_lot::Mutex;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
-use team::TeamClient;
 use url::Url;
 use warp_core::context_flag::ContextFlag;
 use warp_errors::{AnyhowErrorExt, ErrorExt, register_error, report_error};
@@ -573,10 +571,6 @@ impl ServerApiProvider {
 
     pub fn get_auth_client(&self) -> Arc<dyn AuthClient> {
         self.auth_client.clone()
-    }
-
-    pub fn get_team_client(&self) -> Arc<dyn TeamClient> {
-        self.server_api.clone()
     }
 
     /// Returns the shared HTTP client. This client is wired into network logging

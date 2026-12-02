@@ -1321,15 +1321,6 @@ impl SettingsView {
         }
     }
 
-    pub fn open_teams_page_email_invite(
-        &mut self,
-        _email: Option<&String>,
-        _ctx: &mut ViewContext<Self>,
-    ) {
-    }
-
-    pub fn open_teams_page_join_modal(&mut self, _ctx: &mut ViewContext<Self>) {}
-
     /// Updates the PS1 prompt that is shown on the Appearance page.
     pub fn set_ps1_info(
         &mut self,

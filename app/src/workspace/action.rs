@@ -18,7 +18,6 @@ use super::view::WorkspaceBanner;
 use crate::palette::PaletteMode;
 use crate::prompt::editor_modal::OpenSource as PromptEditorOpenSource;
 use crate::search;
-use crate::server::ids::ServerId;
 use crate::server::telemetry::{AddTabWithShellSource, PaletteSource};
 use crate::settings_view::{SettingsAction as SettingsTabAction, SettingsSection};
 use crate::tab::{NewSessionMenuItem, SelectedTabColor};
@@ -282,7 +281,6 @@ pub enum WorkspaceAction {
         mode: PaletteMode,
         source: PaletteSource,
     },
-    ShowUpgrade,
     ShowReferralSettingsPage,
     JoinSlack,
     ViewUserDocs,
@@ -574,13 +572,6 @@ pub enum WorkspaceAction {
     /// Opens (or focuses) the in-app network log pane as a right-split of the
     /// active pane group. Gated on `ContextFlag::NetworkLogConsole`.
     OpenNetworkLogPane,
-    /// Opens or focuses a window scoped to the specified team.
-    OpenNewWindowForTeam {
-        team_uid: ServerId,
-    },
-    BrowseTeams,
-    /// Shows (toggles) the team-switcher dropdown menu in the title bar.
-    ShowTeamSwitcherMenu,
 }
 
 impl WorkspaceAction {
@@ -682,7 +673,6 @@ impl WorkspaceAction {
             | ResetZoom
             | OpenPalette { .. }
             | TogglePalette { mode: _, source: _ }
-            | ShowUpgrade
             | ShowReferralSettingsPage
             | JoinSlack
             | ViewUserDocs
@@ -804,10 +794,7 @@ impl WorkspaceAction {
             | TabConfigSidecarEditConfig { .. }
             | TabConfigSidecarRemoveConfig { .. }
             | OpenSettingsFile
-            | OpenNetworkLogPane
-            | OpenNewWindowForTeam { .. }
-            | BrowseTeams
-            | ShowTeamSwitcherMenu => false,
+            | OpenNetworkLogPane => false,
             OpenOpenWarpLaunchModal
             | ResetOpenWarpLaunchModalState
             | OpenFeatureIntroModal

@@ -3566,7 +3566,7 @@ fn single_general_review_comment(content: &str) -> AgentReviewCommentBatch {
 fn set_warp_tui_session(view: &mut TerminalView, ctx: &mut ViewContext<TerminalView>) {
     view.model.lock().simulate_long_running_block("warp", "");
     assert_eq!(
-        CLIAgent::detect("warp", None, None, ctx),
+        CLIAgent::detect("warp", None, None),
         Some(CLIAgent::WarpTui)
     );
 
@@ -3644,7 +3644,7 @@ fn active_cli_agent_ignores_non_tui_long_running_command() {
         });
 
         terminal.read(&app, |view, ctx| {
-            assert_eq!(CLIAgent::detect("vim", None, None, ctx), None);
+            assert_eq!(CLIAgent::detect("vim", None, None), None);
             assert_eq!(
                 view.active_cli_agent(ctx),
                 None,

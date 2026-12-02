@@ -10,7 +10,6 @@ use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, EventContext};
 
 use crate::appearance::Appearance;
-use crate::terminal::model::secrets::SecretLevel;
 
 /// A link to be shown in a tooltip
 pub struct TooltipLink<OnClick> {
@@ -39,10 +38,8 @@ impl<OnClick> TooltipLink<OnClick> {
 
 /// Configuration for redaction messaging in tooltips
 pub enum TooltipRedaction {
-    /// The tooltip is for a redacted secret; explains which pattern list matched it.
-    Secret {
-        secret_level: Option<SecretLevel>,
-    },
+    /// The tooltip is for a redacted secret.
+    Secret,
     NoRedaction,
 }
 
@@ -118,18 +115,10 @@ where
     };
 
     match redaction {
-        TooltipRedaction::Secret { secret_level } => {
+        TooltipRedaction::Secret => {
             let theme = appearance.theme();
             let title = "Redacted secret";
-
-            // Generate the appropriate message based on secret level
-            let secret_message = match secret_level {
-                Some(SecretLevel::Enterprise) => {
-                    "Pattern matched your organization's secret redaction regex list."
-                }
-                Some(SecretLevel::User) => "Pattern matched your secret redaction regex list.",
-                None => "Pattern matched the secret redaction regex list.",
-            };
+            let secret_message = "Pattern matched your secret redaction regex list.";
 
             tooltip.add_child(
                 Flex::column()
