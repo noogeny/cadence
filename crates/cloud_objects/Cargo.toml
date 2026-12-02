@@ -15,7 +15,6 @@ chrono.workspace = true
 cynic.workspace = true
 derivative.workspace = true
 itertools.workspace = true
-lasso.workspace = true
 pathfinder_geometry.workspace = true
 schemars = { version = "1", features = ["uuid1"] }
 serde.workspace = true

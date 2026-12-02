@@ -17,7 +17,6 @@ test-util = []
 anyhow.workspace = true
 warp_errors.workspace = true
 async-trait.workspace = true
-cfg-if.workspace = true
 clap.workspace = true
 instant.workspace = true
 log.workspace = true
