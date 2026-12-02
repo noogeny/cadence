@@ -29,6 +29,4 @@ pub fn web_logout_url_with_continue(_continue_url: &str) -> Option<String> {
     None
 }
 
-pub fn maybe_log_out(_app: &mut AppContext) {}
-
 pub fn log_out(_app: &mut AppContext) {}

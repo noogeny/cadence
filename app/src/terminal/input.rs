@@ -133,7 +133,7 @@ use crate::search::QueryFilter;
 
 use crate::search::slash_command_menu::static_commands::commands::COMMAND_REGISTRY;
 
-use crate::server::telemetry::{AnonymousUserSignupEntrypoint, CommandXRayTrigger, PaletteSource};
+use crate::server::telemetry::{CommandXRayTrigger, PaletteSource};
 use crate::session_management::SessionNavigationPromptElements;
 use crate::settings::{
     AliasExpansionSettings, AppEditorSettings, AppEditorSettingsChangedEvent, InputModeSettings,
@@ -601,9 +601,6 @@ pub enum Event {
     EditorFocused,
     UnhandledCmdEnter,
     CtrlEnter,
-    SignupAnonymousUser {
-        entrypoint: AnonymousUserSignupEntrypoint,
-    },
     OpenSettings(SettingsSection),
     #[cfg(feature = "local_fs")]
     OpenCodeInWarp {

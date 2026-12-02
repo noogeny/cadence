@@ -146,7 +146,6 @@ pub enum SettingsViewEvent {
     CheckForUpdate,
     LaunchNetworkLogging,
     OpenWarpDrive,
-    SignupAnonymousUser,
     ShowToast {
         message: String,
         flavor: ToastFlavor,

@@ -10,7 +10,6 @@ use warpui::{Entity, ModelContext, SingletonEntity};
 
 use super::{AuthRedirectPayload, AuthViewVariant};
 use crate::server::server_api::ServerApi;
-use crate::server::telemetry::AnonymousUserSignupEntrypoint;
 
 #[derive(Debug)]
 #[allow(dead_code)]
@@ -67,21 +66,6 @@ impl AuthManager {
     pub fn authenticate_api_key(&self, _api_key: String, _ctx: &mut ModelContext<Self>) {}
 
     pub fn set_needs_reauth(&self, _needs_reauth: bool, _ctx: &mut ModelContext<Self>) {}
-
-    pub fn initiate_anonymous_user_linking(
-        &self,
-        _entrypoint: AnonymousUserSignupEntrypoint,
-        _ctx: &mut ModelContext<Self>,
-    ) {
-    }
-
-    pub fn sign_up_url(&mut self) -> String {
-        String::new()
-    }
-
-    pub fn sign_in_url(&mut self) -> String {
-        String::new()
-    }
 
     pub fn set_user_onboarded(&self, _ctx: &mut ModelContext<Self>) {}
 }

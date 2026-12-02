@@ -216,7 +216,6 @@ pub fn init(app: &mut AppContext) {
         "root_view:move_quake_mode_window_from_screen_change",
         move_quake_mode_window_from_screen_change,
     );
-    app.add_action("root_view:log_out", RootView::log_out);
     app.add_action(
         "root_view:handle_incoming_auth_url",
         RootView::handle_incoming_auth_url,
@@ -1192,11 +1191,6 @@ impl RootView {
     pub fn workspace_view(&self) -> Option<&ViewHandle<Workspace>> {
         let workspace = &self.workspace;
         Some(workspace)
-    }
-
-    fn log_out(&mut self, _: &(), _ctx: &mut ViewContext<Self>) -> bool {
-        // Local-only Cadence has no login or logout flow.
-        true
     }
 
     fn close_window(&mut self, _: &(), ctx: &mut ViewContext<Self>) -> bool {
