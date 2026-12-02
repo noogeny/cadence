@@ -324,7 +324,6 @@ impl UserWorkspaces {
 
     // TODO follow up with moving other modifying calls out of UserWorkspaces to TeamUpdateManager
 
-
     pub fn is_enterprise_secret_redaction_enabled(&self) -> bool {
         self.current_workspace()
             .map(|workspace| workspace.settings.secret_redaction_settings.enabled)
@@ -336,7 +335,6 @@ impl UserWorkspaces {
             .map(|workspace| workspace.settings.secret_redaction_settings.regexes.clone())
             .unwrap_or_default()
     }
-
 
     /// Updates whether or not session sharing is enabled based on the current team's tier policy.
     fn update_session_sharing_enablement(&self, _ctx: &AppContext) {

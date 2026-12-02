@@ -25,7 +25,6 @@ use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity, Vie
 
 use super::event_loop::EventLoop;
 use super::shell::{ShellStarter, ShellStarterSource};
-use super::spawner::{PtySpawnHooks, PtySpawnMode};
 #[cfg(unix)]
 use super::terminal_attributes::TerminalAttributesPoller;
 use super::{mio_channel, recorder};
@@ -69,16 +68,6 @@ use crate::terminal::{
 type PtyController = writeable_pty::PtyController<mio_channel::Sender<Message>>;
 type RemoteServerController =
     writeable_pty::remote_server_controller::RemoteServerController<mio_channel::Sender<Message>>;
-
-struct AppPtySpawnHooks;
-
-impl PtySpawnHooks for AppPtySpawnHooks {
-    fn before_spawn(&self) {}
-
-    fn after_spawn(&self) {}
-
-    fn spawned(&self, _mode: PtySpawnMode, _ctx: &mut AppContext) {}
-}
 
 /// Owns a local terminal session: the terminal model, PTY event loop, PTY
 /// controller, and a terminal surface.
@@ -1086,7 +1075,6 @@ impl<S> TerminalManager<S> {
 
         Pty::new(
             options,
-            &AppPtySpawnHooks,
             #[cfg(windows)]
             event_loop_tx,
             ctx,
