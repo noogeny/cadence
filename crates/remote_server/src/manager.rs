@@ -25,9 +25,9 @@ use crate::client::ClientEvent;
 use crate::client::InitializeParams;
 use crate::client::RemoteServerClient;
 use crate::proto::{
-    DiffMode, DiffState, DiffStateErrorValue, DiffStateFileDelta,
-    DiffStateMetadataUpdate, DiffStateSnapshot, FileStatusInfo, GetDiffStateResponse, GitOpDelta,
-    GitStatusMetadata, PrInfo, RepositoryInfo, TextEdit, diff_state, get_diff_state_response,
+    DiffMode, DiffState, DiffStateErrorValue, DiffStateFileDelta, DiffStateMetadataUpdate,
+    DiffStateSnapshot, FileStatusInfo, GetDiffStateResponse, GitOpDelta, GitStatusMetadata, PrInfo,
+    RepositoryInfo, TextEdit, diff_state, get_diff_state_response,
 };
 use crate::repo_metadata_proto::proto_load_repo_metadata_directory_response_to_update;
 #[cfg(not(target_family = "wasm"))]
@@ -138,8 +138,6 @@ pub struct CommitChainSuccess {
     pub pr_info: Option<PrInfo>,
 }
 
-
-
 /// Classification of a remote server client error for telemetry.
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -223,8 +221,6 @@ fn client_event_kind(event: &ClientEvent) -> &'static str {
         ClientEvent::MessageDecodingError => "message_decoding_error",
     }
 }
-
-
 
 /// Per-session connection state. Encodes which data is available at each
 /// lifecycle stage so the compiler prevents invalid combinations.
@@ -877,9 +873,6 @@ impl HostRequestHandle {
         Ok(client.open_buffer(path, force_reload).await?)
     }
 
-
-
-
     // ── Code-review git operations ──────────────────────────────────
     //
     // Commit / push / create-PR / PR-info / commit-message generation. Routed
@@ -1034,7 +1027,6 @@ impl HostRequestHandle {
         }
     }
 
-
     /// Batch-reads the full text of one or more files on the remote host.
     ///
     /// Per-file failures are reported in `ReadFileContextResponse::failed_files`; this only
@@ -1157,7 +1149,6 @@ impl RemoteServerManager {
             executor: ctx.background_executor().clone(),
         }
     }
-
 
     /// Returns a connected client for the given host by picking an arbitrary
     /// session from the host's session pool.
@@ -2329,12 +2320,6 @@ impl RemoteServerManager {
         self.host_to_sessions.get(host_id)
     }
 
-
-
-
-
-
-
     /// Sends a `NavigatedToDirectory` request to the remote server for
     /// the given session and returns a future that resolves with the
     /// navigation result on success, or `None` on failure. The
@@ -2809,13 +2794,7 @@ impl RemoteServerManager {
                 // optional create-PR) host-local and returns the final delta
                 // plus any created PR (see `handle_git_commit_chain`).
                 let result = handle
-                    .git_commit_chain(
-                        &repo_path,
-                        mode,
-                        message,
-                        include_unstaged,
-                        branch,
-                    )
+                    .git_commit_chain(&repo_path, mode, message, include_unstaged, branch)
                     .await
                     .map(|(delta, pr_info)| CommitChainSuccess { delta, pr_info })
                     .map_err(|e| e.to_string());
@@ -2895,7 +2874,6 @@ impl RemoteServerManager {
             })
             .detach();
     }
-
 
     /// Fetches the committed branch files (`merge_base(HEAD, main)..HEAD`) for
     /// the current branch on the remote host and emits

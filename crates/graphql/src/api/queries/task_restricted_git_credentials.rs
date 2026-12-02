@@ -84,4 +84,3 @@ impl std::fmt::Debug for RestrictedTaskGitCredential {
             .finish_non_exhaustive()
     }
 }
-

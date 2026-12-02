@@ -111,4 +111,3 @@ pub struct TaskGitCredential {
     pub email: Option<String>,
     pub host: String,
 }
-

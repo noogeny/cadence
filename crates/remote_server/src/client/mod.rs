@@ -10,13 +10,12 @@ use futures::io::{AsyncRead, AsyncWrite};
 use warpui_core::r#async::{FutureExt as _, executor};
 
 use crate::proto::{
-    Abort, Authenticate, BufferEdit, ClientMessage, CloseBuffer, DiffMode,
-    DiffStateFileDelta, DiffStateMetadataUpdate, DiffStateSnapshot, ErrorCode, GitStatusMetadata,
-    Initialize, InitializeResponse, LoadRepoMetadataDirectoryResponse,
-    NavigatedToDirectoryResponse, PrInfo, RemoteAgentContextSnapshot, RepositoryInfo,
-    RunCommandRequest, RunCommandResponse, ServerMessage, SessionBootstrapped, TextEdit,
-    UnsubscribeDiffState, UpdateGitHubPrInfo, UpdateGitHubRepoInfo, UpdateGitStatus, notification,
-    server_message, session_scoped_request,
+    Abort, Authenticate, BufferEdit, ClientMessage, CloseBuffer, DiffMode, DiffStateFileDelta,
+    DiffStateMetadataUpdate, DiffStateSnapshot, ErrorCode, GitStatusMetadata, Initialize,
+    InitializeResponse, LoadRepoMetadataDirectoryResponse, NavigatedToDirectoryResponse, PrInfo,
+    RemoteAgentContextSnapshot, RepositoryInfo, RunCommandRequest, RunCommandResponse,
+    ServerMessage, SessionBootstrapped, TextEdit, UnsubscribeDiffState, UpdateGitHubPrInfo,
+    UpdateGitHubRepoInfo, UpdateGitStatus, notification, server_message, session_scoped_request,
 };
 use crate::repo_metadata_proto::{proto_snapshot_to_update, proto_to_repo_metadata_update};
 
@@ -385,10 +384,7 @@ impl RemoteServerClient {
 
     /// Sends an `UpdatePreferences` notification when the user's privacy
     /// settings change (e.g. toggling crash reporting).
-    pub fn update_preferences(
-        &self,
-        crash_reporting_enabled: bool,
-    ) {
+    pub fn update_preferences(&self, crash_reporting_enabled: bool) {
         let msg = ClientMessage::notification(notification::Message::UpdatePreferences(
             crate::proto::UpdatePreferences {
                 crash_reporting_enabled,

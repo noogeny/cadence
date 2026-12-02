@@ -72,4 +72,3 @@ pub enum UpdateAgentTaskResult {
 pub struct UpdateAgentTaskOutput {
     pub response_context: ResponseContext,
 }
-

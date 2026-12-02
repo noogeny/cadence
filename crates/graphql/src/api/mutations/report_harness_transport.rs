@@ -63,4 +63,3 @@ pub enum ReportHarnessTransportResult {
 pub struct ReportHarnessTransportOutput {
     pub response_context: ResponseContext,
 }
-

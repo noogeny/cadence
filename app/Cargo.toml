@@ -429,11 +429,8 @@ ask_user_question = []
 async_find = []
 changelog = []
 clear_autosuggestion_on_escape = []
-codebase_index_speedbump = []
 context_line_review_comments = []
 creating_shared_sessions = []
-cross_repo_context = []
-codebase_index_persistence = ["full_source_code_embedding"]
 well_known_mcp_ids = []
 managed_mcp_credential_refresh = []
 factory_mcp = []
@@ -618,8 +615,6 @@ github_pr_prompt_chip = []
 agent_mode_evals = [
     "integration_tests",
     "warpui/defer_scene_build",
-    "full_source_code_embedding",
-    "cross_repo_context",
     "cloud_object_models/agent_mode_evals",
     "rust-embed/debug-embed",
     "warpui/log_named_telemetry_events",
@@ -691,7 +686,6 @@ pprof_cpu_profiling = ["dep:pprof"]
 predict_am_queries = []
 record_app_active_events = []
 recording_mode = []
-remote_codebase_indexing = ["full_source_code_embedding"]
 
 # This feature should only be enabled when building a release bundle with
 # the bundle script, and can be used to conditionally enable functionality
@@ -756,7 +750,6 @@ autoupdate_ui_revamp = []
 warp_packs = []
 suggested_rules = []
 command_correction_key = []
-full_source_code_embedding = []
 use_tantivy_search = []
 simulate_github_unauthed = []
 reload_stale_conversation_files = []

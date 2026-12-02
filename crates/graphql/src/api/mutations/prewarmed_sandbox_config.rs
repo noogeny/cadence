@@ -79,4 +79,3 @@ pub struct PrewarmedSandboxVariable {
     pub name: String,
     pub value: String,
 }
-

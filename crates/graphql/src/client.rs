@@ -1,11 +1,8 @@
 use std::borrow::Cow;
 
-use cynic::{GraphQlResponse, QueryFragment, QueryVariables};
-use http::{HeaderMap, HeaderValue, StatusCode};
+use cynic::GraphQlResponse;
+use http::StatusCode;
 use instant::Duration;
-use reqwest::header::CONTENT_TYPE;
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 use warp_core::channel::ChannelState;
 use warp_core::operating_system_info::OperatingSystemInfo;
 use warp_errors::{ErrorExt, register_error};
@@ -74,16 +71,6 @@ impl ErrorExt for GraphQLError {
 }
 register_error!(GraphQLError);
 
-/// Response header warp-server sets when it rejects an anonymous session that is no longer valid.
-const ANONYMOUS_SESSION_REJECTED_HEADER: &str = "X-Warp-Anonymous-Session-Rejected";
-
-fn is_anonymous_session_rejection(status: StatusCode, headers: &HeaderMap) -> bool {
-    status == StatusCode::UNAUTHORIZED
-        && headers
-            .get(ANONYMOUS_SESSION_REJECTED_HEADER)
-            .is_some_and(|value| value == "true")
-}
-
 /// Options for sending a GraphQL request.
 #[derive(Default)]
 pub struct RequestOptions {
@@ -96,69 +83,11 @@ pub struct RequestOptions {
     pub path_prefix: Option<String>,
 }
 
-pub(crate) struct Request {
-    req: http_client::Request,
-    operation_name: String,
-}
-
-/// Builds a [`Request`] that can be sent using [`send_graphql_request`].
-pub(crate) fn build_graphql_request<Q, V>(
-    client: &http_client::Client,
-    operation: cynic::Operation<Q, V>,
-    options: RequestOptions,
-) -> Result<Request, reqwest::Error>
-where
-    Q: QueryFragment + DeserializeOwned,
-    V: QueryVariables + Serialize,
-{
-    let operation_name = operation
-        .operation_name
-        .clone()
-        .map(Cow::into_owned)
-        .unwrap_or_default();
-
-    let graphql_endpoint = format!(
-        "{}{}/graphql/v2?op={}",
-        ChannelState::server_root_url(),
-        options.path_prefix.unwrap_or_default(),
-        &operation_name
-    );
-
-    let mut req = client.post(&graphql_endpoint).json(&operation);
-
-    if let Some(auth_token) = options.auth_token {
-        req = req.bearer_auth(auth_token);
-    }
-    if let Some(timeout) = options.timeout {
-        req = req.timeout(timeout);
-    }
-    for (header, value) in options.headers {
-        if header.eq_ignore_ascii_case("X-Warp-Ambient-Workload-Token")
-            && let Ok(mut sensitive_value) = HeaderValue::from_str(&value)
-        {
-            sensitive_value.set_sensitive(true);
-            req = req.header(header, sensitive_value);
-        } else {
-            req = req.header(header, value);
-        }
-    }
-
-    Ok(Request {
-        req: req.build()?,
-        operation_name,
-    })
-}
-
-/// Sends a [`Request`] to the server and returns the response.
-/// Disabled in local-only mode: never emits outbound GraphQL requests.
-pub(crate) async fn send_graphql_request<Q>(
-    _client: &http_client::Client,
-    req: Request,
-) -> Result<GraphQlResponse<Q>, GraphQLError>
-where
-    Q: QueryFragment + DeserializeOwned,
-{
-    let Request { operation_name, .. } = req;
+/// Local-only mode: never emits outbound GraphQL requests.
+pub(crate) fn blocked_graphql_request<Q>(
+    operation_name: Option<Cow<'_, str>>,
+) -> Result<GraphQlResponse<Q>, GraphQLError> {
+    let operation_name = operation_name.unwrap_or_default();
     log::debug!("Local-only mode: blocked outbound GraphQL request {operation_name}");
     Err(GraphQLError::HttpError {
         status: StatusCode::SERVICE_UNAVAILABLE,
@@ -230,27 +159,16 @@ macro_rules! define_operation {
 
             fn send_request(
                 self,
-                client: std::sync::Arc<http_client::Client>,
-                options: $crate::client::RequestOptions,
+                _client: std::sync::Arc<http_client::Client>,
+                _options: $crate::client::RequestOptions,
             ) -> $crate::client::BoxFuture<'static, Result<cynic::GraphQlResponse<$query>, $crate::client::GraphQLError>>
             where
                 Self: Sized,
             {
-                let req = $crate::client::build_graphql_request(&client, self, options).map_err($crate::client::GraphQLError::RequestError);
-                Box::pin(async move { $crate::client::send_graphql_request(&client, req?).await })
+                let result = $crate::client::blocked_graphql_request(self.operation_name);
+                Box::pin(async move { result })
             }
-        }
-
-        #[cfg(test)]
-        #[test]
-        #[allow(non_snake_case, clippy::extra_unused_lifetimes)]
-        fn $func<$($($generics)*)?>() {
-            $crate::client::tests::assert_valid_operation::<$query, $vars>();
         }
     };
 }
 pub(crate) use define_operation;
-
-#[cfg(test)]
-#[path = "client_tests.rs"]
-pub(crate) mod tests;

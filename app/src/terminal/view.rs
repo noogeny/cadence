@@ -783,7 +783,6 @@ pub enum InlineBannerType {
     ShellProcessTerminated,
     OpenInWarp,
     VimMode,
-    CodebaseIndexSpeedbump,
     AgentModeSetup,
     AwsBedrockLogin,
     AwsCliNotInstalled,
@@ -796,7 +795,6 @@ impl InlineBannerType {
         match self {
             // Agent-related banners: visible in agent view
             Self::PromptSuggestions
-            | Self::CodebaseIndexSpeedbump
             | Self::AgentModeSetup
             | Self::AwsBedrockLogin
             | Self::AwsCliNotInstalled => true,

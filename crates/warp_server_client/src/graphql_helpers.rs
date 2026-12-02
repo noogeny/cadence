@@ -1,13 +1,11 @@
 use std::borrow::Cow;
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use http::StatusCode;
 use instant::Duration;
-use warp_errors::report_error;
 use warp_graphql::client::{GraphQLError, Operation, RequestOptions};
 use warpui_core::r#async::BoxFuture;
 
-use crate::auth::AuthEvent;
 use crate::base_client::{
     AmbientHeaderPolicy, BaseClient, PREWARMED_SANDBOX_ID_HEADER,
     PREWARMED_SANDBOX_WORKLOAD_TOKEN_HEADER, TEAM_UID_HEADER,

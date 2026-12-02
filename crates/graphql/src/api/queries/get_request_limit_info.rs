@@ -118,4 +118,3 @@ pub struct WorkspaceIncludedUsageInfo {
     pub usage_cents_used_since_last_refresh: f64,
     pub next_refresh_time: Time,
 }
-

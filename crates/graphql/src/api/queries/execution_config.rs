@@ -267,4 +267,3 @@ pub struct SessionSharingAclSpec {
     pub email: Option<String>,
     pub access: SessionSharingAccessLevel,
 }
-

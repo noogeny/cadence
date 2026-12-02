@@ -3,11 +3,10 @@ use std::collections::BTreeMap;
 use anyhow::{Context as _, Result};
 use cloud_objects::ids::ServerId;
 use serde::de::DeserializeOwned;
-use warp_core::channel::ChannelState;
 use warp_errors::{ErrorExt, register_error};
 use warp_graphql::platform_error::{PlatformErrorInfo, PlatformErrorMessageFormat};
 
-use crate::base_client::{AmbientHeaderPolicy, BaseClient, TEAM_UID_HEADER};
+use crate::base_client::BaseClient;
 
 #[derive(serde::Deserialize)]
 pub struct PresignedDownloadResponse {
@@ -39,10 +38,6 @@ impl HttpStatusError {
 
     pub fn platform_error(&self) -> Option<&PlatformErrorInfo> {
         self.platform_error.as_ref()
-    }
-
-    fn api_error_message(&self) -> Option<&str> {
-        self.api_error_message.as_deref()
     }
 }
 

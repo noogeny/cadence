@@ -310,4 +310,3 @@ impl From<&ContextWindowSegment> for persistence::model::ContextWindowSegment {
         }
     }
 }
-
