@@ -41,7 +41,6 @@ use warpui::{Entity, SingletonEntity};
 use self::model::Project;
 
 use crate::app_state::AppState;
-use crate::auth::auth_manager::PersistedCurrentUserInformation;
 use crate::persisted_workspace::EnablementState;
 use crate::suggestions::ignored_suggestions_model::SuggestionType;
 use crate::terminal::history::PersistedCommand;
@@ -273,9 +272,6 @@ pub enum ModelEvent {
     /// Close the SQLite writer thread when the app is about to quit.
     Terminate,
 
-    UpsertCurrentUserInformation {
-        user_information: PersistedCurrentUserInformation,
-    },
     UpsertCodebaseIndexMetadata {
         index_metadata: Box<CodeWorkspaceMetadata>,
     },

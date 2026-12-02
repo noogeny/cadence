@@ -3,24 +3,9 @@
 //! All login screens, OAuth/SSO flows, Firebase token exchange, and logout dialogs
 //! have been physically removed.
 
-pub mod auth_manager;
 pub use auth_state::AuthStateProvider;
 pub use warp_server_auth::auth_state;
 use warpui::AppContext;
-
-/// Placeholder kept only for disabled legacy action variants that have not yet been removed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AuthViewVariant {}
-
-/// Placeholder kept for legacy auth redirect payloads (always ignored in local-only mode).
-#[derive(Clone, Debug)]
-pub struct AuthRedirectPayload;
-
-impl AuthRedirectPayload {}
-
-pub mod auth_view_modal {
-    pub use super::{AuthRedirectPayload, AuthViewVariant};
-}
 
 pub fn init(_app: &mut AppContext) {}
 

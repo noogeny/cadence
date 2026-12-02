@@ -10,10 +10,9 @@ use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity, WeakModelHandle
 
 use super::pty_controller::{EventLoopSender, PtyController};
 use crate::auth::auth_state::AuthStateProvider;
-use crate::remote_server::auth_context::server_api_auth_context;
+use crate::remote_server::auth_context::local_auth_context;
 use crate::remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
 use crate::remote_server::ssh_transport::SshTransport;
-use crate::server::server_api::ServerApiProvider;
 use crate::terminal::model::session::{IsSSHWrapperSession, SessionInfo};
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::terminal::warpify::settings::{SshExtensionInstallMode, WarpifySettings};
@@ -482,9 +481,8 @@ impl<T: EventLoopSender> RemoteServerController<T> {
 
     /// Builds a fresh [`RemoteServerAuthContext`] from the current auth state.
     fn build_auth_context(&self, ctx: &ModelContext<Self>) -> Arc<RemoteServerAuthContext> {
-        let auth_state = AuthStateProvider::as_ref(ctx).get().clone();
-        let auth_client = ServerApiProvider::as_ref(ctx).get_auth_client();
-        Arc::new(server_api_auth_context(auth_state, auth_client))
+        let anonymous_id = AuthStateProvider::as_ref(ctx).get().anonymous_id();
+        Arc::new(local_auth_context(anonymous_id))
     }
 
     fn connect_session_for_current_identity(
