@@ -544,14 +544,6 @@ impl LaunchMode {
             LaunchMode::Tui { .. } => "tui",
         }
     }
-
-    #[cfg(any(test, all(feature = "tui", feature = "test-util")))]
-    pub(crate) fn new_for_unit_test() -> Self {
-        LaunchMode::Test {
-            driver: Box::new(None),
-            is_integration_test: false,
-        }
-    }
 }
 
 /// If the given event is a key down event containing alt modifiers, and those

@@ -61,66 +61,6 @@ fn command_line_launch_mode(arguments: &[&str]) -> LaunchMode {
     )
 }
 
-fn computer_use_override(launch_mode: &LaunchMode) -> Option<bool> {
-    let LaunchMode::CommandLine {
-        computer_use_override,
-        ..
-    } = launch_mode
-    else {
-        panic!("expected a CLI launch mode");
-    };
-    *computer_use_override
-}
-
-#[test]
-fn agent_run_without_flags_is_unsandboxed_and_leaves_computer_use_to_defaults() {
-    let launch_mode = command_line_launch_mode(&["agent", "run", "--prompt", "test"]);
-
-    assert!(!launch_mode.is_sandboxed());
-    assert_eq!(computer_use_override(&launch_mode), None);
-}
-
-#[test]
-fn agent_run_preserves_sandboxed_and_enabled_computer_use() {
-    let launch_mode = command_line_launch_mode(&[
-        "agent",
-        "run",
-        "--prompt",
-        "test",
-        "--sandboxed",
-        "--computer-use",
-    ]);
-
-    assert!(launch_mode.is_sandboxed());
-    assert_eq!(computer_use_override(&launch_mode), Some(true));
-}
-
-#[test]
-fn agent_run_preserves_disabled_computer_use() {
-    let launch_mode =
-        command_line_launch_mode(&["agent", "run", "--prompt", "test", "--no-computer-use"]);
-
-    assert!(!launch_mode.is_sandboxed());
-    assert_eq!(computer_use_override(&launch_mode), Some(false));
-}
-
-#[test]
-fn run_cloud_standby_is_sandboxed_and_leaves_computer_use_to_defaults() {
-    let launch_mode =
-        command_line_launch_mode(&["agent", "run-cloud-standby", "--standby-id", "sandbox"]);
-
-    assert!(launch_mode.is_sandboxed());
-    assert_eq!(computer_use_override(&launch_mode), None);
-}
-
-#[test]
-fn non_agent_command_is_unsandboxed_and_leaves_computer_use_to_defaults() {
-    let launch_mode = command_line_launch_mode(&["whoami"]);
-
-    assert!(!launch_mode.is_sandboxed());
-    assert_eq!(computer_use_override(&launch_mode), None);
-}
-
 #[test]
 fn command_line_launch_runs_in_sdk_execution_mode() {
     let launch_mode = command_line_launch_mode(&["whoami"]);
@@ -166,7 +106,6 @@ fn command_line_api_key_requires_validation() {
         },
         debug: false,
         is_sandboxed: false,
-        computer_use_override: None,
     };
 
     assert!(matches!(
@@ -244,7 +183,6 @@ fn startup_auth_is_non_blocking_only_for_tui() {
             global_options: GlobalOptions::default(),
             debug: false,
             is_sandboxed: false,
-            computer_use_override: None,
         },
         LaunchMode::Test {
             driver: Box::new(None),

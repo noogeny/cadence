@@ -129,12 +129,7 @@ pub fn initialize_settings_for_tests_with_mode_and_headlessness(
     UndoCloseSettings::register(app);
     VimBannerSettings::register(app);
     SharedObjectLimitBannerSettings::register(app);
-    WarpDriveSettings::register(app);
     WindowSettings::register(app);
     CodeSettings::register(app);
     SemanticSelection::register(app);
-
-    app.update(|ctx| {
-        // Add settings models that are backed by secure storage, not user preferences.
-    });
 }

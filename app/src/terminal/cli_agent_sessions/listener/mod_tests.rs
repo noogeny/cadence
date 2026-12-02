@@ -148,7 +148,10 @@ fn grok_listener_prefers_rich_events_over_osc9_fallback() {
         .unwrap();
     assert_eq!(osc9.event, CLIAgentEventType::Stop);
     assert_eq!(osc9.agent, CLIAgent::Grok);
-    assert_eq!(osc9.payload.query.as_deref(), Some("Turn complete · Grok"));
+    assert_eq!(
+        osc9.payload.response.as_deref(),
+        Some("Turn complete · Grok")
+    );
     assert_eq!(osc9.source, CLIAgentEventSource::CodexOsc9Fallback);
 
     let body = r#"{"v":1,"agent":"grok","event":"session_start","session_id":"s1","plugin_version":"1.0.0"}"#;

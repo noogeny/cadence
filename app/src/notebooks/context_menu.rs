@@ -263,23 +263,6 @@ where
         ctx.notify();
     }
 
-    #[cfg(test)]
-    /// List out the context menu items by name.
-    pub fn item_names(&self, ctx: &impl warpui::ViewAsRef) -> Vec<String> {
-        self.menu
-            .as_ref(ctx)
-            .items()
-            .iter()
-            .map(|item| match item {
-                MenuItem::Item(item) => item.label().to_string(),
-                MenuItem::Separator => "----".to_string(),
-                MenuItem::ItemsRow { .. } => panic!("ItemsRow not supported"),
-                MenuItem::Submenu { fields, .. } => fields.label().to_string(),
-                MenuItem::Header { fields, .. } => fields.label().to_string(),
-            })
-            .collect()
-    }
-
     pub fn handle_action(&mut self, action: &ContextMenuAction, ctx: &mut ViewContext<V>) {
         match action {
             ContextMenuAction::Open(source) => self.show_context_menu(source.clone(), ctx),

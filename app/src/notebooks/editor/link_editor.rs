@@ -87,16 +87,6 @@ impl LinkEditor {
         ctx.focus(&self.url_editor);
     }
 
-    #[cfg(test)]
-    pub(super) fn url_editor(&self) -> &ViewHandle<EditorView> {
-        &self.url_editor
-    }
-
-    #[cfg(test)]
-    pub(super) fn tag_editor(&self) -> &ViewHandle<EditorView> {
-        &self.tag_editor
-    }
-
     /// Populate the link editor with the state of the active selection.
     pub fn populate(&mut self, ctx: &mut ViewContext<Self>) {
         let buffer_model = self.model.as_ref(ctx);

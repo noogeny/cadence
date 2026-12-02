@@ -114,7 +114,6 @@ impl TeamUpdateManager {
                 metadata: WorkspacesMetadataResponse {
                     workspaces: vec![],
                     joinable_teams: vec![],
-                    experiments: None,
                     user_tier: Default::default(),
                 },
                 pricing_info: None,
@@ -326,7 +325,3 @@ impl Entity for TeamUpdateManager {
 }
 
 impl SingletonEntity for TeamUpdateManager {}
-
-#[cfg(test)]
-#[path = "update_manager_tests.rs"]
-mod tests;

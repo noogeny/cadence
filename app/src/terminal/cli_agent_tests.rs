@@ -1,9 +1,9 @@
+use crate::terminal::cli_agent::AgentReviewCommentBatch;
+use crate::terminal::cli_agent::DiffSetHunk;
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use ai::skills::SkillProvider;
 use chrono::Local;
-use pathfinder_color::ColorU;
 use smol_str::SmolStr;
 use warp_editor::render::model::LineCount;
 use warp_util::path::EscapeChar;
@@ -13,15 +13,12 @@ use super::{
     CLIAgent, UBER_TEAM_UID, build_diff_hunk_prompt, build_review_prompt,
     build_selection_line_range_prompt, build_selection_substring_prompt,
 };
-use crate::ai::agent::{AgentReviewCommentBatch, DiffSetHunk};
 use crate::code::buffer_location::LocalOrRemotePath;
 use crate::code::editor::line::EditorLineLocation;
 use crate::code_review::comments::{
     AttachedReviewComment, AttachedReviewCommentTarget, CommentOrigin, LineDiffContent,
 };
 use crate::server::ids::ServerId;
-use crate::server::server_api::team::MockTeamClient;
-use crate::server::server_api::workspace::MockWorkspaceClient;
 use crate::ui_components::icons::Icon;
 use crate::workspaces::team::Team;
 use crate::workspaces::user_workspaces::UserWorkspaces;
@@ -49,7 +46,6 @@ fn make_comment(
         content: content.to_string(),
         target,
         last_update_time: Local::now(),
-        base: None,
         head: None,
         outdated,
         origin: CommentOrigin::Native,
@@ -598,9 +594,7 @@ fn workspace_with_team_uid(uid: &str) -> Workspace {
             None,
             None,
             None,
-            None,
         )]),
-        None,
     )
 }
 
@@ -608,14 +602,7 @@ fn workspace_with_team_uid(uid: &str) -> Workspace {
 fn test_detect_aifx_agent_run_claude_on_uber_team() {
     App::test((), |mut app| async move {
         let uber_workspace = workspace_with_team_uid(UBER_TEAM_UID);
-        app.add_singleton_model(|ctx| {
-            UserWorkspaces::mock(
-                Arc::new(MockTeamClient::new()),
-                Arc::new(MockWorkspaceClient::new()),
-                vec![uber_workspace],
-                ctx,
-            )
-        });
+        app.add_singleton_model(|ctx| UserWorkspaces::mock(vec![uber_workspace], ctx));
 
         app.update(|ctx| {
             assert_eq!(
@@ -635,14 +622,7 @@ fn test_detect_aifx_agent_run_claude_on_uber_team() {
 fn test_detect_aifx_agent_run_claude_via_alias_on_uber_team() {
     App::test((), |mut app| async move {
         let uber_workspace = workspace_with_team_uid(UBER_TEAM_UID);
-        app.add_singleton_model(|ctx| {
-            UserWorkspaces::mock(
-                Arc::new(MockTeamClient::new()),
-                Arc::new(MockWorkspaceClient::new()),
-                vec![uber_workspace],
-                ctx,
-            )
-        });
+        app.add_singleton_model(|ctx| UserWorkspaces::mock(vec![uber_workspace], ctx));
 
         app.update(|ctx| {
             let map = aliases(&[("ai", "aifx agent run claude")]);
@@ -703,14 +683,7 @@ fn test_from_serialized_name_falls_back_to_unknown() {
 fn test_detect_aifx_agent_run_claude_wrong_team() {
     App::test((), |mut app| async move {
         let other_workspace = workspace_with_team_uid("some-other-team-uid-01");
-        app.add_singleton_model(|ctx| {
-            UserWorkspaces::mock(
-                Arc::new(MockTeamClient::new()),
-                Arc::new(MockWorkspaceClient::new()),
-                vec![other_workspace],
-                ctx,
-            )
-        });
+        app.add_singleton_model(|ctx| UserWorkspaces::mock(vec![other_workspace], ctx));
 
         app.update(|ctx| {
             assert_eq!(
@@ -806,34 +779,4 @@ fn test_warp_tui_matches_acp_bridge_as_an_argument() {
         "FOO=bar warp --prompt 'acp-bridge'",
         Some(EscapeChar::Backslash),
     ));
-}
-
-#[test]
-fn test_warp_tui_variant_properties() {
-    assert!(CLIAgent::Claude.supports_cli_agent_footer());
-    assert_eq!(CLIAgent::WarpTui.command_prefix(), "warp");
-    assert_eq!(
-        CLIAgent::WarpTui.command_prefixes(),
-        &[
-            "warp",
-            "warp-preview",
-            "warp-dev",
-            "warp-tui",
-            "warp-tui-oss",
-            "run-tui",
-        ]
-    );
-    assert_eq!(CLIAgent::WarpTui.display_name(), "Cadence TUI");
-    assert_eq!(CLIAgent::WarpTui.brand_color(), Some(ColorU::black()));
-    assert_eq!(CLIAgent::WarpTui.icon(), Some(Icon::Warp));
-    assert_eq!(CLIAgent::WarpTui.brand_icon_color(), ColorU::white());
-    assert!(CLIAgent::WarpTui.supported_skill_providers().is_empty());
-    assert!(!CLIAgent::WarpTui.supports_bash_mode());
-    assert!(!CLIAgent::WarpTui.supports_cli_agent_footer());
-    // Serialized name round-trips (also covered by
-    // `test_serialized_name_round_trips_known_agents`, asserted explicitly here).
-    assert_eq!(
-        CLIAgent::from_serialized_name(&CLIAgent::WarpTui.to_serialized_name()),
-        CLIAgent::WarpTui
-    );
 }

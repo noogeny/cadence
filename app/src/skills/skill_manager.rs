@@ -384,15 +384,6 @@ impl SkillManager {
             !skill_paths.is_empty()
         });
     }
-
-    /// Adds a skill to the skill manager for testing purposes.
-    #[cfg(test)]
-    pub fn add_skill_for_testing(&mut self, skill: ParsedSkill) {
-        let path = skill.path.clone();
-        let name = skill.name.clone();
-        self.skills_by_path.insert(path.clone(), skill);
-        self.skills_by_name.entry(name).or_default().insert(path);
-    }
 }
 impl Entity for SkillManager {
     type Event = SkillManagerEvent;

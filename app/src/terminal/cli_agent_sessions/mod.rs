@@ -13,7 +13,6 @@ use std::collections::{HashMap, HashSet};
 
 use event::{CLIAgentEvent, CLIAgentEventSource, CLIAgentEventType};
 use warp_core::execution_mode::AppExecutionMode;
-use warpui::r#async::SpawnedFutureHandle;
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use self::listener::CLIAgentSessionListener;
@@ -363,32 +362,9 @@ impl CLIAgentSessionsModelEvent {
     }
 }
 
-/// Per-session state for a Ctrl-C-initiated pending cancellation. Kept
-/// separate from `CLIAgentSession` because it is synthesized entirely
-/// client-side (see `observe_ctrl_c_write`) rather than reported by the
-/// plugin protocol.
-#[derive(Default)]
-struct CtrlCCancelState {
-    /// Whether a `prompt_submit` has been seen for this session. Guards
-    /// against arming on the optimistic `InProgress` status set when a
-    /// session is first registered, before any turn has actually started.
-    has_seen_prompt_submit: bool,
-    /// Abort handle for the in-flight grace-window timer, if armed.
-    pending_cancel: Option<SpawnedFutureHandle>,
-    /// Identifies the window `pending_cancel` belongs to. `SpawnedFutureHandle::abort`
-    /// only takes effect the next time the future is polled, so a timer that has
-    /// already completed (and queued its resolve callback) can still run after
-    /// `abort()` is called. The callback captures this token and only acts if it
-    /// still matches when it fires, so a stale callback racing a disarming event
-    /// is a no-op instead of overwriting that event's status with `Cancelled`.
-    armed_token: Option<u64>,
-}
-
 /// Singleton model that tracks pane-scoped CLI agent state and plugin-enriched session context.
 pub struct CLIAgentSessionsModel {
     sessions: HashMap<EntityId, CLIAgentSession>,
-    /// Ctrl-C pending-cancel state, keyed by terminal view. See `observe_ctrl_c_write`.
-    ctrl_c_cancel_state: HashMap<EntityId, CtrlCCancelState>,
 }
 
 impl Entity for CLIAgentSessionsModel {
@@ -401,7 +377,6 @@ impl CLIAgentSessionsModel {
     pub fn new() -> Self {
         Self {
             sessions: HashMap::new(),
-            ctrl_c_cancel_state: HashMap::new(),
         }
     }
 
@@ -487,8 +462,6 @@ impl CLIAgentSessionsModel {
     }
 
     pub fn remove_session(&mut self, terminal_view_id: EntityId, ctx: &mut ModelContext<Self>) {
-        self.abort_pending_cancel(terminal_view_id);
-        self.ctrl_c_cancel_state.remove(&terminal_view_id);
         if let Some(session) = self.sessions.remove(&terminal_view_id) {
             ctx.emit(CLIAgentSessionsModelEvent::Ended {
                 terminal_view_id,
@@ -718,27 +691,6 @@ impl CLIAgentSessionsModel {
             return;
         }
 
-        // Any plugin event other than `IdlePrompt` is evidence the CLI agent
-        // process is still alive — an interrupt produces silence instead.
-        // Disarm a pending Ctrl-C cancellation window so this event's own
-        // status transition drives the session. `IdlePrompt` is excluded:
-        // it means the CLI is sitting idle at its interactive prompt, which
-        // is evidence of idleness rather than aliveness, so treating it as
-        // disarming would let an idle notification that arrives instead of
-        // a genuine `stop`/`stop_failure` after an interrupt silently defeat
-        // the grace window, leaving the session stuck exactly like the bug
-        // this feature exists to fix. `apply_event` still treats `IdlePrompt`
-        // as a no-op for status, independent of this.
-        if !matches!(event.event, CLIAgentEventType::IdlePrompt) {
-            self.abort_pending_cancel(terminal_view_id);
-        }
-        if matches!(event.event, CLIAgentEventType::PromptSubmit) {
-            self.ctrl_c_cancel_state
-                .entry(terminal_view_id)
-                .or_default()
-                .has_seen_prompt_submit = true;
-        }
-
         let session = self
             .sessions
             .get_mut(&terminal_view_id)
@@ -782,34 +734,6 @@ impl CLIAgentSessionsModel {
         }
     }
 
-    /// Aborts and clears any armed pending-cancel window for this terminal.
-    /// Invalidates the token so a callback already queued when the abort
-    /// fires too late to matter (see `resolve_pending_cancel`) is a no-op.
-    fn abort_pending_cancel(&mut self, terminal_view_id: EntityId) {
-        if let Some(state) = self.ctrl_c_cancel_state.get_mut(&terminal_view_id) {
-            state.armed_token = None;
-            if let Some(handle) = state.pending_cancel.take() {
-                handle.abort();
-            }
-        }
-    }
-
-    /// Whether Ctrl-C cancellation has already resolved (`Cancelled`) or is
-    /// still pending (the grace window is armed) for this session. Only
-    /// used by tests.
-    #[cfg(test)]
-    pub(crate) fn has_pending_or_resolved_ctrl_c_cancel(&self, terminal_view_id: EntityId) -> bool {
-        if matches!(
-            self.sessions.get(&terminal_view_id).map(|s| &s.status),
-            Some(CLIAgentSessionStatus::Cancelled)
-        ) {
-            return true;
-        }
-        self.ctrl_c_cancel_state
-            .get(&terminal_view_id)
-            .is_some_and(|state| state.pending_cancel.is_some())
-    }
-
     pub fn close_input(
         &mut self,
         terminal_view_id: EntityId,
@@ -844,10 +768,6 @@ impl CLIAgentSessionsModel {
         // Close any open rich input before replacing, so subscribers can
         // restore input config before the session ends.
         self.close_input(terminal_view_id, false, ctx);
-        // A fresh session must re-observe `prompt_submit` before Ctrl-C can
-        // arm, and any pending window belonged to the session being replaced.
-        self.abort_pending_cancel(terminal_view_id);
-        self.ctrl_c_cancel_state.remove(&terminal_view_id);
         if let Some(old) = self.sessions.insert(terminal_view_id, session) {
             ctx.emit(CLIAgentSessionsModelEvent::Ended {
                 terminal_view_id,

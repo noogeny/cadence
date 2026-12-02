@@ -1,6 +1,3 @@
-#[cfg(test)]
-use mockall::automock;
-
 #[cfg(target_family = "wasm")]
 pub trait IntegrationsClientBounds {}
 

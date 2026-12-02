@@ -1,14 +1,11 @@
 use std::ffi::OsStr;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use ai::workspace::WorkspaceMetadata;
 use chrono::{Local, Utc};
 use diesel::connection::SimpleConnection;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
-use warp_core::features::FeatureFlag;
-use warp_graphql::scalars::time::ServerTimestamp;
 
 use super::{
     app_database_file_path, database_file_path_for_current_scope, database_file_path_for_scope,
@@ -21,15 +18,12 @@ use crate::app_state::{
 };
 use crate::auth::UserUid;
 use crate::code::editor_management::CodeSource;
-use crate::notebooks::{CloudNotebook, CloudNotebookModel};
-use crate::persistence::model::ObjectPermissions;
 use crate::persistence::{
     BlockCompleted, ModelEvent, PersistedDataScope, PersistenceScope, StartedCommandMetadata,
 };
-use crate::server::ids::{ClientId, ServerId};
+use crate::server::ids::ServerId;
 use crate::tab::SelectedTabColor;
 use crate::terminal::ShellLaunchData;
-use crate::terminal::model::block::SerializedBlock;
 use crate::terminal::model::session::SessionId;
 use crate::themes::theme::AnsiColorIdentifier;
 use crate::workspace::tab_group::TabGroupId;
@@ -149,7 +143,6 @@ fn sqlite_read_restores_app_state_and_codebase_metadata() {
         windows: vec![test_terminal_window_snapshot(false)],
         active_window_index: Some(0),
         block_lists: Default::default(),
-        running_mcp_servers: Default::default(),
     };
     save_app_state(&mut conn, &app_state).expect("app state should save");
 
@@ -197,9 +190,6 @@ fn tui_database_in_tui_subdirectory_round_trips_data() {
                 hostname: Some("test-host".to_owned()),
                 session_id: Some(SessionId::from(1)),
                 git_branch: None,
-                cloud_workflow_id: None,
-                workflow_command: None,
-                is_agent_executed: false,
             },
         })
         .expect("insert command event should send");
@@ -281,83 +271,6 @@ fn sqlite_writer_reuses_codebase_index_metadata_events() {
     let restored = get_all_codebase_index_metadata(&mut conn).expect("metadata should load");
     assert!(restored.is_empty());
 }
-#[test]
-fn test_deduplicate_snapshots() {
-    let local_notebook = CloudNotebook::new_local(
-        CloudNotebookModel {
-            title: "Hello".to_string(),
-            data: "World".to_string(),
-            ai_document_id: None,
-            conversation_id: None,
-        },
-        Owner::mock_current_user(),
-        None,
-        ClientId::new(),
-    );
-    let completed_block_1 = BlockCompleted {
-        pane_id: vec![1, 2, 3],
-        block: Arc::new(SerializedBlock::default()),
-        is_local: true,
-    };
-    let completed_block_2 = BlockCompleted {
-        pane_id: vec![4, 5, 6],
-        block: Arc::new(SerializedBlock::default()),
-        is_local: true,
-    };
-    let snapshot_1 = AppState {
-        active_window_index: Some(1),
-        block_lists: Default::default(),
-        windows: Default::default(),
-        running_mcp_servers: Default::default(),
-    };
-    let snapshot_2 = AppState {
-        active_window_index: Some(2),
-        block_lists: Default::default(),
-        windows: Default::default(),
-        running_mcp_servers: Default::default(),
-    };
-    let snapshot_3 = AppState {
-        active_window_index: Some(3),
-        block_lists: Default::default(),
-        windows: Default::default(),
-        running_mcp_servers: Default::default(),
-    };
-
-    let original_events = vec![
-        ModelEvent::UpsertNotebook {
-            notebook: local_notebook.clone(),
-        },
-        ModelEvent::Snapshot(snapshot_1.clone()),
-        ModelEvent::SaveBlock(completed_block_1.clone()),
-        ModelEvent::Snapshot(snapshot_2.clone()),
-        ModelEvent::SaveBlock(completed_block_2.clone()),
-        ModelEvent::Snapshot(snapshot_3.clone()),
-        ModelEvent::UpsertNotebook {
-            notebook: local_notebook.clone(),
-        },
-    ];
-
-    let filtered_events = deduplicate_events(original_events);
-    assert_eq!(filtered_events.len(), 5);
-
-    assert!(matches!(
-        &filtered_events[0],
-        &ModelEvent::UpsertNotebook { .. }
-    ));
-    // The first snapshot should have been filtered out.
-    assert!(matches!(&filtered_events[1], &ModelEvent::SaveBlock(_)));
-    // The second snapshot should have been filtered out.
-    assert!(matches!(&filtered_events[2], &ModelEvent::SaveBlock(_)));
-    // The third snapshot should be preserved.
-    match &filtered_events[3] {
-        ModelEvent::Snapshot(snapshot) => assert_eq!(snapshot, &snapshot_3),
-        other => panic!("Expected ModelEvent::Snapshot, got {other:?}"),
-    }
-    assert!(matches!(
-        &filtered_events[4],
-        &ModelEvent::UpsertNotebook { .. }
-    ));
-}
 
 #[test]
 fn test_deduplicate_no_snapshots() {
@@ -387,11 +300,6 @@ fn test_terminal_window_snapshot(vertical_tabs_panel_open: bool) -> WindowSnapsh
                     }),
                     is_active: true,
                     is_read_only: false,
-                    input_config: None,
-                    llm_model_override: None,
-                    active_profile_id: None,
-                    conversation_ids_to_restore: vec![],
-                    active_conversation_id: None,
                 }),
             }),
             default_directory_color: None,
@@ -413,7 +321,6 @@ fn test_terminal_window_snapshot(vertical_tabs_panel_open: bool) -> WindowSnapsh
         vertical_tabs_panel_open,
         left_panel_width: None,
         right_panel_width: None,
-        agent_management_filters: None,
         tab_groups: vec![],
     }
 }
@@ -431,7 +338,6 @@ fn test_sqlite_round_trips_vertical_tabs_panel_open() {
         ],
         active_window_index: Some(1),
         block_lists: Default::default(),
-        running_mcp_servers: Default::default(),
     };
 
     save_app_state(&mut conn, &app_state).expect("app state should save");
@@ -465,7 +371,6 @@ fn test_sqlite_round_trips_window_team_uid() {
         windows: vec![assigned_window, test_terminal_window_snapshot(true)],
         active_window_index: Some(0),
         block_lists: Default::default(),
-        running_mcp_servers: Default::default(),
     };
 
     save_app_state(&mut conn, &app_state).expect("app state should save");
@@ -501,11 +406,6 @@ fn test_sqlite_round_trips_custom_vertical_tabs_title() {
                         }),
                         is_active: true,
                         is_read_only: false,
-                        input_config: None,
-                        llm_model_override: None,
-                        active_profile_id: None,
-                        conversation_ids_to_restore: vec![],
-                        active_conversation_id: None,
                     }),
                 }),
                 default_directory_color: None,
@@ -527,12 +427,10 @@ fn test_sqlite_round_trips_custom_vertical_tabs_title() {
             vertical_tabs_panel_open: false,
             left_panel_width: None,
             right_panel_width: None,
-            agent_management_filters: None,
             tab_groups: vec![],
         }],
         active_window_index: Some(0),
         block_lists: Default::default(),
-        running_mcp_servers: Default::default(),
     };
 
     save_app_state(&mut conn, &app_state).expect("app state should save");
@@ -605,12 +503,10 @@ fn test_sqlite_round_trips_code_pane_with_multiple_tabs() {
             vertical_tabs_panel_open: false,
             left_panel_width: None,
             right_panel_width: None,
-            agent_management_filters: None,
             tab_groups: vec![],
         }],
         active_window_index: Some(0),
         block_lists: Default::default(),
-        running_mcp_servers: Default::default(),
     };
 
     save_app_state(&mut conn, &app_state).expect("app state should save");
@@ -665,11 +561,6 @@ fn test_sqlite_round_trips_tab_groups() {
                 }),
                 is_active: true,
                 is_read_only: false,
-                input_config: None,
-                llm_model_override: None,
-                active_profile_id: None,
-                conversation_ids_to_restore: vec![],
-                active_conversation_id: None,
             }),
         }),
         default_directory_color: None,
@@ -693,11 +584,6 @@ fn test_sqlite_round_trips_tab_groups() {
                 }),
                 is_active: false,
                 is_read_only: false,
-                input_config: None,
-                llm_model_override: None,
-                active_profile_id: None,
-                conversation_ids_to_restore: vec![],
-                active_conversation_id: None,
             }),
         }),
         default_directory_color: None,
@@ -723,7 +609,6 @@ fn test_sqlite_round_trips_tab_groups() {
             vertical_tabs_panel_open: false,
             left_panel_width: None,
             right_panel_width: None,
-            agent_management_filters: None,
             tab_groups: vec![TabGroupSnapshot {
                 id: group_id,
                 name: Some("Backend".to_string()),
@@ -734,7 +619,6 @@ fn test_sqlite_round_trips_tab_groups() {
         }],
         active_window_index: Some(0),
         block_lists: Default::default(),
-        running_mcp_servers: Default::default(),
     };
 
     save_app_state(&mut conn, &app_state).expect("app state should save");
@@ -788,11 +672,6 @@ fn test_sqlite_round_trips_pinned_state() {
                 }),
                 is_active: true,
                 is_read_only: false,
-                input_config: None,
-                llm_model_override: None,
-                active_profile_id: None,
-                conversation_ids_to_restore: vec![],
-                active_conversation_id: None,
             }),
         }),
         default_directory_color: None,
@@ -816,11 +695,6 @@ fn test_sqlite_round_trips_pinned_state() {
                 }),
                 is_active: false,
                 is_read_only: false,
-                input_config: None,
-                llm_model_override: None,
-                active_profile_id: None,
-                conversation_ids_to_restore: vec![],
-                active_conversation_id: None,
             }),
         }),
         default_directory_color: None,
@@ -844,11 +718,6 @@ fn test_sqlite_round_trips_pinned_state() {
                 }),
                 is_active: false,
                 is_read_only: false,
-                input_config: None,
-                llm_model_override: None,
-                active_profile_id: None,
-                conversation_ids_to_restore: vec![],
-                active_conversation_id: None,
             }),
         }),
         default_directory_color: None,
@@ -874,7 +743,6 @@ fn test_sqlite_round_trips_pinned_state() {
             vertical_tabs_panel_open: false,
             left_panel_width: None,
             right_panel_width: None,
-            agent_management_filters: None,
             tab_groups: vec![
                 TabGroupSnapshot {
                     id: pinned_group_id,
@@ -894,7 +762,6 @@ fn test_sqlite_round_trips_pinned_state() {
         }],
         active_window_index: Some(0),
         block_lists: Default::default(),
-        running_mcp_servers: Default::default(),
     };
 
     save_app_state(&mut conn, &app_state).expect("app state should save");
@@ -990,7 +857,6 @@ fn test_sqlite_drops_too_small_bounds_on_save() {
         windows: vec![snapshot],
         active_window_index: Some(0),
         block_lists: Default::default(),
-        running_mcp_servers: Default::default(),
     };
 
     save_app_state(&mut conn, &app_state).expect("app state should save");
@@ -1029,7 +895,6 @@ fn test_sqlite_drops_too_small_bounds_on_read() {
         windows: vec![test_terminal_window_snapshot(false)],
         active_window_index: Some(0),
         block_lists: Default::default(),
-        running_mcp_servers: Default::default(),
     };
     save_app_state(&mut conn, &app_state).expect("app state should save");
 
@@ -1077,13 +942,11 @@ fn team_member_is_disabled_round_trips_through_sqlite_cache() {
                 is_disabled: true,
             },
         ]),
-        None,
     );
     let workspace = Workspace::from_local_cache(
         format!("{:0>22}", "workspace").into(),
         "Workspace".to_string(),
         Some(vec![team]),
-        None,
     );
 
     let writer = start_writer(conn, database_path.clone()).expect("writer should start");

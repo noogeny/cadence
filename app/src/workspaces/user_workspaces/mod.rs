@@ -4,25 +4,14 @@ use warp_core::features::FeatureFlag;
 use warp_core::settings::ChangeEventReason;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity, Tracked, WindowId};
 
-#[cfg(test)]
-use super::team::TeamVisibility;
 use super::team::{DiscoverableTeam, Team};
-#[cfg(test)]
-use super::workspace::WorkspaceMemberUsageInfo;
 use super::workspace::{AdminEnablementSetting, EnterpriseSecretRegex, Workspace, WorkspaceUid};
 
 use crate::auth::UserUid;
 use crate::channel::ChannelState;
 use crate::server::ids::ServerId;
-#[cfg(test)]
-use crate::server::server_api::{team::MockTeamClient, workspace::MockWorkspaceClient};
 use crate::settings::PrivacySettings;
 use crate::workspaces::workspace::UserTier;
-#[cfg(test)]
-use crate::workspaces::workspace::{
-    AIAutonomyPolicy, AiAutonomySettings, BillingMetadata, CustomerType, SplitListSetting,
-    WorkspaceMember, WorkspaceSettings,
-};
 pub(crate) mod billing_workspace_settings;
 
 const STRIPE_SUBSCRIPTION_INTERVAL_PAGE_PREFIX: &str = "/upgrade";
@@ -411,159 +400,7 @@ impl UserWorkspaces {
 }
 
 #[cfg(test)]
-fn split_test_list(values: Option<Vec<String>>) -> SplitListSetting<String> {
-    match values {
-        Some(values) => SplitListSetting {
-            team_entries: values.clone(),
-            values,
-            ..Default::default()
-        },
-        None => Default::default(),
-    }
-}
-
-#[cfg(test)]
-impl UserWorkspaces {
-    /// Creates a test workspace with a team and sets it as the current workspace.
-    /// Returns the workspace UID and admin UID for use in tests.
-    pub fn setup_test_workspace(&mut self, ctx: &mut ModelContext<Self>) {
-        let workspace_uid = WorkspaceUid::from(ServerId::from(1));
-        let owner_uid = UserUid::new("test_owner");
-
-        let workspace_settings = WorkspaceSettings::default();
-
-        let workspace = Workspace {
-            uid: workspace_uid,
-            name: "Test Workspace".to_string(),
-            stripe_customer_id: None,
-            teams: vec![Team {
-                uid: ServerId::from(2),
-                name: "Test Team".to_string(),
-                settings: Default::default(),
-                color: None,
-                billing_metadata: BillingMetadata::default(),
-                members: vec![],
-                invite_link: None,
-                pending_email_invites: vec![],
-                invite_link_domain_restrictions: vec![],
-                stripe_customer_id: None,
-                is_eligible_for_discovery: false,
-                has_billing_history: false,
-                visibility: TeamVisibility::Open,
-            }],
-            open_teams: vec![],
-            members: vec![WorkspaceMember {
-                uid: owner_uid,
-                email: "test@example.com".to_string(),
-                role: MembershipRole::Owner,
-                is_disabled: false,
-                usage_info: WorkspaceMemberUsageInfo {
-                    requests_used_since_last_refresh: 0,
-                    request_limit: 1000,
-                    is_unlimited: false,
-                    included_usage_cents: None,
-                    usage_cents_used_since_last_refresh: None,
-                    is_request_limit_prorated: false,
-                },
-            }],
-            billing_metadata: BillingMetadata::default(),
-            bonus_grants_purchased_this_month: Default::default(),
-            billing_cycle_usage: None,
-            has_billing_history: false,
-            settings: workspace_settings,
-            invite_link_domain_restrictions: vec![],
-            pending_email_invites: vec![],
-            is_eligible_for_discovery: false,
-            total_requests_used_since_last_refresh: 0,
-        };
-
-        self.update_workspaces(vec![workspace], ctx);
-        self.set_current_workspace_uid(workspace_uid, ctx);
-    }
-
-    /// Updates the current workspace by applying a mutation function.
-    pub fn update_current_workspace<F>(&mut self, f: F, ctx: &mut ModelContext<Self>)
-    where
-        F: FnOnce(&mut Workspace),
-    {
-        if let Some(workspace) = self.current_workspace() {
-            if workspace.teams.is_empty() {
-                panic!("No team found in current workspace. Did you call setup_test_workspace()?");
-            }
-
-            let mut new_workspace = workspace.clone();
-            f(&mut new_workspace);
-
-            self.update_workspaces(vec![new_workspace], ctx);
-        } else {
-            panic!("No workspace found. Did you call setup_test_workspace()?");
-        }
-    }
-
-    /// Sets the sandboxed-agent command denylist on [`Self::setup_test_workspace`]'s team, the
-    /// team [`Self::sandboxed_agent_execute_commands_denylist_for_scope`] reads for a scope on
-    /// it.
-    pub fn update_team_sandboxed_agent_denylist<F>(&mut self, f: F, ctx: &mut ModelContext<Self>)
-    where
-        F: FnOnce(&mut SplitListSetting<String>),
-    {
-        self.update_current_workspace(
-            |workspace| {
-                f(&mut workspace
-                    .teams
-                    .first_mut()
-                    .expect("test workspace should have a team")
-                    .settings
-                    .sandboxed_agent
-                    .execute_commands_denylist);
-            },
-            ctx,
-        );
-    }
-
-    pub fn update_ai_autonomy_settings<F>(&mut self, f: F, ctx: &mut ModelContext<Self>)
-    where
-        F: FnOnce(&mut AiAutonomySettings),
-    {
-        self.update_current_workspace(
-            |workspace| {
-                f(&mut workspace.settings.ai_autonomy_settings);
-                let settings = &workspace.settings.ai_autonomy_settings;
-                let team_settings = &mut workspace
-                    .teams
-                    .first_mut()
-                    .expect("test workspace should have a team")
-                    .settings
-                    .ai_autonomy;
-                team_settings.apply_code_diffs.value = settings.apply_code_diffs_setting;
-                team_settings.read_files.value = settings.read_files_setting;
-                team_settings.execute_commands.value = settings.execute_commands_setting;
-                team_settings.write_to_pty.value = settings.write_to_pty_setting;
-                team_settings.computer_use.value = settings.computer_use_setting;
-                team_settings.read_files_allowlist =
-                    split_test_list(settings.read_files_allowlist.as_ref().map(|items| {
-                        items
-                            .iter()
-                            .map(|path| path.display().to_string())
-                            .collect()
-                    }));
-                team_settings.execute_commands_allowlist = split_test_list(
-                    settings
-                        .execute_commands_allowlist
-                        .as_ref()
-                        .map(|items| items.iter().map(ToString::to_string).collect()),
-                );
-                team_settings.execute_commands_denylist = split_test_list(
-                    settings
-                        .execute_commands_denylist
-                        .as_ref()
-                        .map(|items| items.iter().map(ToString::to_string).collect()),
-                );
-            },
-            ctx,
-        );
-    }
-}
+impl UserWorkspaces {}
 
 impl Entity for UserWorkspaces {
     type Event = UserWorkspacesEvent;

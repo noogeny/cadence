@@ -289,14 +289,6 @@ impl Registry {
     }
 }
 
-#[cfg(test)]
-fn all_commands(settings_mode: settings::SettingsMode) -> Vec<StaticCommand> {
-    all_commands_for_all_surfaces()
-        .into_iter()
-        .filter(|command| command.supports_surface(settings_mode))
-        .collect()
-}
-
 fn all_commands_for_all_surfaces() -> Vec<StaticCommand> {
     let mut commands = vec![
         EXIT,
