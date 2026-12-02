@@ -1,26 +1,18 @@
-cfg_if::cfg_if! {
-    if #[cfg(not(feature = "local_fs"))] {
-        mod dummy_skill_manager;
-        pub use dummy_skill_manager::SkillManager;
-    }
-}
+pub(crate) mod core;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub enum SkillManagerEvent {
     SkillsChanged { home_skills_changed: bool },
 }
 
-pub use ai::skills::SkillDescriptor;
+pub use self::core::SkillDescriptor;
 
 mod skill_utils;
 
-#[cfg(not(target_family = "wasm"))]
 mod resolve_skill_spec;
 
-cfg_if::cfg_if! {
-    if #[cfg(feature = "local_fs")] {
-        mod skill_manager;
-        pub use skill_manager::SkillManager;
-    }
-}
+mod skill_manager;
+pub use skill_manager::SkillManager;
+pub(crate) use skill_manager::{
+    REMOTE_CONTEXT_MAX_BATCH_BYTES, REMOTE_CONTEXT_MAX_FILE_BYTES, read_remote_text_file_contents,
+};

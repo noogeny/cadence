@@ -38,7 +38,6 @@ use super::{render_group_member_icon_collage, select_unique_pane_kinds};
 use crate::FeatureFlag;
 use crate::agent_notifications::AgentNotificationsModel;
 use crate::agent_status::{ConversationStatus, render_status_element};
-
 use crate::appearance::Appearance;
 use crate::code::editor::{add_color, remove_color};
 use crate::code::icon_from_file_path;
@@ -4373,14 +4372,7 @@ fn terminal_agent_text(terminal_view: &TerminalView, app: &AppContext) -> Termin
             .or_else(|| meaningful_cli_agent_osc_title(&osc_title, &working_directory))
             .or_else(|| {
                 session.session_context.latest_user_prompt().and_then(|raw| {
-                    #[cfg(not(target_family = "wasm"))]
-                    {
-                        crate::terminal::cli_agent_sessions::codex_subagent_sync::condense_prompt_to_title(&raw)
-                    }
-                    #[cfg(target_family = "wasm")]
-                    {
-                        Some(raw)
-                    }
+                    crate::terminal::cli_agent_sessions::codex_subagent_sync::condense_prompt_to_title(&raw)
                 })
             });
         agent_text.cli_agent_latest_user_prompt = session.session_context.latest_user_prompt();

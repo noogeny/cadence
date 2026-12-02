@@ -26,7 +26,7 @@ pub fn initialize_settings_for_tests_with_mode(
     use warp_core::execution_mode::ExecutionMode;
 
     let is_headless = match mode {
-        ExecutionMode::App | ExecutionMode::Tui => false,
+        ExecutionMode::App => false,
         ExecutionMode::Sdk | ExecutionMode::RemoteServerDaemon => true,
     };
     initialize_settings_for_tests_with_mode_and_headlessness(app, mode, is_sandboxed, is_headless);
@@ -89,7 +89,6 @@ pub fn initialize_settings_for_tests_with_mode_and_headlessness(
     AppIconSettings::register(app);
     EmacsBindingsSettings::register(app);
 
-    #[cfg(feature = "local_fs")]
     {
         crate::util::file::external_editor::EditorSettings::register(app);
     }

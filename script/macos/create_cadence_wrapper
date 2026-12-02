@@ -1,0 +1,34 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ $# -lt 2 || $# -gt 3 ]]; then
+  echo "Usage: $0 <wrapper-path> <binary-relative-path> [--warpctrl]" >&2
+  exit 1
+fi
+if [[ -n "${3:-}" && "${3:-}" != "--warpctrl" ]]; then
+  echo "Unsupported wrapper mode: $3" >&2
+  exit 1
+fi
+
+mkdir -p "$(dirname "$1")"
+{
+  printf '#!/bin/bash\nset -euo pipefail\n'
+  printf 'binary_relative_path=%q\n' "$2"
+  printf 'mode_flag=%q\n' "${3:-}"
+  cat <<'WRAPPER'
+wrapper_path="${BASH_SOURCE[0]}"
+while [[ -L "$wrapper_path" ]]; do
+  wrapper_dir="$(cd -P "$(dirname "$wrapper_path")" && pwd)"
+  wrapper_path="$(readlink "$wrapper_path")"
+  if [[ "$wrapper_path" != /* ]]; then
+    wrapper_path="$wrapper_dir/$wrapper_path"
+  fi
+done
+script_dir="$(cd -P "$(dirname "$wrapper_path")" && pwd)"
+if [[ -n "$mode_flag" ]]; then
+  exec -a "$0" "$script_dir/$binary_relative_path" "$mode_flag" "$@"
+fi
+exec -a "$0" "$script_dir/$binary_relative_path" "$@"
+WRAPPER
+} > "$1"
+chmod +x "$1"

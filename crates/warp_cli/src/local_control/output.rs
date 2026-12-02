@@ -1,12 +1,12 @@
-//! Output rendering helpers for `warpctrl`.
+//! Output rendering helpers for `cadence-control`.
 use std::io::Write as _;
 
 use local_control::protocol::{ControlError, ErrorCode};
 use serde::Serialize;
 
-use crate::agent::OutputFormat;
+use crate::OutputFormat;
 
-/// JSON/NDJSON error payload emitted by `warpctrl`.
+/// JSON/NDJSON error payload emitted by `cadence-control`.
 #[derive(Serialize)]
 pub(crate) struct ErrorSummary<'a> {
     pub ok: bool,

@@ -10,7 +10,6 @@ use std::future::Future;
 use std::time::Duration;
 
 use cfg_if::cfg_if;
-use cloud_object_models::{StaticEnvVar, TransportType};
 use futures::{FutureExt as _, StreamExt as _, TryStreamExt as _};
 use rmcp::model::{
     ClientConfig, ClientJsonRpcMessage, ClientRequest, DiscoverRequest, DiscoverRequestParams,
@@ -30,6 +29,7 @@ use uuid::Uuid;
 use warp_errors::report_error;
 
 use super::TemplatableMCPServerInfo;
+use crate::config::{StaticEnvVar, TransportType};
 use crate::refreshable_headers::{RefreshableHeaderClient, RefreshableHeaders};
 
 type ReqwestHttpTransport = rmcp::transport::StreamableHttpClientTransport<reqwest::Client>;

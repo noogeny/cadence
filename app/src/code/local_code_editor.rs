@@ -1,7 +1,5 @@
 /// This module contains a model that can be used for loading and saving text files
 /// and displaying them in a code editor.
-/// It also handles applying an optional diff to the file content that will be applied
-/// when the file is loaded.
 use std::{
     ops::Range,
     path::{Path, PathBuf},
@@ -10,7 +8,6 @@ use std::{
     time::Duration,
 };
 
-use ai::diff_validation::DiffType;
 use futures::stream::AbortHandle;
 use lsp::types::FileLocation;
 use lsp::{
@@ -24,7 +21,6 @@ use pathfinder_color::ColorU;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
 use remote_server::manager::RemoteServerManager;
-#[cfg(feature = "local_fs")]
 use repo_metadata::repositories::DetectedRepositories;
 use string_offset::CharOffset;
 use vec1::Vec1;
@@ -38,7 +34,6 @@ use warp_editor::content::text::IndentUnit;
 use warp_editor::render::model::{Decoration, LineCount};
 use warp_util::content_version::ContentVersion;
 use warp_util::file::{FileId, FileLoadError, FileSaveError};
-#[cfg(feature = "local_fs")]
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::to_relative_path;
 use warp_util::sync::Condition;
@@ -262,9 +257,7 @@ pub(super) const HOVER_TOOLTIP_MAX_HEIGHT: f32 = 100.;
 pub struct LocalCodeEditorView {
     pub(super) editor: ViewHandle<CodeEditorView>,
     metadata: Option<LoadedFileMetadata>,
-    enable_diff_nav_by_default: bool,
     is_new_file: bool,
-    diff_type: Option<DiffType>,
     selection_as_context_tooltip: Option<SelectionAsContextTooltip>,
     /// A marker for when the backing file has first been loaded. This is used to prevent applying
     /// a diff before it can be properly calculated.
@@ -309,12 +302,7 @@ pub struct LocalCodeEditorView {
 }
 
 impl LocalCodeEditorView {
-    pub fn new(
-        editor: ViewHandle<CodeEditorView>,
-        diff_type: Option<DiffType>,
-        enable_diff_nav_by_default: bool,
-        ctx: &mut ViewContext<Self>,
-    ) -> Self {
+    pub fn new(editor: ViewHandle<CodeEditorView>, ctx: &mut ViewContext<Self>) -> Self {
         let context_menu = ctx.add_typed_action_view(|_| {
             Menu::new()
                 .prevent_interaction_with_other_elements()
@@ -343,11 +331,7 @@ impl LocalCodeEditorView {
                     // Queue a debounced auto-save while the user types. The
                     // debounced path saves without running the LSP formatter,
                     // matching VS Code's `files.autoSave: afterDelay` behavior.
-                    // A `Some` `diff_type` means this editor is showing a
-                    // pending accept/reject diff (e.g. an agent "edit-file"
-                    // proposal), which must never auto-save. Editable
-                    // code-review diffs use `diff_type = None` and stay eligible.
-                    if me.diff_type.is_none() && *CodeSettings::as_ref(ctx).auto_save {
+                    if *CodeSettings::as_ref(ctx).auto_save {
                         let _ = me.auto_save_debounce_tx.try_send(());
                     }
                 }
@@ -476,8 +460,6 @@ impl LocalCodeEditorView {
             _ => {}
         });
 
-        let is_new_file = matches!(diff_type, Some(DiffType::Create { .. }));
-
         // Set up debounce for hover requests
         let (hover_debounce_tx, hover_debounce_rx) = async_channel::unbounded();
         ctx.spawn_stream_local(
@@ -503,10 +485,8 @@ impl LocalCodeEditorView {
 
         Self {
             editor,
-            diff_type,
-            is_new_file,
+            is_new_file: false,
             metadata: None,
-            enable_diff_nav_by_default,
             file_loaded: Condition::new(),
             selection_as_context_tooltip: None,
             was_edited: false,
@@ -922,7 +902,6 @@ impl LocalCodeEditorView {
 
         let Some(lsp_server) = lsp_manager.as_ref(ctx).server_for_path(&path, ctx) else {
             // If the LSP is not registered, try to start it via PersistedWorkspace.
-            #[cfg(feature = "local_fs")]
             {
                 use crate::persisted_workspace::LspTask;
                 PersistedWorkspace::handle(ctx).update(ctx, |workspace, ctx| {
@@ -1117,39 +1096,14 @@ impl LocalCodeEditorView {
     fn perform_save(&mut self, file_id: FileId, ctx: &mut ViewContext<Self>) {
         self.base_content_version = Some(self.editor.as_ref(ctx).version(ctx));
 
-        let result = match self.diff() {
-            Some(DiffType::Update {
-                rename: Some(new_path),
-                ..
-            }) => self.editor.update(ctx, |editor, ctx| {
-                let content = editor.text(ctx);
-                let buffer_version = editor.version(ctx);
+        let result = self.editor.update(ctx, |editor, ctx| {
+            let content = editor.text(ctx);
+            let buffer_version = editor.version(ctx);
 
-                GlobalBufferModel::handle(ctx).update(ctx, move |model, ctx| {
-                    model.rename_and_save(
-                        file_id,
-                        new_path.clone(),
-                        content.into_string(),
-                        buffer_version,
-                        ctx,
-                    )
-                })
-            }),
-            Some(DiffType::Delete { .. }) => self.editor.update(ctx, |editor, ctx| {
-                let buffer_version = editor.version(ctx);
-                GlobalBufferModel::handle(ctx).update(ctx, move |model, ctx| {
-                    model.delete(file_id, buffer_version, ctx)
-                })
-            }),
-            _ => self.editor.update(ctx, |editor, ctx| {
-                let content = editor.text(ctx);
-                let buffer_version = editor.version(ctx);
-
-                GlobalBufferModel::handle(ctx).update(ctx, move |model, ctx| {
-                    model.save(file_id, content.into_string(), buffer_version, ctx)
-                })
-            }),
-        };
+            GlobalBufferModel::handle(ctx).update(ctx, move |model, ctx| {
+                model.save(file_id, content.into_string(), buffer_version, ctx)
+            })
+        });
 
         if let Err(err) = result {
             // A synchronous save failure means no async `FileSaved` will arrive,
@@ -1170,13 +1124,6 @@ impl LocalCodeEditorView {
     /// disconnected remotes are intentionally skipped.
     fn auto_save_after_delay(&mut self, ctx: &mut ViewContext<Self>) {
         if !*CodeSettings::as_ref(ctx).auto_save {
-            return;
-        }
-
-        // Never auto-save a pending accept/reject diff (e.g. an agent
-        // "edit-file" proposal). Editable code-review diffs use `diff_type =
-        // None` and remain eligible.
-        if self.diff_type.is_some() {
             return;
         }
 
@@ -1203,13 +1150,7 @@ impl LocalCodeEditorView {
     /// files) and `RemoteDisconnected` are expected no-ops; real save failures
     /// still surface via `FailedToSave` events.
     fn auto_save_on_focus_change(&mut self, ctx: &mut ViewContext<Self>) {
-        // Never auto-save a pending accept/reject diff (see
-        // `auto_save_after_delay`); editable code-review diffs use `diff_type =
-        // None` and remain eligible.
-        if !*CodeSettings::as_ref(ctx).auto_save
-            || self.diff_type.is_some()
-            || !self.has_unsaved_changes(ctx)
-        {
+        if !*CodeSettings::as_ref(ctx).auto_save || !self.has_unsaved_changes(ctx) {
             return;
         }
 
@@ -1290,7 +1231,6 @@ impl LocalCodeEditorView {
     pub fn new_with_global_buffer<T>(
         location: BufferFileLocation,
         editor_constructor: T,
-        enable_diff_nav_by_default: bool,
         ctx: &mut ViewContext<Self>,
     ) -> Self
     where
@@ -1320,7 +1260,7 @@ impl LocalCodeEditorView {
             }
         }
 
-        let mut local_editor = Self::new(editor, None, enable_diff_nav_by_default, ctx);
+        let mut local_editor = Self::new(editor, ctx);
 
         local_editor.metadata = Some(LoadedFileMetadata {
             id: file_id,
@@ -1348,7 +1288,6 @@ impl LocalCodeEditorView {
     }
 
     fn on_file_loaded(&mut self, ctx: &mut ViewContext<Self>) {
-        self.apply_diffs_if_any(ctx);
         self.file_loaded.set();
 
         // Apply any pending scroll position that was set before the file finished loading.
@@ -1444,7 +1383,6 @@ impl LocalCodeEditorView {
             });
 
             // Subscribe to PersistedWorkspace events for LSP installation completion
-            #[cfg(feature = "local_fs")]
             {
                 ctx.subscribe_to_model(
                     &PersistedWorkspace::handle(ctx),
@@ -1460,7 +1398,6 @@ impl LocalCodeEditorView {
 
     /// Handles PersistedWorkspaceEvent for LSP installation completion.
     /// Note: Toast notifications are handled directly by PersistedWorkspace.
-    #[cfg(feature = "local_fs")]
     fn handle_persisted_workspace_event(
         me: &mut Self,
         event: &PersistedWorkspaceEvent,
@@ -1487,7 +1424,6 @@ impl LocalCodeEditorView {
     /// 3. Getting the repository root from DetectedRepositories
     /// 4. Enabling the LSP server in PersistedWorkspace
     /// 5. Starting the LSP server via PersistedWorkspace
-    #[cfg(feature = "local_fs")]
     fn enable_lsp_for_path(path: &Path, ctx: &mut ViewContext<Self>) {
         use crate::persisted_workspace::LspTask;
 
@@ -1532,7 +1468,6 @@ impl LocalCodeEditorView {
     /// Installs the LSP server and then enables it for the given file path.
     /// This delegates to PersistedWorkspace which handles the async installation
     /// and emits events that are handled by handle_persisted_workspace_event.
-    #[cfg(feature = "local_fs")]
     fn install_and_enable_lsp_for_path(path: &Path, ctx: &mut ViewContext<Self>) {
         use crate::persisted_workspace::LspTask;
 
@@ -1577,7 +1512,6 @@ impl LocalCodeEditorView {
 
     /// Opens the LSP log file in a terminal pane using `tail -f`.
     /// Emits an event that bubbles up to Workspace which handles opening the terminal.
-    #[cfg(feature = "local_fs")]
     fn open_lsp_logs_for_path(path: &Path, ctx: &mut ViewContext<Self>) {
         // Get the language ID from the file path
         let Some(language_id) = LanguageId::from_path(path) else {
@@ -1815,35 +1749,6 @@ impl LocalCodeEditorView {
         });
     }
 
-    /// If there is a pending diff available, apply it on the buffer. This should only be called _after_ the buffer
-    /// has been loaded.
-    fn apply_diffs_if_any(&mut self, ctx: &mut ViewContext<Self>) -> Option<usize> {
-        let diff = self.diff_type.clone()?;
-        let deltas = match diff {
-            DiffType::Create { delta } => vec![delta],
-            DiffType::Update { mut deltas, .. } => {
-                deltas.sort_by_key(|delta| delta.replacement_line_range.start);
-                deltas
-            }
-            DiffType::Delete { delta } => vec![delta],
-        };
-
-        // Early return if the pending diff itself is empty.
-        let first_line_start = deltas
-            .first()
-            .map(|diff| diff.replacement_line_range.start)?;
-
-        self.editor.update(ctx, |editor, ctx| {
-            editor.apply_diffs(deltas, ctx);
-
-            if self.enable_diff_nav_by_default {
-                editor.toggle_diff_nav(None, ctx);
-            }
-        });
-
-        Some(first_line_start)
-    }
-
     pub fn file_id(&self) -> Option<FileId> {
         self.metadata.as_ref().map(|m| m.id)
     }
@@ -1862,7 +1767,6 @@ impl LocalCodeEditorView {
     /// Update this editor's file identity after a `GlobalBufferModel::rename`.
     /// Sets the new file_id and path, re-subscribes to `GlobalBufferModelEvent`,
     /// and updates the language from the new path.
-    #[cfg(feature = "local_fs")]
     pub fn apply_rename(
         &mut self,
         buffer_state: BufferState,
@@ -2049,10 +1953,6 @@ impl LocalCodeEditorView {
         self.editor.update(ctx, |editor, ctx| {
             editor.clear_selection(ctx);
         });
-    }
-
-    pub fn diff(&self) -> Option<&DiffType> {
-        self.diff_type.as_ref()
     }
 
     /// Handles context menu events (like menu closing)

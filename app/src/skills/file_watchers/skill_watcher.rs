@@ -2,10 +2,6 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ai::skills::{
-    ParsedSkill, SKILL_PROVIDER_DEFINITIONS, SkillProvider, SkillScope, get_provider_for_path,
-    home_skills_path, parse_skill, parse_skill_content_at_location,
-};
 use async_channel::Sender;
 use futures::future::BoxFuture;
 use repo_metadata::repositories::DetectedRepositories;
@@ -27,6 +23,10 @@ use super::subscribers::{
 use super::utils::{
     find_local_project_skill_files_on_filesystem, find_project_skill_files_in_tree,
     is_home_provider_path, is_home_skill_directory, is_skill_file, read_skills_from_directories,
+};
+use crate::skills::core::{
+    ParsedSkill, SKILL_PROVIDER_DEFINITIONS, SkillProvider, SkillScope, get_provider_for_path,
+    home_skills_path, parse_skill, parse_skill_content_at_location,
 };
 use crate::warp_managed_paths_watcher::{
     WarpManagedPathsWatcher, WarpManagedPathsWatcherEvent, filter_repository_update_by_prefix,

@@ -1,4 +1,4 @@
-//! Implementations for user-facing `warpctrl` command groups.
+//! Implementations for user-facing `cadence-control` command groups.
 use local_control::discovery::InstanceRecord;
 use local_control::protocol::{
     Action, ActionKind, ActionNameParams, BindingNameParams, BooleanValueParams, ColorValueParams,
@@ -11,7 +11,7 @@ use local_control::selection::select_instance;
 use serde::Serialize;
 use warp_core::channel::ChannelState;
 
-use crate::agent::OutputFormat;
+use crate::OutputFormat;
 use crate::local_control::output::{write_json, write_json_line};
 use crate::local_control::selectors::{instance_selector, target_selector};
 use crate::local_control::{

@@ -37,7 +37,6 @@ use crate::launch_configs::launch_config::LaunchConfig;
 use crate::menu::{MenuAction, MenuItem, MenuItemFields};
 use crate::pane_group::{PaneGroup, PaneId};
 use crate::shell_indicator::ShellIndicatorType;
-
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::view::TerminalViewState;
@@ -317,7 +316,6 @@ pub(crate) fn next_tab_color(current: Option<AnsiColorIdentifier>) -> SelectedTa
 #[derive(Debug, Clone)]
 pub enum NewSessionMenuItem {
     OpenLaunchConfig(LaunchConfig),
-    OpenLaunchConfigDocs,
     CreateNewTabConfig,
     /// Creates a new tab group. Gated by `FeatureFlag::GroupedTabs`.
     CreateNewTabGroup,

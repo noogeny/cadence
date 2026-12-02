@@ -24,7 +24,6 @@ mod new_session;
 mod pane;
 mod privacy;
 mod same_line_prompt_block;
-#[cfg(not(target_family = "wasm"))]
 pub(crate) mod schema_generation;
 mod scroll;
 mod select;
@@ -58,7 +57,6 @@ pub use new_session::*;
 pub use pane::*;
 pub use privacy::*;
 pub use same_line_prompt_block::*;
-#[cfg(not(target_family = "wasm"))]
 pub use schema_generation::dump_settings_schema;
 pub use scroll::*;
 pub use select::*;
@@ -551,16 +549,7 @@ pub fn user_preferences_file_path() -> PathBuf {
     warp_core::paths::config_local_dir().join("user_preferences.json")
 }
 
-/// Returns the path to the TOML settings file for the active settings surface.
-///
-/// Both surfaces use the same `settings.toml` file name but live in different
-/// config directories (the GUI under [`warp_core::paths::config_local_dir`], the
-/// TUI under [`warp_core::paths::tui_config_local_dir`]) so an installed GUI and
-/// TUI never share (and clobber) one file.
+/// Returns the path to the native GUI TOML settings file.
 pub fn user_preferences_toml_file_path() -> PathBuf {
-    let config_dir = match settings::settings_mode() {
-        settings::SettingsMode::Gui => warp_core::paths::config_local_dir(),
-        settings::SettingsMode::Tui => warp_core::paths::tui_config_local_dir(),
-    };
-    config_dir.join("settings.toml")
+    warp_core::paths::config_local_dir().join("settings.toml")
 }

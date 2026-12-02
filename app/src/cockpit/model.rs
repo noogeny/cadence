@@ -492,14 +492,7 @@ impl LocalCockpitModel {
                     .session_context
                     .latest_user_prompt()
                     .and_then(|raw| {
-                        #[cfg(not(target_family = "wasm"))]
-                        {
-                            crate::terminal::cli_agent_sessions::codex_subagent_sync::condense_prompt_to_title(&raw)
-                        }
-                        #[cfg(target_family = "wasm")]
-                        {
-                            Some(raw)
-                        }
+                        crate::terminal::cli_agent_sessions::codex_subagent_sync::condense_prompt_to_title(&raw)
                     })
             })
             .or_else(|| {

@@ -3,11 +3,8 @@ pub mod terminal_manager;
 mod terminal_view_adaptor;
 
 pub use terminal_manager::{TerminalManager, get_shell_starter};
-#[cfg(feature = "tui")]
-pub use terminal_manager::{TerminalManagerInit, TerminalSurfaceInit, TerminalSurfaceResult};
 #[cfg(windows)]
 pub use terminal_view_adaptor::shutdown_all_pty_event_loops;
-#[cfg(all(feature = "local_tty", not(feature = "remote_tty")))]
 pub(crate) use terminal_view_adaptor::{TerminalViewSurfaceConfig, create_terminal_view_surface};
 pub use warp_terminal::local_tty::*;
 

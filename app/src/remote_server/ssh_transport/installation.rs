@@ -1,96 +1,110 @@
-#[path = "installation/scp_fallback.rs"]
-mod scp_fallback;
+#[path = "installation/worker.rs"]
+mod worker;
 
 use std::path::Path;
+use std::time::Duration;
 
-use anyhow::Result;
-use remote_server::ssh::SshCommandError;
+use remote_server::setup::{
+    CHECK_TIMEOUT, INSTALL_TIMEOUT, RemotePlatform, SCP_INSTALL_TIMEOUT, binary_check_command,
+    cleanup_install_script, install_script, prepare_install_script, remote_server_binary,
+    remote_server_dir,
+};
 use remote_server::transport::{Error, InstallOutcome, InstallSource};
+use warpui::r#async::FutureExt as _;
 
-/// Runs the binary install sequence for the SSH transport. It first asks the
-/// remote host to download directly, then falls back to uploading a cached
-/// client-side tarball over SCP when the remote download path fails.
+/// Deploys a matching local Cadence worker over the existing SSH ControlMaster connection.
 pub(super) async fn install_binary(socket_path: &Path) -> InstallOutcome {
-    let binary_path = remote_server::setup::remote_server_binary();
-    log::info!("Installing remote server binary to {binary_path}");
-    let mut outcome = match install_on_server(socket_path).await {
-        Ok(()) => InstallOutcome {
-            source: Some(InstallSource::Server),
-            result: Ok(()),
-        },
-        Err(server_err) => {
-            if scp_fallback::should_try_install(&server_err) {
-                log::info!("Remote server install failed; falling back to SCP upload");
-                match scp_fallback::install(socket_path).await {
-                    Ok(()) => InstallOutcome {
-                        source: Some(InstallSource::Client),
-                        result: Ok(()),
-                    },
-                    Err(e) => InstallOutcome {
-                        source: Some(InstallSource::Client),
-                        result: Err(e),
-                    },
-                }
-            } else {
-                InstallOutcome {
-                    source: Some(InstallSource::Server),
-                    result: Err(server_err),
-                }
-            }
-        }
-    };
-
-    // Post-install verification: confirm the binary actually landed at the
-    // expected path and is functional. This catches silent install failures
-    // that would otherwise surface as a cryptic IPC handshake error.
-    if outcome.result.is_ok() {
-        log::info!("Running post-install verification for {binary_path}");
-        let check_cmd = remote_server::setup::binary_check_command();
-        let verify = remote_server::ssh::run_ssh_command(
-            socket_path,
-            &check_cmd,
-            remote_server::setup::CHECK_TIMEOUT,
-        )
-        .await;
-        match verify {
-            Ok(output) if output.status.success() => {}
-            Ok(output) => {
-                let code = output.status.code().unwrap_or(-1);
-                let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                outcome.result = Err(Error::Other(anyhow::anyhow!(
-                    "Post-install verification failed: binary not found or not \
-                     executable at {binary_path} (exit {code}): {stderr}"
-                )));
-            }
-            Err(e) => {
-                outcome.result = Err(Error::Other(anyhow::anyhow!(
-                    "Post-install verification failed: {e}"
-                )));
-            }
-        }
+    let result = install_offline(socket_path)
+        .with_timeout(SCP_INSTALL_TIMEOUT)
+        .await
+        .unwrap_or(Err(Error::TimedOut));
+    InstallOutcome {
+        source: Some(InstallSource::Client),
+        result,
     }
-
-    outcome
 }
 
-/// Runs the install script on the remote host to download and install the
-/// binary directly from the CDN.
-async fn install_on_server(socket_path: &Path) -> Result<(), Error> {
-    let script = remote_server::setup::install_script(None);
-    match remote_server::ssh::run_ssh_script(
+async fn install_offline(socket_path: &Path) -> Result<(), Error> {
+    let platform = super::detect_remote_platform(socket_path).await?;
+    let executable = std::env::current_exe().map_err(|error| Error::Other(error.into()))?;
+    let local_platform = RemotePlatform::local();
+    let worker = worker::select_worker(&executable, local_platform.as_ref(), &platform)
+        .await
+        .map_err(Error::Other)?;
+    let staging_directory = format!("{}/.install-{}", remote_server_dir(), uuid::Uuid::new_v4());
+    let staging_binary = format!("{staging_directory}/cadence");
+
+    run_install_script(
         socket_path,
-        &script,
-        remote_server::setup::INSTALL_TIMEOUT,
+        &prepare_install_script(&staging_directory),
+        CHECK_TIMEOUT,
     )
-    .await
-    {
-        Ok(output) if output.status.success() => Ok(()),
-        Ok(output) => {
-            let exit_code = output.status.code().unwrap_or(-1);
-            let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-            Err(Error::ScriptFailed { exit_code, stderr })
+    .await?;
+    let result = async {
+        log::info!(
+            "Uploading local Cadence worker {} to {staging_binary}",
+            worker.display()
+        );
+        remote_server::ssh::scp_upload(
+            socket_path,
+            &worker,
+            staging_binary.strip_prefix("~/").unwrap_or(&staging_binary),
+            SCP_INSTALL_TIMEOUT,
+        )
+        .await
+        .map_err(Error::Other)?;
+
+        run_install_script(
+            socket_path,
+            &install_script(&staging_binary, &platform),
+            INSTALL_TIMEOUT,
+        )
+        .await?;
+        let output = remote_server::ssh::run_ssh_command(
+            socket_path,
+            &binary_check_command(),
+            CHECK_TIMEOUT,
+        )
+        .await
+        .map_err(Error::from)?;
+        if !output.status.success() {
+            return Err(Error::ScriptFailed {
+                exit_code: output.status.code().unwrap_or(-1),
+                stderr: format!(
+                    "Post-install Cadence worker verification failed at {}: {}",
+                    remote_server_binary(),
+                    String::from_utf8_lossy(&output.stderr).trim(),
+                ),
+            });
         }
-        Err(SshCommandError::TimedOut { .. }) => Err(Error::TimedOut),
-        Err(e) => Err(Error::Other(e.into())),
+        Ok(())
+    }
+    .await;
+    if result.is_err() {
+        let _ = run_install_script(
+            socket_path,
+            &cleanup_install_script(&staging_binary),
+            CHECK_TIMEOUT,
+        )
+        .await;
+    }
+    result
+}
+
+async fn run_install_script(
+    socket_path: &Path,
+    script: &str,
+    timeout: Duration,
+) -> Result<(), Error> {
+    let output = remote_server::ssh::run_ssh_script(socket_path, script, timeout)
+        .await
+        .map_err(Error::from)?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(Error::ScriptFailed {
+            exit_code: output.status.code().unwrap_or(-1),
+            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
+        })
     }
 }

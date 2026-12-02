@@ -1,8 +1,6 @@
-//! Settings UI for local scripting and Warp control permissions.
+//! Settings UI for local scripting and Cadence control permissions.
 
 use settings::Setting as _;
-#[cfg(target_os = "macos")]
-use warp_core::channel::ChannelState;
 use warp_errors::report_if_error;
 use warpui::elements::{ChildView, Element, MouseStateHandle};
 #[cfg(target_os = "macos")]
@@ -115,7 +113,7 @@ impl ScriptingSettingsPageView {
                 view.warpctrl_installing = false;
                 match result {
                     Ok(()) => {
-                        let command_name = ChannelState::channel().warpctrl_command_name();
+                        let command_name = cli_install::CONTROL_COMMAND_NAME;
                         let message = format!(
                             "Successfully installed the Cadence Control CLI! You can now run '{command_name}' from the command line."
                         );
@@ -182,7 +180,7 @@ impl SettingsPageMeta for ScriptingSettingsPageView {
     }
 
     fn should_render(&self, _ctx: &AppContext) -> bool {
-        cfg!(not(target_family = "wasm")) && FeatureFlag::WarpControlCli.is_enabled()
+        FeatureFlag::WarpControlCli.is_enabled()
     }
 
     fn update_filter(&mut self, query: &str, ctx: &mut ViewContext<Self>) -> MatchData {
@@ -215,7 +213,7 @@ impl SettingsWidget for WarpControlCliInstallWidget {
     type View = ScriptingSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "warp control cli command warpctrl install scripting"
+        "cadence control cli command cadence-control install scripting"
     }
 
     fn render(
@@ -261,9 +259,7 @@ impl SettingsWidget for WarpControlCliInstallWidget {
             ToggleState::Enabled,
             appearance,
             button,
-            Some(
-                "Install the warpctrl command for scripting Cadence from your terminal.".to_owned(),
-            ),
+            Some("Install cadence-control for local scripting from your terminal.".to_owned()),
         )
     }
 }
@@ -273,7 +269,7 @@ impl SettingsWidget for LocalControlModeWidget {
     type View = ScriptingSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "scripting warp control automation warpctrl local cli scripts disabled enabled"
+        "scripting cadence control automation cadence-control local cli scripts disabled enabled"
     }
 
     fn render(
@@ -283,13 +279,13 @@ impl SettingsWidget for LocalControlModeWidget {
         _app: &AppContext,
     ) -> Box<dyn Element> {
         render_body_item::<ScriptingSettingsPageAction>(
-            "warpctrl CLI".into(),
+            "cadence-control CLI".into(),
             None,
             LocalOnlyIconState::Hidden,
             ToggleState::Enabled,
             appearance,
             ChildView::new(&view.local_control_mode_dropdown).finish(),
-            Some("warpctrl allows for scripting Cadence's UI. Use with care.".to_owned()),
+            Some("cadence-control scripts Cadence's UI when local control is enabled.".to_owned()),
         )
     }
 }

@@ -19,9 +19,7 @@ use warp_core::command::ExitCode;
 use warp_core::context_flag::ContextFlag;
 use warp_errors::report_if_error;
 use warp_terminal::focus_env::add_session_focus_env_vars;
-#[cfg(feature = "local_fs")]
-use warp_util::path::LineAndColumnArg;
-use warp_util::path::convert_wsl_to_windows_host_path;
+use warp_util::path::{LineAndColumnArg, convert_wsl_to_windows_host_path};
 use warp_util::remote_path::RemotePath;
 use warpui::elements::{
     ChildView, CrossAxisAlignment, DispatchEventResult, Element, EventHandler, Flex, MainAxisSize,
@@ -35,11 +33,9 @@ use warpui::{
     ViewHandle, WindowId,
 };
 
-#[cfg(feature = "local_fs")]
-use crate::app_state::CodePaneSnapShot;
 use crate::app_state::{
-    self, BranchSnapshot, LeafContents, LeafSnapshot, NotebookPaneSnapshot, PaneNodeSnapshot,
-    PaneUuid, SettingsPaneSnapshot, TerminalPaneSnapshot,
+    self, BranchSnapshot, CodePaneSnapShot, LeafContents, LeafSnapshot, NotebookPaneSnapshot,
+    PaneNodeSnapshot, PaneUuid, SettingsPaneSnapshot, TerminalPaneSnapshot,
 };
 use crate::appearance::Appearance;
 use crate::banner::{Banner, BannerEvent, BannerState, BannerTextContent, DismissalType};
@@ -47,7 +43,6 @@ use crate::channel::{Channel, ChannelState};
 use crate::cmd_or_ctrl_shift;
 use crate::code::active_file::ActiveFileModel;
 use crate::code::buffer_location::LocalOrRemotePath;
-#[cfg(feature = "local_fs")]
 use crate::code::editor_management::CodeSource;
 use crate::code::view::{CodeView, CodeViewAction};
 use crate::code_review::comments::{AttachedReviewComment, PendingImportedReviewComment};
@@ -69,17 +64,14 @@ use crate::settings::PaneSettings;
 use crate::settings_view::SettingsSection;
 use crate::shell_indicator::ShellIndicatorType;
 use crate::terminal::available_shells::{AvailableShell, AvailableShells};
-#[cfg(not(target_family = "wasm"))]
 use crate::terminal::cli_agent_sessions::plugin_manager::PluginModalKind;
 use crate::terminal::general_settings::{GeneralSettings, GeneralSettingsChangedEvent};
-#[cfg(feature = "local_tty")]
-use crate::terminal::local_tty::TerminalManager as LocalTtyTerminalManager;
-#[cfg(all(feature = "local_tty", not(feature = "remote_tty")))]
-use crate::terminal::local_tty::{TerminalViewSurfaceConfig, create_terminal_view_surface};
+use crate::terminal::local_tty::{
+    TerminalManager as LocalTtyTerminalManager, TerminalViewSurfaceConfig,
+    create_terminal_view_surface,
+};
 use crate::terminal::model::block::SerializedBlockListItem;
 use crate::terminal::model::session::Session;
-#[cfg(feature = "remote_tty")]
-use crate::terminal::remote_tty::TerminalManager as RemoteTtyTerminalManager;
 use crate::terminal::session_settings::{NewSessionSource, SessionSettings};
 use crate::terminal::view::ssh_file_upload::FileUploadId;
 use crate::terminal::view::{
@@ -87,10 +79,7 @@ use crate::terminal::view::{
 };
 use crate::terminal::{ShellLaunchData, TerminalManager, TerminalModel, TerminalView};
 use crate::undo_close::{UndoCloseStack, UndoCloseStackEvent};
-#[cfg(target_family = "wasm")]
-use crate::uri::browser_url_handler::update_browser_url;
 use crate::util::bindings::{CustomAction, is_binding_pty_compliant};
-#[cfg(feature = "local_fs")]
 use crate::util::openable_file_type::FileTarget;
 use crate::view_components::ToastFlavor;
 use crate::workspace::tab_group::TabGroupId;
@@ -159,7 +148,6 @@ fn get_minimum_pane_size(app: &AppContext) -> f32 {
 /// 3. As a final fallback, perform a plain `PATH` lookup via
 ///    [`AvailableShell::try_from`] in case the user put something exotic in
 ///    `shell`.
-#[cfg(feature = "local_tty")]
 fn resolve_tab_config_shell(name: &str, ctx: &AppContext) -> Option<AvailableShell> {
     if name.contains(std::path::MAIN_SEPARATOR) {
         return AvailableShell::try_from(name).ok();
@@ -430,13 +418,11 @@ pub enum Event {
         session: Arc<Session>,
     },
 
-    #[cfg(feature = "local_fs")]
     OpenCodeInWarp {
         source: CodeSource,
         layout: crate::util::file::external_editor::settings::EditorLayout,
         line_col: Option<LineAndColumnArg>,
     },
-    #[cfg(feature = "local_fs")]
     PreviewCodeInWarp {
         source: CodeSource,
     },
@@ -533,20 +519,17 @@ pub enum Event {
         target_view: LeftPanelTargetView,
         force_open: bool,
     },
-    #[cfg(feature = "local_fs")]
     OpenFileWithTarget {
         path: PathBuf,
         target: FileTarget,
         line_col: Option<LineAndColumnArg>,
     },
     /// File was renamed in the file tree
-    #[cfg(feature = "local_fs")]
     FileRenamed {
         old_path: PathBuf,
         new_path: PathBuf,
     },
     /// File was deleted in the file tree
-    #[cfg(feature = "local_fs")]
     FileDeleted {
         path: PathBuf,
     },
@@ -572,7 +555,6 @@ pub enum Event {
     OpenLspLogs {
         log_path: PathBuf,
     },
-    #[cfg(not(target_family = "wasm"))]
     OpenPluginInstructionsPane(crate::terminal::CLIAgent, PluginModalKind),
 }
 
@@ -1062,15 +1044,9 @@ impl PaneGroup {
             } => {
                 let uuid = Uuid::new_v4();
 
-                #[cfg(feature = "local_tty")]
                 let chosen_shell: Option<AvailableShell> = shell
                     .as_deref()
                     .and_then(|name| resolve_tab_config_shell(name, ctx));
-                #[cfg(not(feature = "local_tty"))]
-                let chosen_shell: Option<AvailableShell> = {
-                    let _ = shell;
-                    None
-                };
 
                 let (view, terminal_manager) = PaneGroup::create_session(
                     // Use cwd from the template iff such path exists, otherwise None
@@ -1311,15 +1287,12 @@ impl PaneGroup {
                 Ok((PaneData::new(pane_id), focus))
             }
             LeafContents::Notebook(snapshot) => {
-                let pane: Box<dyn AnyPaneContent + 'static> = match snapshot {
-                    NotebookPaneSnapshot::LocalFileNotebook { path } => Box::new(FilePane::new(
-                        path.map(LocalOrRemotePath::Local),
-                        None,
-                        #[cfg(feature = "local_fs")]
-                        None,
-                        ctx,
-                    )),
-                };
+                let pane: Box<dyn AnyPaneContent + 'static> =
+                    match snapshot {
+                        NotebookPaneSnapshot::LocalFileNotebook { path } => Box::new(
+                            FilePane::new(path.map(LocalOrRemotePath::Local), None, None, ctx),
+                        ),
+                    };
 
                 let pane_id = pane.as_pane().id();
                 pane_contents.insert(pane_id, pane);
@@ -1330,7 +1303,6 @@ impl PaneGroup {
 
                 Ok((PaneData::new(pane_id), focus))
             }
-            #[cfg(feature = "local_fs")]
             LeafContents::Code(snapshot) => {
                 let CodePaneSnapShot::Local {
                     tabs,
@@ -1356,10 +1328,6 @@ impl PaneGroup {
                 };
                 Ok((PaneData::new(pane_id), focus))
             }
-            #[cfg(not(feature = "local_fs"))]
-            LeafContents::Code(_) => Err(anyhow::anyhow!(
-                "Code pane restoration not supported on this platform"
-            )),
 
             LeafContents::Settings(snapshot) => {
                 let pane: Box<dyn AnyPaneContent + 'static> = match snapshot {
@@ -1622,7 +1590,6 @@ impl PaneGroup {
     pub fn selected_text_from_focused_pane(&self, ctx: &AppContext) -> Option<String> {
         let focused_pane_id = self.focused_pane_id(ctx);
 
-        #[cfg(feature = "local_fs")]
         {
             // If the focused pane is a code pane, return the selected text from the code view.
             if focused_pane_id.is_code_pane() {
@@ -1696,7 +1663,6 @@ impl PaneGroup {
 
     /// Send prompt change bindkey events to all terminal sessions in this pane group. This
     /// is used for intra-session prompt switching between Warp prompt and PS1.
-    #[cfg_attr(not(feature = "local_tty"), allow(unused_variables))]
     pub fn send_prompt_change_bindkey_to_all_sessions(
         &self,
         honor_ps1: bool,
@@ -1704,7 +1670,6 @@ impl PaneGroup {
     ) {
         self.panes_of::<TerminalPane>()
             .for_each(move |session_data| {
-                #[cfg(feature = "local_tty")]
                 {
                     session_data
                         .terminal_manager(app)
@@ -2581,7 +2546,6 @@ impl PaneGroup {
         original_pane_id
     }
 
-    #[cfg(feature = "local_fs")]
     fn replace_file_pane_with_code_pane(
         &mut self,
         file_pane_id: PaneId,
@@ -2615,7 +2579,6 @@ impl PaneGroup {
         }
     }
 
-    #[cfg(feature = "local_fs")]
     fn replace_code_pane_with_file_pane(
         &mut self,
         code_pane_id: PaneId,
@@ -2695,7 +2658,6 @@ impl PaneGroup {
                 ctx.emit(Event::AppStateChanged);
             }
             PaneEvent::ClearHoveredTabIndex => ctx.emit(Event::ClearHoveredTabIndex),
-            #[cfg(feature = "local_fs")]
             PaneEvent::ReplaceWithCodePane {
                 path,
                 source,
@@ -2709,7 +2671,6 @@ impl PaneGroup {
                     ctx,
                 );
             }
-            #[cfg(feature = "local_fs")]
             PaneEvent::ReplaceWithFilePane {
                 path,
                 source,
@@ -3427,65 +3388,34 @@ impl PaneGroup {
     ) {
         add_session_focus_env_vars(&mut env_vars, terminal_session_uuid);
 
-        cfg_if::cfg_if! {
-            if #[cfg(feature = "remote_tty")] {
-                let terminal_init = RemoteTtyTerminalManager::create_model(
-                    resources,
-                    initial_size,
-                    model_event_sender,
-                    ctx.window_id(),
-                    ctx,
-                );
-                let terminal_manager = terminal_init.manager;
-                let terminal_view = terminal_init.view;
-            } else if #[cfg(feature = "local_tty")] {
-                let all_restored_blocks = restored_blocks.filter(|blocks| !blocks.is_empty());
-                let has_restored_command_blocks = all_restored_blocks.is_some();
-                let model_event_sender_for_surface = model_event_sender.clone();
-                let window_id = ctx.window_id();
-                let terminal_init = LocalTtyTerminalManager::<TerminalView>::create_model(
-                    startup_directory,
-                    env_vars,
-                    all_restored_blocks,
-                    user_default_shell_unsupported_banner_model_handle,
-                    initial_size,
-                    model_event_sender,
-                    chosen_shell,
-                    ctx,
-                    |surface_init, ctx| {
-                        create_terminal_view_surface(
-                            TerminalViewSurfaceConfig {
-                                resources,
-                                model_event_sender: model_event_sender_for_surface,
-                                window_id,
-                                has_restored_command_blocks,
-                            },
-                            surface_init,
-                            ctx,
-                        )
+        let all_restored_blocks = restored_blocks.filter(|blocks| !blocks.is_empty());
+        let has_restored_command_blocks = all_restored_blocks.is_some();
+        let model_event_sender_for_surface = model_event_sender.clone();
+        let window_id = ctx.window_id();
+        let terminal_init = LocalTtyTerminalManager::<TerminalView>::create_model(
+            startup_directory,
+            env_vars,
+            all_restored_blocks,
+            user_default_shell_unsupported_banner_model_handle,
+            initial_size,
+            model_event_sender,
+            chosen_shell,
+            ctx,
+            |surface_init, ctx| {
+                create_terminal_view_surface(
+                    TerminalViewSurfaceConfig {
+                        resources,
+                        model_event_sender: model_event_sender_for_surface,
+                        window_id,
+                        has_restored_command_blocks,
                     },
-                );
-                let terminal_manager = terminal_init.manager;
-                let terminal_view = terminal_init.surface;
-            } else {
-                use crate::terminal::{ShellLaunchState, shell::{ShellName, ShellType}};
-
-                let terminal_init = MockTerminalManager::create_model(
-                    ShellLaunchState::ShellSpawned {
-                        available_shell: chosen_shell,
-                        display_name: ShellName::blank(),
-                        shell_type: ShellType::Zsh
-                    },
-                    resources,
-                    None,
-                    initial_size,
-                    ctx.window_id(),
+                    surface_init,
                     ctx,
-                );
-                let terminal_manager = terminal_init.manager;
-                let terminal_view = terminal_init.view;
-            }
-        }
+                )
+            },
+        );
+        let terminal_manager = terminal_init.manager;
+        let terminal_view = terminal_init.surface;
 
         (terminal_view, terminal_manager)
     }
@@ -3493,7 +3423,6 @@ impl PaneGroup {
     /// Whether to use the user-specified startup directory when starting
     /// a new session. On Windows, we ignore this custom directory setting in
     /// WSL sessions. On all other systems, we honor the custom directory.
-    #[cfg(feature = "local_tty")]
     fn should_ignore_custom_startup_directory(
         &self,
         chosen_shell: &Option<AvailableShell>,
@@ -3507,15 +3436,6 @@ impl PaneGroup {
             })
             .wsl_distro();
         wsl_distro.is_some()
-    }
-
-    #[cfg(not(feature = "local_tty"))]
-    const fn should_ignore_custom_startup_directory(
-        &self,
-        _chosen_shell: &Option<AvailableShell>,
-        _ctx: &ViewContext<Self>,
-    ) -> bool {
-        false
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3874,37 +3794,6 @@ impl PaneGroup {
         if let Some(pane) = self.focused_pane_content(ctx) {
             pane.focus(ctx);
         }
-
-        #[cfg(target_family = "wasm")]
-        {
-            if ContextFlag::DynamicBrowserUrl.is_enabled() {
-                self.update_browser_url(ctx);
-            }
-        }
-    }
-
-    #[cfg(target_family = "wasm")]
-    fn update_browser_url(&self, ctx: &mut ViewContext<Self>) {
-        // We need to wait for the app to be loaded before we attempt to get the
-        // shareable links. This is because the links come from CloudModel objects
-
-        let initial_load_complete = UpdateManager::as_ref(ctx).initial_load_complete();
-        ctx.spawn(initial_load_complete, move |me, _, ctx| {
-            if let Some(pane) = me.focused_pane_content(ctx) {
-                match pane.shareable_link(ctx) {
-                    Ok(crate::pane_group::pane::ShareableLink::Base) => {
-                        update_browser_url(None, false)
-                    }
-                    Ok(crate::pane_group::pane::ShareableLink::Pane { url }) => {
-                        update_browser_url(Some(url), false)
-                    }
-                    Err(crate::pane_group::pane::ShareableLinkError::Expected) => {}
-                    Err(crate::pane_group::pane::ShareableLinkError::Unexpected(message)) => {
-                        report_error!("Failed to update browser url", extra: { "message" => %message })
-                    }
-                }
-            }
-        });
     }
 
     /// Focus the active terminal session, if there is one.

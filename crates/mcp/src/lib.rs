@@ -1,3 +1,4 @@
+pub mod config;
 #[cfg(not(target_family = "wasm"))]
 pub mod oauth;
 #[cfg(not(target_family = "wasm"))]
@@ -9,6 +10,11 @@ pub mod sse_transport;
 #[cfg(not(target_family = "wasm"))]
 pub mod tool_call;
 
+pub use config::{
+    CLIServer, FromStoredJsonError, JSONMCPServer, JSONTransportType, JsonTemplate, MCPServer,
+    MCPServerState, ServerSentEvents, StaticEnvVar, StaticHeader, TemplatableMCPServer,
+    TemplateVariable, TransportType,
+};
 use uuid::Uuid;
 
 /// Information about a single connected MCP server.

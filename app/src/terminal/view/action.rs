@@ -2,8 +2,9 @@ use std::fmt;
 use std::ops::Range;
 use std::path::PathBuf;
 
-use ai::skills::SkillReference;
 use command_corrections::Correction;
+
+use crate::skills::core::SkillReference;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OnboardingIntention {
     AgentDrivenDevelopment,
@@ -195,7 +196,6 @@ pub enum TerminalAction {
     CopyGridSecret(WithinModel<SecretHandle>),
     ShowInFileExplorer(PathBuf),
     OpenFileInWarp(PathBuf),
-    #[cfg(feature = "local_fs")]
     OpenCodeInWarp {
         path: PathBuf,
         layout: crate::util::file::external_editor::settings::EditorLayout,
@@ -374,7 +374,6 @@ impl fmt::Debug for TerminalAction {
             CopyGridSecret(_) => f.write_str("CopyGridSecret"),
             ShowInFileExplorer(_) => f.write_str("ShowInFileExplorer"),
             OpenFileInWarp(_) => f.write_str("OpenFileInWarp"),
-            #[cfg(feature = "local_fs")]
             OpenCodeInWarp { .. } => f.write_str("OpenCodeInWarp"),
             OpenBlockListContextMenu => f.write_str("OpenBlockListContextMenu"),
             TriggerSubshellBootstrap => f.write_str("TriggerSubshellBootstrap"),

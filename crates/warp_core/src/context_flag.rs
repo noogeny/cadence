@@ -21,7 +21,6 @@ pub enum ContextFlag {
     ForceSidePanelOpen,
     ShowRewardModal,
     HideOpenOnDesktopButton,
-    PromptForVersionUpdates,
     RunWorkflow,
     LaunchConfigurations,
     WarpEssentials,
@@ -65,7 +64,6 @@ impl ContextFlag {
         disable_flag(Self::CreateSharedSession);
         disable_flag(Self::CreateNewSession);
         disable_flag(Self::CloseWindow);
-        disable_flag(Self::PromptForVersionUpdates);
         disable_flag(Self::WarpEssentials);
         disable_flag(Self::ShowMCPServers);
     }
@@ -78,7 +76,6 @@ impl ContextFlag {
         disable_flag(Self::CreateSharedSession);
         disable_flag(Self::CreateNewSession);
         disable_flag(Self::CloseWindow);
-        disable_flag(Self::PromptForVersionUpdates);
         disable_flag(Self::WarpEssentials);
         disable_flag(Self::AllowSettingsModalToClose);
         disable_flag(Self::ShowSlowShellStartupBanner);
@@ -94,7 +91,6 @@ impl ContextFlag {
         disable_flag(Self::CreateSharedSession);
         disable_flag(Self::CreateNewSession);
         disable_flag(Self::CloseWindow);
-        disable_flag(Self::PromptForVersionUpdates);
         disable_flag(Self::WarpEssentials);
         disable_flag(Self::ShowMCPServers);
     }
@@ -107,7 +103,6 @@ impl ContextFlag {
         disable_flag(Self::ForceSidePanelOpen);
         disable_flag(Self::ShowRewardModal);
         disable_flag(Self::HideOpenOnDesktopButton);
-        disable_flag(Self::PromptForVersionUpdates);
         disable_flag(Self::LaunchConfigurations);
         disable_flag(Self::WarpEssentials);
         disable_flag(Self::ShowMCPServers);
@@ -120,7 +115,6 @@ impl ContextFlag {
         disable_flag(Self::ForceSidePanelOpen);
         disable_flag(Self::ShowRewardModal);
         disable_flag(Self::HideOpenOnDesktopButton);
-        disable_flag(Self::PromptForVersionUpdates);
         disable_flag(Self::LaunchConfigurations);
         disable_flag(Self::WarpEssentials);
         disable_flag(Self::ShowMCPServers);
@@ -139,7 +133,6 @@ impl FromStr for ContextFlag {
             "ForceSidePanelOpen" => Ok(Self::ForceSidePanelOpen),
             "ShowRewardModal" => Ok(Self::ShowRewardModal),
             "HideOpenOnDesktopButton" => Ok(Self::HideOpenOnDesktopButton),
-            "PromptForVersionUpdates" => Ok(Self::PromptForVersionUpdates),
             "RunWorkflow" => Ok(Self::RunWorkflow),
             "LaunchConfigurations" => Ok(Self::LaunchConfigurations),
             "WarpEssentials" => Ok(Self::WarpEssentials),

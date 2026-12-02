@@ -297,11 +297,9 @@ fn all_commands_for_all_surfaces() -> Vec<StaticCommand> {
         OPEN_CODE_REVIEW,
     ];
 
-    if !cfg!(target_family = "wasm") {
-        commands.push(EDIT.clone());
-    }
+    commands.push(EDIT.clone());
 
-    if FeatureFlag::ListSkills.is_enabled() && !cfg!(target_family = "wasm") {
+    if FeatureFlag::ListSkills.is_enabled() {
         commands.push(EDIT_SKILL.clone());
         commands.push(INVOKE_SKILL.clone());
     }

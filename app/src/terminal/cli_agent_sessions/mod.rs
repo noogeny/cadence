@@ -1,12 +1,8 @@
-#[cfg(not(target_family = "wasm"))]
 pub mod antigravity_sync;
-#[cfg(not(target_family = "wasm"))]
 pub mod claude_subagent_sync;
-#[cfg(not(target_family = "wasm"))]
 pub mod codex_subagent_sync;
 pub mod event;
 pub mod listener;
-#[cfg(not(target_family = "wasm"))]
 pub(crate) mod plugin_manager;
 
 use std::collections::{HashMap, HashSet};
@@ -419,7 +415,6 @@ impl CLIAgentSessionsModel {
 
     /// Returns the set of Antigravity conversation IDs already claimed by other active
     /// Antigravity terminal tabs, so concurrent `agy` tabs in the same repo don't alias.
-    #[cfg(not(target_family = "wasm"))]
     pub fn claimed_antigravity_session_ids(
         &self,
         exclude_terminal_view_id: EntityId,
@@ -435,7 +430,6 @@ impl CLIAgentSessionsModel {
 
     /// Synchronizes local Antigravity (`agy`) conversation summary title, run status,
     /// and child subagents from `~/.gemini/antigravity-cli/conversation_summaries.db`.
-    #[cfg(not(target_family = "wasm"))]
     pub fn sync_antigravity_session(
         &mut self,
         terminal_view_id: EntityId,
@@ -499,7 +493,6 @@ impl CLIAgentSessionsModel {
     /// thread's local rollout JSONL file so Codex tabs get rich status (photon ring while running,
     /// warm amber pulse while waiting for approval, green check when done) even without an
     /// OSC 777 plugin hook.
-    #[cfg(not(target_family = "wasm"))]
     pub fn sync_codex_session_status(
         &mut self,
         terminal_view_id: EntityId,
@@ -578,7 +571,6 @@ impl CLIAgentSessionsModel {
 
     /// Synchronizes local session metadata (session/thread ID, concise summary title, and
     /// child subagents) for active CLI agent sessions such as Codex and Claude Code.
-    #[cfg(not(target_family = "wasm"))]
     pub fn sync_session_metadata(
         &mut self,
         terminal_view_id: EntityId,

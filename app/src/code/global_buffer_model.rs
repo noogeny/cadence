@@ -1,4 +1,3 @@
-#![cfg_attr(not(feature = "local_fs"), allow(dead_code))]
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -8,16 +7,18 @@ use std::time::Duration;
 use bimap::BiMap;
 use futures_util::stream::AbortHandle;
 use lsp::types::TextDocumentContentChangeEvent;
-use lsp::{LspManagerModel, LspServerLogLevel, LspServerModel};
+use lsp::{LspManagerModel, LspManagerModelEvent, LspServerLogLevel, LspServerModel};
 use remote_server::manager::RemoteServerManager;
 use string_offset::{ByteOffset, CharOffset};
 use vec1::vec1;
 use warp_core::features::FeatureFlag;
 use warp_core::safe_error;
-use warp_editor::content::buffer::{Buffer, ToBufferCharOffset};
+use warp_editor::content::buffer::{Buffer, EditOrigin, ToBufferCharOffset};
 use warp_editor::content::diff::{TextDiff, text_diff};
 use warp_editor::content::edit::PreciseDelta;
+use warp_editor::content::text::{IndentBehavior, IndentUnit};
 use warp_editor::content::version::BufferVersion;
+use warp_files::{FileModel, FileModelEvent};
 use warp_util::content_version::ContentVersion;
 use warp_util::file::{FileId, FileLoadError, FileSaveError};
 use warp_util::host_id::HostId;
@@ -27,16 +28,6 @@ use warpui::r#async::Timer;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity, WeakModelHandle};
 
 use super::buffer_location::{LocalOrRemotePath, SyncClock};
-
-cfg_if::cfg_if! {
-    if #[cfg(feature = "local_fs")] {
-        use lsp::LspManagerModelEvent;
-        use warp_files::{FileModelEvent, FileModel};
-        use warp_editor::content::text::IndentBehavior;
-        use warp_editor::content::text::IndentUnit;
-        use warp_editor::content::buffer::EditOrigin;
-    }
-}
 
 /// State for a shared buffer including the file ID and buffer handle.
 #[derive(Debug, Clone)]
@@ -324,17 +315,14 @@ pub struct GlobalBufferModel {
 
 impl GlobalBufferModel {
     pub fn new(_ctx: &mut ModelContext<Self>) -> Self {
-        #[cfg(feature = "local_fs")]
         _ctx.subscribe_to_model(&FileModel::handle(_ctx), Self::handle_file_model_events);
 
-        #[cfg(feature = "local_fs")]
         _ctx.subscribe_to_model(
             &LspManagerModel::handle(_ctx),
             Self::handle_lsp_manager_events,
         );
 
         // Subscribe to remote buffer updates from the RemoteServerManager.
-        #[cfg(feature = "local_tty")]
         if FeatureFlag::SshRemoteServer.is_enabled() {
             use remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
             let mgr = RemoteServerManager::handle(_ctx);
@@ -414,7 +402,6 @@ impl GlobalBufferModel {
         for id in ids_to_remove {
             self.buffers.remove(&id);
 
-            #[cfg(feature = "local_fs")]
             {
                 let file_model = FileModel::handle(ctx);
                 file_model.update(ctx, |file_model, ctx| {
@@ -442,7 +429,6 @@ impl GlobalBufferModel {
 
         self.buffers.remove(&file_id);
 
-        #[cfg(feature = "local_fs")]
         {
             let file_model = FileModel::handle(_ctx);
             file_model.update(_ctx, |file_model, ctx| {
@@ -676,7 +662,6 @@ impl GlobalBufferModel {
         }
     }
 
-    #[cfg(feature = "local_fs")]
     fn handle_file_model_events(
         &mut self,
         _: ModelHandle<FileModel>,
@@ -802,7 +787,6 @@ impl GlobalBufferModel {
     /// For local buffers, saves to disk via `FileModel`.
     /// For remote buffers, flushes any pending edit batch first, then sends
     /// a `SaveBuffer` RPC to the remote server.
-    #[cfg(feature = "local_fs")]
     pub fn save(
         &mut self,
         file_id: FileId,
@@ -867,40 +851,6 @@ impl GlobalBufferModel {
             .map(drop)
     }
 
-    /// Rename a file and save its content via FileModel.
-    #[cfg(feature = "local_fs")]
-    pub fn rename_and_save(
-        &self,
-        file_id: FileId,
-        new_path: PathBuf,
-        content: String,
-        version: ContentVersion,
-        ctx: &mut ModelContext<Self>,
-    ) -> Result<(), FileSaveError> {
-        // Completion is observed via `FileModelEvent`s; drop the save future.
-        FileModel::handle(ctx)
-            .update(ctx, |file_model, ctx| {
-                file_model.rename_and_save(file_id, new_path, content, version, ctx)
-            })
-            .map(drop)
-    }
-
-    /// Delete a file via FileModel.
-    #[cfg(feature = "local_fs")]
-    pub fn delete(
-        &self,
-        file_id: FileId,
-        version: ContentVersion,
-        ctx: &mut ModelContext<Self>,
-    ) -> Result<(), FileSaveError> {
-        // Completion is observed via `FileModelEvent`s; drop the delete future.
-        FileModel::handle(ctx)
-            .update(ctx, |file_model, ctx| {
-                file_model.delete(file_id, version, ctx)
-            })
-            .map(drop)
-    }
-
     /// Remove a tracked buffer, cleaning up FileModel and LSP state.
     /// Used when a new file is deleted before ever being saved to a permanent location.
     pub fn remove(&mut self, file_id: FileId, ctx: &mut ModelContext<Self>) {
@@ -923,7 +873,6 @@ impl GlobalBufferModel {
     }
 
     /// Discard any in progress changes and reload the buffer with the canonical version from the file system.
-    #[cfg(feature = "local_fs")]
     pub fn discard_unsaved_changes(&mut self, path: &Path, ctx: &mut ModelContext<Self>) {
         if let Some(id) = self
             .location_to_id
@@ -972,7 +921,6 @@ impl GlobalBufferModel {
     /// new path with FileModel and LSP.
     ///
     /// Used for file rename.
-    #[cfg(feature = "local_fs")]
     pub fn rename(
         &mut self,
         old_file_id: FileId,
@@ -1010,7 +958,6 @@ impl GlobalBufferModel {
 
     /// Adopt an existing buffer under a new path without reading from disk.
     /// Used by `save_as` to register a newly-created file with GlobalBufferModel.
-    #[cfg(feature = "local_fs")]
     pub fn register(
         &mut self,
         path: PathBuf,
@@ -1029,7 +976,6 @@ impl GlobalBufferModel {
 
     /// Shared helper: register `buffer` under `path` with FileModel, subscribe to
     /// buffer events for LSP sync, store internal state, and open the document with LSP.
-    #[cfg(feature = "local_fs")]
     fn register_buffer_for_path(
         &mut self,
         path: PathBuf,
@@ -1145,12 +1091,7 @@ impl GlobalBufferModel {
         ctx: &mut ModelContext<Self>,
     ) -> BufferState {
         match location {
-            #[cfg(feature = "local_fs")]
             LocalOrRemotePath::Local(path) => self.open_local(path, false, ctx),
-            #[cfg(not(feature = "local_fs"))]
-            LocalOrRemotePath::Local(_) => {
-                unimplemented!("Local buffers require the local_fs feature")
-            }
             LocalOrRemotePath::Remote(remote_path) => self.open_remote_buffer(remote_path, ctx),
         }
     }
@@ -1163,7 +1104,6 @@ impl GlobalBufferModel {
     ///
     /// When `is_server_local` is true, the buffer is created with a `ServerLocal`
     /// source (with a `SyncClock`) instead of a plain `Local` source.
-    #[cfg(feature = "local_fs")]
     fn open_local(
         &mut self,
         path: PathBuf,
@@ -1193,7 +1133,6 @@ impl GlobalBufferModel {
         self.create_new_buffer(&path, is_server_local, ctx)
     }
 
-    #[cfg(feature = "local_fs")]
     fn create_new_buffer(
         &mut self,
         path: &Path,
@@ -1507,7 +1446,6 @@ impl GlobalBufferModel {
     }
 
     /// When an LSP server starts, open all loaded buffers that match its workspace path.
-    #[cfg(feature = "local_fs")]
     fn handle_lsp_manager_events(
         &mut self,
         _: ModelHandle<LspManagerModel>,
@@ -1887,7 +1825,6 @@ impl GlobalBufferModel {
     ///
     /// Delegates to `open_local` with `is_server_local = true` so the buffer
     /// is created directly with a `ServerLocal` source and `SyncClock`.
-    #[cfg(feature = "local_fs")]
     pub fn open_server_local(
         &mut self,
         path: PathBuf,
@@ -1911,7 +1848,6 @@ impl GlobalBufferModel {
     /// applied one at a time rather than in a single batch call to
     /// `insert_at_char_offset_ranges` (which expects all offsets in the
     /// original-buffer coordinate space).
-    #[cfg(feature = "local_fs")]
     pub fn apply_client_edit(
         &mut self,
         file_id: FileId,
@@ -1970,7 +1906,6 @@ impl GlobalBufferModel {
     /// Uses the buffer's current `ContentVersion` (not a fresh one) so that
     /// `FileModel` can detect concurrent modifications between the save
     /// request and the disk write completing.
-    #[cfg(feature = "local_fs")]
     pub fn save_server_local(
         &mut self,
         file_id: FileId,
@@ -1994,7 +1929,6 @@ impl GlobalBufferModel {
 
     /// Resolve a conflict by accepting the client's content.
     /// Replaces the buffer content, updates the sync clock, and saves to disk.
-    #[cfg(feature = "local_fs")]
     pub fn resolve_conflict(
         &mut self,
         file_id: FileId,
@@ -2074,7 +2008,6 @@ impl GlobalBufferModel {
     /// in the `SyncClock`, and emits both `BufferLoaded` (so the requesting
     /// connection gets the new content) and `ServerLocalBufferUpdated` (so
     /// other connections receive a `BufferUpdatedPush` with the fresh content).
-    #[cfg(feature = "local_fs")]
     pub fn force_reload_server_local(
         &mut self,
         file_id: FileId,
@@ -2197,7 +2130,6 @@ impl GlobalBufferModel {
     ///
     /// On failure, emits `FailedToLoad` (the caller should keep the current
     /// buffer state so the user can retry).
-    #[cfg_attr(not(feature = "local_tty"), allow(dead_code))]
     pub fn reopen_remote_buffer(&mut self, file_id: FileId, ctx: &mut ModelContext<Self>) {
         let Some(state) = self.buffers.get(&file_id) else {
             return;
@@ -2225,7 +2157,6 @@ impl GlobalBufferModel {
     /// had unsaved edits. Emits `RemoteBufferConflict` so the UI shows
     /// the conflict resolution banner. Discards any pending edit batch
     /// since conflict resolution will re-sync content.
-    #[cfg_attr(not(feature = "local_tty"), allow(dead_code))]
     pub(crate) fn handle_buffer_conflict_detected(
         &mut self,
         host_id: &HostId,
@@ -2258,7 +2189,6 @@ impl GlobalBufferModel {
     /// Accepts incremental edits (1-indexed char offsets matching `CharOffset`)
     /// and applies them to the local buffer via `insert_at_char_offset_ranges`.
     /// If the expected client version doesn't match, a conflict event is emitted.
-    #[cfg_attr(not(feature = "local_tty"), allow(dead_code))]
     pub fn handle_buffer_updated_push(
         &mut self,
         host_id: &HostId,

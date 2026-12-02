@@ -1,9 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use ai::skills::{
-    ParsedSkill, SKILL_PROVIDER_DEFINITIONS, SkillProvider, home_skills_path,
-    provider_parent_directory_for_skills_root, read_skills,
-};
 use anyhow::Error;
 use repo_metadata::{RepoMetadataModel, RepositoryIdentifier};
 use walkdir::{DirEntry, WalkDir};
@@ -12,6 +8,10 @@ use warp_util::remote_path::RemotePath;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::AppContext;
 
+use crate::skills::core::{
+    ParsedSkill, SKILL_PROVIDER_DEFINITIONS, SkillProvider, home_skills_path,
+    provider_parent_directory_for_skills_root, read_skills,
+};
 use crate::warp_managed_paths_watcher::warp_managed_skill_dirs;
 
 fn local_or_remote_path_for_repo_path(

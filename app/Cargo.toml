@@ -20,7 +20,6 @@ test = false
 
 [dependencies]
 addr = "0.15.6"
-ai.workspace = true
 alphanumeric-sort = "1.5.7"
 anyhow.workspace = true
 arrayvec.workspace = true
@@ -44,9 +43,7 @@ chrono.workspace = true
 clap.workspace = true
 command = { workspace = true }
 command-corrections.workspace = true
-computer_use.workspace = true
 csv = "1.3.1"
-cynic.workspace = true
 dashmap.workspace = true
 deltae = "0.3.1"
 dhat = { version = "0.3.2", optional = true }
@@ -91,7 +88,6 @@ log.workspace = true
 lsp.workspace = true
 warp_logging.workspace = true
 markdown_parser.workspace = true
-mcp.workspace = true
 non_structural_derive = "0.1.2"
 num-traits.workspace = true
 once_cell.workspace = true
@@ -167,7 +163,6 @@ warpui_extras = { workspace = true, features = ["default", "user_preferences-tom
 syntax_tree.workspace = true
 languages.workspace = true
 warp_terminal.workspace = true
-websocket.workspace = true
 wgpu = { workspace = true, optional = true }
 strum.workspace = true
 strum_macros.workspace = true
@@ -175,7 +170,6 @@ counter = "0.6.0"
 typed-path.workspace = true
 urlencoding = "2.1.3"
 mime_guess = "2.0"
-warp_multi_agent_api.workspace = true
 remote_server.workspace = true
 repo_metadata.workspace = true
 vim.workspace = true
@@ -232,8 +226,7 @@ libsqlite3-sys = { version = "0.33.0", features = ["bundled"] }
 mio = { version = "1.1.1", features = ["os-poll", "os-ext"] }
 tokio.workspace = true
 tokio-util.workspace = true
-tracing-subscriber.workspace = true
-warp_errors = { workspace = true, features = ["tokio-errors", "websocket-errors"] }
+warp_errors = { workspace = true, features = ["tokio-errors"] }
 
 notify-debouncer-full.workspace = true
 rustls.workspace = true
@@ -242,29 +235,6 @@ warp-command-signatures = { workspace = true, features = ["embed-signatures"] }
 is_executable = "1.0.1"
 watcher.workspace = true
 warp_files.workspace = true
-
-[target.'cfg(target_family = "wasm")'.dependencies]
-console_error_panic_hook = { version = "0.1.6" }
-# We only have an indirect dependency on this crate; we depend on reqwest-eventsource@0.6.0 which depends on
-# futures-timer@3.0.2. For whatever unfortunate reason, this crate doesn't automatically enable its feature
-# required for wasm-compatibility when targeting wasm. So we need to explicitly specify this dependency when
-# targeting wasm and leverage the fact that cargo enables the superset of enabled features for a given crate.
-futures-timer = { version = "3.0.2", features = ["wasm-bindgen"] }
-js-sys = "0.3.63"
-# Make sure we embed the data into the wasm binary even when running in debug
-# mode, as it cannot be read directly from the filesystem.
-rust-embed = { workspace = true, features = ["debug-embed"] }
-syntect = { version = "5.0", default-features = false, features = [
-    "default-fancy",
-] }
-wasm-bindgen.workspace = true
-# We need to make sure that "js" is enabled as a feature when using wasm.
-getrandom = { version = "0.2", features = ["js"] }
-gloo.workspace = true
-serde-wasm-bindgen = "0.6.5"
-# For wasm, we don't use the feature "embed-signatures".
-warp-command-signatures = { workspace = true }
-web-sys.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 signal-hook = { version = "0.3.17", features = ["extended-siginfo"] }
@@ -316,9 +286,9 @@ windows-result = { workspace = true }
 winreg.workspace = true
 
 [dev-dependencies]
-ai = { workspace = true, features = ["test-util"] }
+globset.workspace = true
+yaml-rust.workspace = true
 async-process.workspace = true
-computer_use = { workspace = true, features = ["test-util"] }
 jsonschema = { workspace = true, default-features = false }
 async-executor = "1.5.1"
 command = { workspace = true, features = ["test-util"] }
@@ -357,18 +327,13 @@ embed-resource = "3.0"
 
 # Note that we support channel-specific enables for these features
 [features]
-tui = ["warp_terminal/tui"]
-autoupdate = []
 agent_mode = []
 agent_mode_debug = []
 agent_onboarding = []
 async_find = []
 clear_autosuggestion_on_escape = []
 context_line_review_comments = []
-creating_shared_sessions = []
-well_known_mcp_ids = []
 default = [
-    "skip_firebase_anonymous_user",
     "agent_mode",
     "osc_hyperlinks",
     "render_continuous_block_selections_with_single_border",
@@ -378,7 +343,6 @@ default = [
     "full_screen_zen_mode",
     "ligatures",
     "rect_selection",
-    "ai_rules",
     "render_agent_mode_output_markdown",
     "command_correction_key",
     "kitty_images",
@@ -399,14 +363,12 @@ default = [
     "code_review_save_changes",
     "vim_code_editor",
     "allow_ignoring_input_suggestions",
-    "api_key_management",
     "ui_zoom",
     "discard_per_file_and_all_changes",
     "diff_set_as_context",
     "inline_code_review",
     "code_review_find",
     "async_find",
-    "mcp_grouped_server_context",
     "context_window_usage_v2",
     "classic_completions",
     "force_classic_completions",
@@ -434,11 +396,11 @@ default = [
     "tab_configs",
     "grouped_tabs",
     "pinned_tabs",
-    "agent_harness",
     "codex_notifications",
     "codex_plugin",
     "trim_trailing_blank_lines",
     "settings_file",
+    "warp_control_cli",
     "directory_tab_colors",
     "git_operations_in_code_review",
     "terminal_lifecycle_recovery",
@@ -480,8 +442,6 @@ agent_mode_evals = [
     "rust-embed/debug-embed",
     "warp_logging/agent_mode_evals",
 ]
-ambient_agents_command_line = []
-scheduled_ambient_agents = []
 allow_ignoring_input_suggestions = []
 inline_slash_commands = ["agent_view"]
 
@@ -491,7 +451,7 @@ inline_slash_commands = ["agent_view"]
 # Enabled on WarpDev by default.
 heap_usage_tracking = ["jemalloc_pprof"]
 in_band_generators_ssh = []
-jemalloc = ["dep:tikv-jemallocator", "ai/jemalloc"]
+jemalloc = ["dep:tikv-jemallocator"]
 jemalloc_with_profiling = ["jemalloc", "tikv-jemallocator/profiling"]
 jemalloc_auto_heap_profiling = ["jemalloc_with_profiling"]
 jemalloc_pprof = ["jemalloc_with_profiling", "dep:jemalloc_pprof"]
@@ -505,14 +465,12 @@ list_skills = []
 # support having a local tty/shell session.  It can be used to conditionally
 # include dependencies that should only exist in such environments.
 local_tty = ["warp_terminal/local_tty"]
-local_computer_use = []
 local_claude_codex_child_harnesses = []
 # This feature is enabled in build.rs when compiling for platforms which
 # have APIs for interacting with a local filesystem.  It can be used to
 # conditionally include dependencies that should only exist in such
 # environments.
 local_fs = [
-    "ai/local_fs",
     "lsp/local_fs",
     "persistence/local_fs",
     "repo_metadata/local_fs",
@@ -523,7 +481,6 @@ jupyter_notebook_rendering = []
 markdown_tables = []
 markdown_mermaid = []
 # Remote-backed tty that connects to a PTY-like interface via a server.
-remote_tty = ["warp_terminal/remote_tty"]
 # Fix for cursor reflow bug during window resize, from Alacritty resizing logic.
 resize_fix = []
 pluggable_notifications = []
@@ -552,7 +509,6 @@ test-util = [
     "http_client/test-util",
     "warp_core/test-util",
     "warp_terminal/test-util",
-    "ai/test-util",
 ]
 terminal_lifecycle_recovery = []
 # Feature enabled only when app is compiled for integration tests.
@@ -566,8 +522,6 @@ integration_tests = [
 traces = []
 rect_selection = []
 alacritty_settings_import = []
-shared_with_me = []
-ai_rules = []
 shell_selector = []
 minimalist_ui = []
 loginless_conversion = []
@@ -585,8 +539,6 @@ preview_channel = []
 ai_context_menu_code = []
 tabbed_editor_view = []
 selection_as_context = []
-conversation_api = []
-sync_ambient_plans = []
 projects = []
 vim_code_editor = []
 allow_opening_file_links_using_editor_env = []
@@ -595,25 +547,17 @@ revert_diff_hunk = []
 code_review_save_changes = []
 remote_code_review = []
 code_launch_modal = []
-api_key_management = []
 diff_set_as_context = []
 discard_per_file_and_all_changes = []
 ui_zoom = []
 code_review_find = []
 inline_code_review = []
-integration_command = []
-artifact_command = []
-cloud_environments = []
-cloud_agent_runners = []
-mcp_grouped_server_context = []
 context_window_usage_v2 = []
 global_search = []
 file_and_diff_set_comments = []
 agent_view = []
-cloud_conversations = []
 classic_completions = []
 native_shell_completions = []
-cloud_mode = []
 cloud_mode_from_local_session = []
 cloud_mode_image_context = []
 force_classic_completions = []
@@ -621,8 +565,6 @@ agent_view_conversation_list_view = ["agent_view"]
 inline_history_menu = ["agent_view"]
 lsp_as_a_tool = []
 inline_model_selector = ["agent_view"]
-oz_identity_federation = []
-open_warp_launch_modal = []
 new_tab_styling = []
 incremental_auto_reload = []
 inline_menu_headers = []
@@ -634,16 +576,12 @@ tab_configs = []
 grouped_tabs = []
 pinned_tabs = []
 warp_control_cli = []
-agent_harness = []
 hoa_notifications = []
 open_code_notifications = []
-skip_firebase_anonymous_user = []
 configurable_toolbar = []
 git_operations_in_code_review = []
 codex_notifications = []
 codex_plugin = []
-cloud_mode_setup_v2 = ["cloud_mode"]
-handoff_cloud_cloud = ["cloud_mode_setup_v2"]
 osc_hyperlinks = []
 shell_widget_handoff = []
 history_search_ranking_v2 = []

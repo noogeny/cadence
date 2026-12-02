@@ -9,7 +9,7 @@ This file provides guidance when working with code in this repository.
 - `./script/run-cadence --release` - Release build
 - `./script/install-cadence-app [--clean]` - Build a Release `Cadence.app` and install it to `/Applications`
 
-Cadence is local-only: there is no server, login, or cloud backend to connect to.
+Cadence has no hosted backend or login gate. Native SSH and its optional local worker remain supported.
 
 ### Testing
 - `cargo nextest run -p local_agent_cockpit` - Cockpit core (registry, heuristics, worktrees, session store)
@@ -68,7 +68,8 @@ telemetry, crash reporting, autoupdate) are being removed; there is a single GUI
 - Terminal emulation and shell management (`terminal/`)
 - Workspace, tabs, and panes (`workspace/`, `pane_group/`)
 - Settings and preferences (`settings/`, `settings_view/`)
-- Legacy upstream surfaces still compiled but mostly disabled: `ai/`, `drive/`, `cloud_object/`, `server/`, `notebooks/`, `workflows/`
+- Local skills and project context (`skills/`, `projects/`), Git review (`code_review/`), notebooks and workflows
+- Native SSH worker deployment and daemon/proxy (`remote_server/`)
 
 **Core Libraries**:
 - `crates/warp_core/` - Core utilities and platform abstractions
@@ -76,7 +77,7 @@ telemetry, crash reporting, autoupdate) are being removed; there is a single GUI
 - `crates/editor/` - Text editing functionality
 - `crates/persistence/` - Diesel ORM with SQLite; migrations in `crates/persistence/migrations/`, schema in `crates/persistence/src/schema.rs`
 - `crates/warp_features/` - Feature flags
-- Legacy cloud crates pending removal (still depended on by `app/`): `cloud_object_*`, `cloud_objects`, `graphql` / `warp_graphql_schema`, `websocket`, `warp_web_event_bus`, `warp_harness_usage`. Do not add new uses of them.
+- Builtin Agent, computer-use, cloud object, GraphQL, authentication, telemetry and cloud WebSocket implementations are removed. Preserve generic local terminal/UI libraries and user-selected CLI services.
 
 ### Development Guidelines
 

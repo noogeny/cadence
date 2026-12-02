@@ -23,16 +23,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_channel::Sender;
-#[cfg(feature = "local_fs")]
 use diesel::SqliteConnection;
 use futures::FutureExt as _;
 use futures::stream::AbortHandle;
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use ordered_float::Float;
-use parking_lot::FairMutex;
-#[cfg(feature = "local_fs")]
-use parking_lot::Mutex;
+use parking_lot::{FairMutex, Mutex};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use settings::{Setting as _, ToggleableSetting};
@@ -53,7 +50,6 @@ use warp_errors::{report_error, report_if_error};
 use warp_util::path::ShellFamily;
 pub use warpui::WindowId;
 use warpui::accessibility::{AccessibilityContent, ActionAccessibilityContent, WarpA11yRole};
-#[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
@@ -98,7 +94,6 @@ use crate::ASSETS;
 use crate::appearance::{Appearance, AppearanceEvent};
 #[allow(unused_imports)]
 use crate::cmd_or_ctrl_shift;
-#[cfg(feature = "local_fs")]
 use crate::code::editor_management::CodeSource;
 use crate::completer::SessionContext;
 use crate::context_chips::display::{PromptDisplay, PromptDisplayEvent};
@@ -120,7 +115,6 @@ use crate::input_suggestions::{
 use crate::palette::PaletteSource;
 use crate::pane_group::PaneGroupAction;
 use crate::pane_group::focus_state::PaneFocusHandle;
-#[cfg(feature = "local_fs")]
 use crate::persistence::{database_file_path_for_current_scope, establish_ro_connection};
 use crate::prefix::longest_common_prefix;
 use crate::prompt::editor_modal::OpenSource as PromptEditorOpenSource;
@@ -140,7 +134,6 @@ use crate::suggestions::ignored_suggestions_model::{
 };
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
-#[cfg(not(target_family = "wasm"))]
 use crate::terminal::cli_agent_sessions::plugin_manager::PluginModalKind;
 use crate::terminal::input::buffer_model::InputBufferModel;
 use crate::terminal::input::inline_history::InlineHistoryMenuView;
@@ -159,7 +152,6 @@ use crate::terminal::model::session::shell_quote_arg;
 use crate::terminal::prompt_render_helper::should_render_ps1_prompt;
 use crate::terminal::view::init::CLI_AGENT_SESSION_ACTIVE_KEY;
 use crate::util::bindings::{self, CustomAction, keybinding_name_to_normalized_string};
-#[cfg(feature = "local_fs")]
 use crate::util::file::external_editor;
 use crate::util::truncation::truncate_from_end;
 use crate::view_components::{DismissibleToast, ToastFlavor};
@@ -578,7 +570,6 @@ pub enum Event {
     UnhandledCmdEnter,
     CtrlEnter,
     OpenSettings(SettingsSection),
-    #[cfg(feature = "local_fs")]
     OpenCodeInWarp {
         source: CodeSource,
         layout: external_editor::settings::EditorLayout,
@@ -593,7 +584,6 @@ pub enum Event {
     },
 
     RegisterPluginListener(CLIAgent),
-    #[cfg(not(target_family = "wasm"))]
     OpenPluginInstructionsPane(CLIAgent, PluginModalKind),
 }
 
@@ -712,7 +702,6 @@ pub struct CompleterData {
     pub sessions: ModelHandle<Sessions>,
     pub active_block_metadata: Option<BlockMetadata>,
     command_registry: Arc<CommandRegistry>,
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
     last_user_block_completed: Option<UserBlockCompleted>,
 }
 
@@ -1021,12 +1010,10 @@ pub struct Input {
     enable_autosuggestions_setting: bool,
 
     /// The last block that the user ran. This is used for generating autosuggestions.
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
     last_user_block_completed: Option<UserBlockCompleted>,
 
     hoverable_handle: MouseStateHandle,
 
-    #[cfg(feature = "local_fs")]
     conn: Option<Arc<Mutex<SqliteConnection>>>,
 
     inline_slash_commands_view: ViewHandle<InlineSlashCommandView>,
@@ -1650,7 +1637,6 @@ impl Input {
             last_user_block_completed: None,
             hoverable_handle: Default::default(),
             terminal_view_id,
-            #[cfg(feature = "local_fs")]
             conn: None,
             slash_command_model,
             inline_slash_commands_view,
@@ -1665,7 +1651,6 @@ impl Input {
             pending_shell_widget_handoff: None,
         };
 
-        #[cfg(feature = "local_fs")]
         if let Some(db_url) = database_file_path_for_current_scope().to_str()
             && let Ok(conn) = establish_ro_connection(db_url)
         {
@@ -1941,7 +1926,6 @@ impl Input {
             return Err("Tried to open file in code editor for a remote session".to_string());
         }
 
-        #[cfg(feature = "local_fs")]
         {
             // Get the current working directory from the active terminal session
             let current_dir = self
@@ -3238,11 +3222,9 @@ impl Input {
         // Get current ignored shell commands to filter during generation
         let ignored_suggestions = IgnoredSuggestionsModel::as_ref(ctx)
             .get_ignored_suggestions_for_type(SuggestionType::ShellCommand);
-        #[cfg(feature = "local_fs")]
         let conn = self.conn.clone();
         // Resolve the last completed block's lazily-computed fields now, synchronously, since the
         // spawned future below doesn't have access to the terminal model to resolve them later.
-        #[cfg(feature = "local_fs")]
         let last_user_block_completed_data =
             completer_data
                 .last_user_block_completed
@@ -3268,7 +3250,6 @@ impl Input {
         let abort_handle = ctx
             .spawn_abortable(
                 async move {
-                    #[cfg(feature = "local_fs")]
                     // First, use rich history to find commands with a matching prefix that were run
                     // in a similar context, taking into account the most recent block run.
                     if let Some(conn) = conn

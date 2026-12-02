@@ -166,11 +166,8 @@ impl CLIAgentSessionHandler for Osc9FallbackSessionHandler {
 pub struct CLIAgentSessionListener {
     terminal_view_id: EntityId,
     inner: Box<dyn CLIAgentSessionHandler>,
-    #[cfg(not(target_family = "wasm"))]
     _antigravity_poller: Option<warpui::r#async::SpawnedFutureHandle>,
-    #[cfg(not(target_family = "wasm"))]
     _claude_subagent_poller: Option<warpui::r#async::SpawnedFutureHandle>,
-    #[cfg(not(target_family = "wasm"))]
     _codex_subagent_poller: Option<warpui::r#async::SpawnedFutureHandle>,
 }
 
@@ -211,7 +208,6 @@ impl CLIAgentSessionListener {
             }
         });
 
-        #[cfg(not(target_family = "wasm"))]
         let antigravity_poller = if agent == CLIAgent::Antigravity {
             let started_at = chrono::Utc::now();
             Some(Self::schedule_antigravity_poll(
@@ -224,7 +220,6 @@ impl CLIAgentSessionListener {
             None
         };
 
-        #[cfg(not(target_family = "wasm"))]
         let claude_subagent_poller = if agent == CLIAgent::Claude {
             let started_at = chrono::Utc::now();
             Some(Self::schedule_claude_subagent_poll(
@@ -237,7 +232,6 @@ impl CLIAgentSessionListener {
             None
         };
 
-        #[cfg(not(target_family = "wasm"))]
         let codex_subagent_poller = if agent == CLIAgent::Codex {
             let started_at = chrono::Utc::now();
             Some(Self::schedule_codex_subagent_poll(
@@ -253,16 +247,12 @@ impl CLIAgentSessionListener {
         Self {
             terminal_view_id,
             inner: handler,
-            #[cfg(not(target_family = "wasm"))]
             _antigravity_poller: antigravity_poller,
-            #[cfg(not(target_family = "wasm"))]
             _claude_subagent_poller: claude_subagent_poller,
-            #[cfg(not(target_family = "wasm"))]
             _codex_subagent_poller: codex_subagent_poller,
         }
     }
 
-    #[cfg(not(target_family = "wasm"))]
     fn schedule_codex_subagent_poll(
         terminal_view_id: EntityId,
         started_at: chrono::DateTime<chrono::Utc>,
@@ -331,7 +321,6 @@ impl CLIAgentSessionListener {
         )
     }
 
-    #[cfg(not(target_family = "wasm"))]
     fn schedule_claude_subagent_poll(
         terminal_view_id: EntityId,
         started_at: chrono::DateTime<chrono::Utc>,
@@ -399,7 +388,6 @@ impl CLIAgentSessionListener {
         )
     }
 
-    #[cfg(not(target_family = "wasm"))]
     fn schedule_antigravity_poll(
         terminal_view_id: EntityId,
         started_at: chrono::DateTime<chrono::Utc>,

@@ -18,8 +18,6 @@ mod registration;
 mod reqwest;
 #[cfg(feature = "tokio-errors")]
 mod tokio;
-#[cfg(feature = "websocket-errors")]
-mod websocket;
 
 // Re-export for macro use. The `register_error!` macro itself is available at the crate root via
 // `#[macro_export]`; here we only re-export the supporting types it references. Re-export anyhow

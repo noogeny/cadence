@@ -1,8 +1,6 @@
 use warpui::{AppContext, Entity, ModelContext, ModelHandle};
 
-#[cfg(feature = "local_fs")]
 mod local;
-#[cfg(feature = "local_fs")]
 pub use local::LocalGitRepoStatusModel;
 
 mod remote;
@@ -14,7 +12,6 @@ use crate::context_chips::display_chip::GitBranchTrackingStatus;
 
 /// Public metadata exposed to consumers — the subset of diff metadata
 /// that the git chip (prompt display, agent view footer) needs.
-#[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
 #[derive(Debug, Clone)]
 pub struct GitStatusMetadata {
     pub current_branch_name: String,
@@ -41,7 +38,6 @@ pub enum GitRepoStatusEvent {
 /// without caring whether the repository is local or on an SSH host. Only one
 /// variant is populated at a time.
 pub enum GitRepoStatusModel {
-    #[cfg(feature = "local_fs")]
     Local(ModelHandle<LocalGitRepoStatusModel>),
     Remote(ModelHandle<RemoteGitRepoStatusModel>),
 }
@@ -50,7 +46,6 @@ impl Entity for GitRepoStatusModel {
     type Event = GitRepoStatusEvent;
 }
 
-#[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
 impl GitRepoStatusModel {
     /// Re-emit a sub-model event so subscribers of the unified model observe
     /// the same `GitRepoStatusEvent`s regardless of backend.
@@ -63,7 +58,6 @@ impl GitRepoStatusModel {
     /// Mode-independent status metadata (branch names + HEAD diff stats).
     pub fn metadata<'a>(&self, ctx: &'a AppContext) -> Option<&'a GitStatusMetadata> {
         match self {
-            #[cfg(feature = "local_fs")]
             Self::Local(m) => m.as_ref(ctx).metadata(),
             Self::Remote(m) => m.as_ref(ctx).metadata(),
         }
@@ -72,14 +66,12 @@ impl GitRepoStatusModel {
     /// Force a metadata refresh (branch names, diff stats).
     pub fn refresh_metadata(&self, ctx: &mut ModelContext<Self>) {
         match self {
-            #[cfg(feature = "local_fs")]
             Self::Local(m) => m.update(ctx, |m, ctx| m.refresh_metadata(ctx)),
             Self::Remote(m) => m.update(ctx, |m, ctx| m.request_snapshot(ctx)),
         }
     }
 }
 
-#[cfg(feature = "local_fs")]
 pub(super) fn new_local_git_repo_status_model(
     repo_path: std::path::PathBuf,
     repository_model: ModelHandle<repo_metadata::Repository>,
@@ -126,7 +118,6 @@ impl GitRepoStatusModel {
         ctx: &mut ModelContext<Self>,
     ) {
         match self {
-            #[cfg(feature = "local_fs")]
             Self::Local(m) => m.update(ctx, |m, ctx| m.set_metadata_for_test(metadata, ctx)),
             Self::Remote(_) => unreachable!("remote test models are not used"),
         }

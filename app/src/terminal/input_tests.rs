@@ -60,7 +60,7 @@ use crate::terminal::writeable_pty::command_history::update_command_history;
 use crate::test_util::assert_eventually;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::warp_managed_paths_watcher::WarpManagedPathsWatcher;
-use crate::workspace::{ActiveSession, OneTimeModalModel, ToastStack, WorkspaceRegistry};
+use crate::workspace::{ActiveSession, ToastStack, WorkspaceRegistry};
 use crate::{AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandlesProvider};
 
 fn pending_ctrl_r_handoff() -> PendingShellWidgetHandoff {
@@ -414,7 +414,6 @@ pub fn initialize_app(app: &mut App) {
     }
 
     AltScreenReporting::register(app);
-    app.add_singleton_model(OneTimeModalModel::new);
     app.add_singleton_model(|_| WorkspaceRegistry::new());
     app.add_singleton_model(|_| ToastStack);
     app.add_singleton_model(PersistedWorkspace::new_for_test);
@@ -2862,7 +2861,6 @@ fn test_open_slash_command_opens_files_palette_when_entered_from_slash_menu() {
     });
 }
 
-#[cfg(feature = "local_fs")]
 #[test]
 fn test_open_slash_command_clears_buffer_on_success() {
     App::test((), |mut app| async move {
@@ -2907,7 +2905,6 @@ fn test_open_slash_command_clears_buffer_on_success() {
     });
 }
 
-#[cfg(feature = "local_fs")]
 #[test]
 fn test_open_slash_command_expands_tilde() {
     App::test((), |mut app| async move {

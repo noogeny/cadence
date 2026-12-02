@@ -4,15 +4,14 @@ use std::time::Duration;
 
 use anyhow::anyhow;
 pub use glibc::{GlibcVersion, RemoteLibc};
-use warp_core::channel::{Channel, ChannelState};
-pub const REMOTE_SERVER_ARTIFACT_VERSION_UNPINNED: &str = "unversioned";
+use warp_core::channel::ChannelState;
 
 /// State machine for the remote server install → launch → initialize flow.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RemoteServerSetupState {
     /// Checking if the binary exists on remote.
     Checking,
-    /// Downloading and installing the binary for the first time on this host.
+    /// Uploading and installing the local worker for the first time on this host.
     Installing { progress_percent: Option<u8> },
     /// Replacing an existing install with a differently-versioned binary.
     /// Rendered as "Updating..." in the UI so the user understands this
@@ -332,27 +331,9 @@ pub fn parse_uname_output(
     Ok(RemotePlatform { os, arch })
 }
 
-/// Returns the remote directory where the binary is installed, keyed by channel.
-///
-/// - stable:      `~/.warp/remote-server`
-/// - preview:     `~/.warp-preview/remote-server`
-/// - dev:         `~/.warp-dev/remote-server`
-/// - local:       `~/.warp-local/remote-server`
-/// - integration: `~/.warp-dev/remote-server`
-/// - warp-oss:    `~/.warp-oss/remote-server`
+/// Returns the remote Cadence worker directory.
 pub fn remote_server_dir() -> String {
-    let warp_dir = match ChannelState::channel() {
-        Channel::Stable => ".warp",
-        Channel::Preview => ".warp-preview",
-        Channel::Dev | Channel::Integration => ".warp-dev",
-        Channel::Local => ".warp-local",
-        Channel::Oss => {
-            // TODO(alokedesai): need to figure out how remote server works with warp-oss
-            // For now, return what Dev returns.
-            ".warp-dev"
-        }
-    };
-    format!("~/{warp_dir}/remote-server")
+    "~/.cadence/remote-server".to_owned()
 }
 
 /// Returns a short, deterministic directory name for a remote-server
@@ -460,209 +441,258 @@ pub fn daemon_pid_name() -> String {
     }
 }
 
-/// Returns the binary name, keyed by channel.
-///
-/// Matches the CLI command names: `oz` (stable), `oz-preview`, `oz-dev`.
+/// Returns the Cadence worker executable name.
 pub fn binary_name() -> &'static str {
-    ChannelState::channel().cli_command_name()
+    "cadence"
 }
 
-/// Returns the full remote binary path for the current channel and client
-/// version.
-///
-/// The path-versioning rule is keyed strictly off [`Channel`]:
-///
-/// - [`Channel::Local`] and [`Channel::Oss`] always use the bare
-///   `{binary_name}` path. For `Local` this is the slot
-///   `script/deploy_remote_server` writes to; `Oss` is treated the
-///   same way because it has no release-pinned CDN artifact and is
-///   expected to be deployed/managed locally.
-/// - Every other channel always uses `{binary_name}-{version}`, where
-///   `version` is the baked-in `GIT_RELEASE_TAG` when present and falls
-///   back to `CARGO_PKG_VERSION` otherwise. The fallback keeps the path
-///   deterministic for misconfigured `cargo run --bin {dev,preview,...}`
-///   builds; the resulting `&version=...` query is expected to 404 against
-///   `/download/cli` and surface a clean `SetupFailed` rather than silently
-///   writing to a path that doesn't follow the rule.
+/// Returns the worker path, keeping tagged builds separate from untagged local builds.
 pub fn remote_server_binary() -> String {
     let dir = remote_server_dir();
     let name = binary_name();
-    match ChannelState::channel() {
-        Channel::Local | Channel::Oss => format!("{dir}/{name}"),
-        Channel::Stable | Channel::Preview | Channel::Dev | Channel::Integration => {
-            format!("{dir}/{name}-{}", pinned_version())
-        }
+    match ChannelState::app_version() {
+        Some(version) => format!("{dir}/{name}-{}", percent_encode_identity_key(version)),
+        None => format!("{dir}/{name}"),
     }
 }
 
-/// Returns the shell command to verify the remote server binary is
-/// installed and functional by running it with `--version`.
-///
-/// Exits 0 when the binary is present, executable, and can parse its
-/// own arguments. A missing binary produces exit 127 (command not
-/// found) or 126 (not executable), and a corrupted binary will fail
-/// with a non-zero exit of its own.
+/// Checks the installed worker's native format, architecture and CLI version.
+/// Missing, incompatible or differently-versioned workers return 126 or 127.
 pub fn binary_check_command() -> String {
-    format!("{} --version", remote_server_binary())
+    let script = format!(
+        "{}\ncheck_cadence_worker {}",
+        worker_check_script(),
+        shell_path(&remote_server_binary()),
+    );
+    format!("bash -c {}", shell_quote(&script))
 }
 
-/// Returns the shell command to remove the current remote-server binary.
-///
-/// The global bundled resources directory is deliberately left in place:
-/// the next install overwrites it, and an older daemon that is still
-/// running parsed its skills at startup.
+/// Removes only the expected Cadence worker binary, leaving daemon data and older installs intact.
 pub fn remote_server_removal_command() -> String {
-    format!("rm -f {}", remote_server_binary())
+    format!("rm -f {}", shell_path(&remote_server_binary()))
 }
 
-/// Returns the version string used to pin remote-server installs on
-/// channels that take the versioned path (i.e. everything except
-/// [`Channel::Local`] and [`Channel::Oss`]). Prefers the baked-in
-/// `GIT_RELEASE_TAG` from [`ChannelState::app_version`]; falls back to
-/// `CARGO_PKG_VERSION` so the path / install URL is deterministic even on
-/// dev `cargo run` builds without a release tag. The `CARGO_PKG_VERSION`
-/// fallback is not expected to map to a real `/download/cli` artifact —
-/// it exists to produce a clean install-time failure rather than silently
-/// fall through to the unversioned (Local/Oss-only) path.
-fn pinned_version() -> &'static str {
-    ChannelState::app_version().unwrap_or(env!("CARGO_PKG_VERSION"))
-}
-
-/// Returns the version key used to identify remote-server download artifacts.
-///
-/// This must match the versioning used by [`download_tarball_url`] and
-/// [`install_script`], so versioned download URLs do not reuse stale tarballs
-/// from a previous client version.
-pub fn remote_server_artifact_version() -> &'static str {
-    match ChannelState::channel() {
-        Channel::Local | Channel::Oss => REMOTE_SERVER_ARTIFACT_VERSION_UNPINNED,
-        Channel::Stable | Channel::Preview | Channel::Dev | Channel::Integration => {
-            pinned_version()
-        }
-    }
-}
-
-/// Name of the global, version-independent resources directory inside
-/// [`remote_server_dir`], populated by the install script from the
-/// artifact's `resources/` tree (bundled skills, settings schema).
+/// Name of the optional local resources directory inside [`remote_server_dir`].
 pub const BUNDLED_RESOURCES_DIR_NAME: &str = "bundled_resources";
 
-/// Returns the global, version-independent directory where the install
-/// script places the artifact's `resources/` tree. Shell-form path
-/// (`~/...`); the daemon expands it against its own home directory.
-///
-/// Deliberately not version-scoped: the last install wins, and slight
-/// version skew between the resources and a running daemon is accepted
-/// (the daemon parses its skills once at startup).
+/// Returns the optional resources path. Worker deployment leaves this directory untouched.
 pub fn remote_server_bundled_resources_dir() -> String {
     format!("{}/{}", remote_server_dir(), BUNDLED_RESOURCES_DIR_NAME)
 }
 
-/// The install script template, loaded from a standalone `.sh` file for
-/// readability. Placeholders like `{download_base_url}` are substituted by
-/// [`install_script`].
-const INSTALL_SCRIPT_TEMPLATE: &str = include_str!("install_remote_server.sh");
+/// Maximum prefix needed for supported ELF/Mach-O headers and bounded universal tables.
+pub const WORKER_HEADER_BYTES: usize = 1032;
 
-/// Returns the install script that downloads and installs the CLI binary
-/// at the current client version.
-///
-/// The script detects the remote architecture via `uname -m`, downloads
-/// the correct Oz CLI tarball from the download URL, and installs it at
-/// the path returned by [`remote_server_binary`] so repeat invocations
-/// are idempotent. The `version_query` / `version_suffix` substitutions
-/// follow the same rule as [`remote_server_binary`]: empty on
-/// [`Channel::Local`] and [`Channel::Oss`] (so the install lands at
-/// the unversioned path used by `script/deploy_remote_server`); pinned to
-/// `&version={v}` / `-{v}` on every other channel, where `v` falls back
-/// to `CARGO_PKG_VERSION` when no release tag is baked in.
-pub fn install_script(staging_tarball_path: Option<&str>) -> String {
-    let (vq, version_suffix) = match ChannelState::channel() {
-        Channel::Local | Channel::Oss => (String::new(), String::new()),
-        Channel::Stable | Channel::Preview | Channel::Dev | Channel::Integration => {
-            let v = pinned_version();
-            (format!("&version={v}"), format!("-{v}"))
-        }
-    };
-    INSTALL_SCRIPT_TEMPLATE
-        .replace("{download_base_url}", &download_url())
-        .replace("{channel}", download_channel())
-        .replace("{install_dir}", &remote_server_dir())
-        .replace("{binary_name}", binary_name())
-        .replace("{version_query}", &vq)
-        .replace("{version_suffix}", &version_suffix)
-        .replace("{bundled_resources_dir_name}", BUNDLED_RESOURCES_DIR_NAME)
-        .replace(
-            "{no_http_client_exit_code}",
-            &NO_HTTP_CLIENT_EXIT_CODE.to_string(),
-        )
-        .replace("{staging_tarball_path}", staging_tarball_path.unwrap_or(""))
-}
+impl RemotePlatform {
+    pub fn local() -> Option<Self> {
+        let os = match std::env::consts::OS {
+            "linux" => RemoteOs::Linux,
+            "macos" => RemoteOs::MacOs,
+            _ => return None,
+        };
+        let arch = match std::env::consts::ARCH {
+            "x86_64" => RemoteArch::X86_64,
+            "aarch64" => RemoteArch::Aarch64,
+            _ => return None,
+        };
+        Some(Self { os, arch })
+    }
 
-/// Construct the download URL from the server root URL.
-///
-/// For example, given `https://app.warp.dev`, returns
-/// `https://app.warp.dev/download/cli`.
-fn download_url() -> String {
-    let base = ChannelState::server_root_url();
-    let base = base.trim_end_matches('/');
-    format!("{base}/download/cli")
-}
-
-/// Maps the client's [`Channel`] to the server's download channel parameter.
-///
-/// The server recognises `"stable"`, `"preview"`, and `"dev"`.  Local and
-/// Integration builds map to `"dev"` so they fetch dogfood artifacts.
-fn download_channel() -> &'static str {
-    match ChannelState::channel() {
-        Channel::Stable => "stable",
-        Channel::Preview => "preview",
-        Channel::Dev | Channel::Local | Channel::Integration => "dev",
-        Channel::Oss => {
-            // TODO(alokedesai): need to figure out how remote server works with warp-oss
-            // For now, return what Dev returns.
-            "dev"
+    /// Rejects wrappers, foreign-platform executables and mismatched CPU architectures.
+    pub fn matches_executable_header(&self, header: &[u8]) -> bool {
+        match self.os {
+            RemoteOs::Linux => {
+                let machine = match self.arch {
+                    RemoteArch::X86_64 => 62u16,
+                    RemoteArch::Aarch64 => 183u16,
+                };
+                header.len() >= 64
+                    && header.starts_with(b"\x7fELF\x02\x01\x01")
+                    && matches!(header[7], 0 | 3)
+                    && matches!(u16::from_le_bytes([header[16], header[17]]), 2 | 3)
+                    && u16::from_le_bytes([header[18], header[19]]) == machine
+            }
+            RemoteOs::MacOs => {
+                let cpu = match self.arch {
+                    RemoteArch::X86_64 => 0x01000007,
+                    RemoteArch::Aarch64 => 0x0100000c,
+                };
+                let Some(magic) = header.get(..4) else {
+                    return false;
+                };
+                let (big_endian, entry_size) = match magic {
+                    [0xcf, 0xfa, 0xed, 0xfe] | [0xfe, 0xed, 0xfa, 0xcf] => {
+                        let big_endian = magic[0] == 0xfe;
+                        return header.len() >= 32
+                            && header_u32(header, 4, big_endian) == Some(cpu)
+                            && header_u32(header, 12, big_endian) == Some(2);
+                    }
+                    [0xca, 0xfe, 0xba, 0xbe] => (true, 20),
+                    [0xbe, 0xba, 0xfe, 0xca] => (false, 20),
+                    [0xca, 0xfe, 0xba, 0xbf] => (true, 32),
+                    [0xbf, 0xba, 0xfe, 0xca] => (false, 32),
+                    _ => return false,
+                };
+                let Some(count @ 1..=32) = header_u32(header, 4, big_endian) else {
+                    return false;
+                };
+                let count = count as usize;
+                header.len() >= 8 + count * entry_size
+                    && (0..count).any(|index| {
+                        header_u32(header, 8 + index * entry_size, big_endian) == Some(cpu)
+                    })
+            }
         }
     }
 }
 
-/// Returns the version query string for the download URL (e.g.
-/// `"&version=v0.2026.01.01"` on release channels, empty on Local/Oss).
-fn version_query() -> String {
-    match ChannelState::channel() {
-        Channel::Local | Channel::Oss => String::new(),
-        Channel::Stable | Channel::Preview | Channel::Dev | Channel::Integration => {
-            format!("&version={}", pinned_version())
-        }
+fn header_u32(header: &[u8], offset: usize, big_endian: bool) -> Option<u32> {
+    let bytes = header.get(offset..offset + 4)?.try_into().ok()?;
+    Some(if big_endian {
+        u32::from_be_bytes(bytes)
+    } else {
+        u32::from_le_bytes(bytes)
+    })
+}
+
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn shell_path(path: &str) -> String {
+    match path.strip_prefix("~/") {
+        Some(relative) => format!("\"$HOME\"/{}", shell_quote(relative)),
+        None => shell_quote(path),
     }
 }
 
-/// Returns the full download URL for the remote server tarball,
-/// parameterized by the remote platform. Used by the SCP upload
-/// fallback to download the same artifact the shell script would fetch.
-pub fn download_tarball_url(platform: &RemotePlatform) -> String {
+/// Creates an exclusive staging directory under the Cadence worker directory.
+pub fn prepare_install_script(staging_directory: &str) -> String {
     format!(
-        "{}?package=tar&os={}&arch={}&channel={}{}",
-        download_url(),
-        platform.os.as_str(),
-        platform.arch.as_str(),
-        download_channel(),
-        version_query(),
+        "set -eu\nmkdir -p {}\nmkdir -m 700 {}\n",
+        shell_path(&remote_server_dir()),
+        shell_path(staging_directory),
     )
 }
 
-/// Exit code the install script uses when neither curl nor wget is
-/// available on the remote host. The Rust side matches on this to
-/// trigger the SCP upload fallback.
-pub const NO_HTTP_CLIENT_EXIT_CODE: i32 = 3;
+/// Cleans only this upload's staging file and empty directory.
+pub fn cleanup_install_script(staging_binary: &str) -> String {
+    format!(
+        "staging_binary={}\nrm -f \"$staging_binary\"\nrmdir \"${{staging_binary%/*}}\" 2>/dev/null || true\n",
+        shell_path(staging_binary),
+    )
+}
 
-/// Timeout for the binary existence check.
+/// Verifies a pre-uploaded worker before atomically replacing the expected Cadence binary.
+pub fn install_script(staging_binary: &str, platform: &RemotePlatform) -> String {
+    let kernel = match platform.os {
+        RemoteOs::Linux => "Linux",
+        RemoteOs::MacOs => "Darwin",
+    };
+    let architectures = match platform.arch {
+        RemoteArch::X86_64 => "x86_64|amd64",
+        RemoteArch::Aarch64 => "aarch64|arm64",
+    };
+    format!(
+        "set -eu\nstaging_binary={}\n\
+         cleanup() {{ rm -f \"$staging_binary\" 2>/dev/null || true; rmdir \"${{staging_binary%/*}}\" 2>/dev/null || true; }}\n\
+         trap cleanup EXIT\n\
+         case \"$(uname -s)\" in {kernel}) ;; *) echo 'Remote OS changed during Cadence deployment' >&2; exit 2 ;; esac\n\
+         case \"$(uname -m)\" in {architectures}) ;; *) echo 'Remote architecture changed during Cadence deployment' >&2; exit 2 ;; esac\n\
+         chmod 700 \"$staging_binary\"\n{}\n\
+         check_cadence_worker \"$staging_binary\" || {{ code=$?; echo 'Cadence worker validation failed' >&2; exit \"$code\"; }}\n\
+         mv \"$staging_binary\" {}\n",
+        shell_path(staging_binary),
+        worker_check_script(),
+        shell_path(&remote_server_binary()),
+    )
+}
+
+fn worker_check_script() -> String {
+    const SCRIPT: &str = r#"check_cadence_worker() {
+    local binary="$1" kernel architecture header cpu expected_cpu magic count stride index offset version
+    [ -f "$binary" ] || return 127
+    [ -x "$binary" ] || return 126
+    kernel=$(uname -s) || return 126
+    architecture=$(uname -m) || return 126
+    case "$architecture" in
+        x86_64|amd64) architecture=x86_64 ;;
+        aarch64|arm64) architecture=aarch64 ;;
+        *) echo 'Unsupported Cadence worker architecture' >&2; return 126 ;;
+    esac
+    header=$(od -An -tx1 -N1032 "$binary" | tr -d ' \n') || return 126
+    case "$kernel" in
+        Linux)
+            [ "${#header}" -ge 128 ] || return 126
+            case "$header" in 7f454c46020101*) ;; *) return 126 ;; esac
+            case "${header:14:2}" in 00|03) ;; *) return 126 ;; esac
+            case "${header:32:4}" in 0200|0300) ;; *) return 126 ;; esac
+            case "$architecture:${header:36:4}" in x86_64:3e00|aarch64:b700) ;; *) return 126 ;; esac
+            ;;
+        Darwin)
+            magic=${header:0:8}
+            case "$magic" in
+                cffaedfe|feedfacf)
+                    [ "${#header}" -ge 64 ] || return 126
+                    case "$magic:$architecture:${header:8:8}:${header:24:8}" in
+                        cffaedfe:x86_64:07000001:02000000|cffaedfe:aarch64:0c000001:02000000|feedfacf:x86_64:01000007:00000002|feedfacf:aarch64:0100000c:00000002) ;;
+                        *) return 126 ;;
+                    esac
+                    ;;
+                cafebabe|cafebabf|bebafeca|bfbafeca)
+                    count=${header:8:8}
+                    case "$magic" in
+                        cafebabe|cafebabf)
+                            case "$architecture" in x86_64) expected_cpu=01000007 ;; aarch64) expected_cpu=0100000c ;; esac
+                            ;;
+                        *)
+                            count=${count:6:2}${count:4:2}${count:2:2}${count:0:2}
+                            case "$architecture" in x86_64) expected_cpu=07000001 ;; aarch64) expected_cpu=0c000001 ;; esac
+                            ;;
+                    esac
+                    [ "${#count}" -eq 8 ] || return 126
+                    count=$((16#$count))
+                    [ "$count" -ge 1 ] && [ "$count" -le 32 ] || return 126
+                    case "$magic" in cafebabf|bfbafeca) stride=64 ;; *) stride=40 ;; esac
+                    [ "${#header}" -ge "$((16 + count * stride))" ] || return 126
+                    cpu=
+                    for ((index=0; index<count; index++)); do
+                        offset=$((16 + index * stride))
+                        if [ "${header:offset:8}" = "$expected_cpu" ]; then cpu=matched; break; fi
+                    done
+                    [ "$cpu" = matched ] || return 126
+                    ;;
+                *) return 126 ;;
+            esac
+            ;;
+        *) echo 'Unsupported Cadence worker OS' >&2; return 126 ;;
+    esac
+    version=$("$binary" --version) || return 126
+    case "$version" in
+        __VERSION_UPPER__|__VERSION_LOWER__) ;;
+        *) printf 'Cadence worker version mismatch: %s\n' "$version" >&2; return 127 ;;
+    esac
+    printf '%s\n' "$version"
+}"#;
+    let version = ChannelState::app_version().unwrap_or("<unknown>");
+    SCRIPT
+        .replace(
+            "__VERSION_UPPER__",
+            &shell_quote(&format!("Cadence {version}")),
+        )
+        .replace(
+            "__VERSION_LOWER__",
+            &shell_quote(&format!("cadence {version}")),
+        )
+}
+
+/// Timeout for platform and installed-worker checks.
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// Timeout for the install script (curl/wget path).
+/// Timeout for the remote staging verification and atomic install.
 pub const INSTALL_TIMEOUT: Duration = Duration::from_secs(180);
-
-/// Timeout for the SCP upload fallback path (local download + SCP +
-/// extraction). Higher than [`INSTALL_TIMEOUT`] because SCP transfers
-/// the tarball over the user's SSH link, which is typically slower than
-/// the remote host's direct internet connection.
+/// Overall timeout for local selection, SCP upload, install and final verification.
 pub const SCP_INSTALL_TIMEOUT: Duration = Duration::from_secs(240);
+
+#[cfg(test)]
+#[path = "setup_tests.rs"]
+mod tests;

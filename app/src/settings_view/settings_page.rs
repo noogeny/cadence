@@ -29,11 +29,9 @@ use super::appearance_page::AppearanceSettingsPageView;
 use super::code_editor_review_page::EditorAndCodeReviewPageView;
 use super::features_page::FeaturesPageView;
 use super::keybindings::KeybindingsView;
-
 use super::scripting_page::ScriptingSettingsPageView;
 use super::warpify_page::WarpifyPageView;
 use crate::appearance::Appearance;
-
 use crate::themes::theme::Fill;
 use crate::ui_components::blended_colors;
 use crate::ui_components::icons::Icon;
@@ -234,7 +232,6 @@ pub fn render_sub_header_with_description(
     .finish()
 }
 
-#[cfg_attr(target_family = "wasm", allow(unused))]
 pub fn render_sub_sub_header(
     appearance: &Appearance,
     text_name: impl Into<Cow<'static, str>>,

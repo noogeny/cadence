@@ -17,7 +17,6 @@ pub(crate) mod docker_sandbox;
 mod link_detection;
 mod open_in_warp;
 mod pane_impl;
-#[cfg(not(target_family = "wasm"))]
 pub(crate) mod plugin_instructions_block;
 pub mod rich_content;
 mod shell_terminated_banner;
@@ -74,9 +73,7 @@ use markdown_parser::FormattedTextFragment;
 use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
 use regex::Regex;
-#[cfg(not(target_family = "wasm"))]
-use repo_metadata::repositories::DetectedRepositories;
-use repo_metadata::repositories::RepoDetectionSource;
+use repo_metadata::repositories::{DetectedRepositories, RepoDetectionSource};
 use serde::Serialize;
 use settings::{Setting, ToggleableSetting};
 use ssh_file_upload::{FileUpload, FileUploadEvent};
@@ -91,9 +88,7 @@ use warp_core::user_preferences::GetUserPreferences as _;
 use warp_errors::{report_error, report_if_error};
 use warp_terminal::event::ExitReason;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
-#[cfg(feature = "local_fs")]
-use warp_util::path::LineAndColumnArg;
-use warp_util::path::ShellFamily;
+use warp_util::path::{LineAndColumnArg, ShellFamily};
 use warpui::accessibility::{AccessibilityContent, ActionAccessibilityContent, WarpA11yRole};
 use warpui::assets::asset_cache::{AssetCache, AssetCacheEvent};
 use warpui::r#async::{SpawnedFutureHandle, Timer};
@@ -153,12 +148,10 @@ use crate::banner::{
     Banner, BannerAction, BannerEvent, BannerState, BannerTextButton, BannerTextContent,
     DismissalType,
 };
-#[cfg(feature = "local_fs")]
 use crate::code::editor_management::CodeSource;
 use crate::code_review::comments::{
     AgentReviewCommentBatch, AttachedReviewComment, PendingImportedReviewComment,
 };
-#[cfg(feature = "local_fs")]
 use crate::code_review::context::DiffSetHunk;
 use crate::code_review::diff_state::{DiffMode, GitDeltaPreference};
 use crate::code_review::git_repo_model::{GitRepoModels, GitRepoStatusModel, GitStatusMetadata};
@@ -175,7 +168,6 @@ use crate::pane_group::{
     CodeReviewPanelArg, PaneConfiguration, PaneEvent, PaneGroupAction, SplitPaneState,
     TerminalViewResources,
 };
-#[cfg(feature = "local_fs")]
 use crate::persisted_workspace::PersistedWorkspace;
 use crate::persistence::{self, FinishedCommandMetadata};
 use crate::projects::ProjectManagementModel;
@@ -184,7 +176,6 @@ use crate::resource_center::{
     Tip, TipHint, TipsCompleted, mark_feature_used_and_write_to_user_defaults,
 };
 use crate::session_management::{CommandContext, SessionNavigationPromptElements};
-#[cfg(feature = "local_fs")]
 use crate::settings::import::model::ImportedConfigModel;
 use crate::settings::import::view::{SettingsImportEvent, SettingsImportView};
 use crate::settings::{
@@ -220,7 +211,6 @@ use crate::terminal::cli_agent_sessions::event::{
     CLIAgentEventType, parse_event,
 };
 use crate::terminal::cli_agent_sessions::listener::{CLIAgentSessionListener, is_agent_supported};
-#[cfg(not(target_family = "wasm"))]
 use crate::terminal::cli_agent_sessions::plugin_manager::{PluginModalKind, plugin_manager_for};
 use crate::terminal::cli_agent_sessions::{
     CLIAgentSession, CLIAgentSessionContext, CLIAgentSessionStatus, CLIAgentSessionsModel,
@@ -320,9 +310,8 @@ use crate::util::bindings::{
 };
 use crate::util::clipboard::clipboard_content_with_escaped_paths;
 use crate::util::color::darken;
-#[cfg(feature = "local_fs")]
-use crate::util::file::external_editor::{EditorSettings, settings::EditorLayout};
-#[cfg(feature = "local_fs")]
+use crate::util::file::external_editor::EditorSettings;
+use crate::util::file::external_editor::settings::EditorLayout;
 use crate::util::openable_file_type::{
     FileTarget, renders_in_warp_notebook_viewer, resolve_file_target,
 };
@@ -330,9 +319,7 @@ use crate::util::repo_detection::{RepoDetectionSessionType, detect_possible_git_
 use crate::view_components::find::{Event as FindEvent, Find, FindDirection, FindWithinBlockState};
 use crate::view_components::{DismissibleToast, ToastFlavor};
 use crate::workspace::sync_inputs::SyncedInputState;
-use crate::workspace::{
-    CommandSearchOptions, OneTimeModalModel, ToastStack, WorkspaceAction, WorkspaceRegistry,
-};
+use crate::workspace::{CommandSearchOptions, ToastStack, WorkspaceAction, WorkspaceRegistry};
 use crate::{ActiveSession as WindowActiveSession, safe_warn};
 
 lazy_static! {
@@ -1205,12 +1192,10 @@ pub enum Event {
         /// The session that the file belongs to.
         session: Arc<Session>,
     },
-    #[cfg(feature = "local_fs")]
     OpenCodeInWarp {
         source: CodeSource,
         layout: EditorLayout,
     },
-    #[cfg(feature = "local_fs")]
     PreviewCodeInWarp {
         source: CodeSource,
     },
@@ -1290,20 +1275,17 @@ pub enum Event {
     OpenFilesPalette {
         source: PaletteSource,
     },
-    #[cfg(feature = "local_fs")]
     OpenFileWithTarget {
         path: PathBuf,
         target: FileTarget,
         line_col: Option<LineAndColumnArg>,
     },
     /// Emitted when a file in the file tree is renamed.
-    #[cfg(feature = "local_fs")]
     FileRenamed {
         old_path: PathBuf,
         new_path: PathBuf,
     },
     /// Emitted when a file in the file tree is deleted.
-    #[cfg(feature = "local_fs")]
     FileDeleted {
         path: PathBuf,
     },
@@ -1313,7 +1295,6 @@ pub enum Event {
         force_open: bool,
     },
     SlowBootstrap,
-    #[cfg(not(target_family = "wasm"))]
     OpenPluginInstructionsPane(CLIAgent, PluginModalKind),
     ShowToast {
         message: String,
@@ -1471,9 +1452,7 @@ struct TerminalViewMouseStates {
     toggle_secrets_tooltip: MouseStateHandle,
     copy_secrets_tooltip: MouseStateHandle,
 
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
     open_in_warp_tooltip: MouseStateHandle,
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
     show_in_file_explorer_tooltip: MouseStateHandle,
     jump_to_bottom_of_block_button: MouseStateHandle,
 }
@@ -1680,7 +1659,6 @@ pub struct TerminalView {
     /// Set of block indexes that are bookmarked, including the mouse states for their indicators
     bookmarked_blocks: HashMap<BlockIndex, MouseStateHandle>,
 
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
     file_link_scanning_join_handle: Option<JoinHandle<()>>,
 
     last_focus_ts: Option<NaiveDateTime>,
@@ -2659,9 +2637,6 @@ impl TerminalView {
                     }
                     RemoteServerManagerEvent::SessionReconnected { .. } => {}
                     RemoteServerManagerEvent::HostDisconnected { host_id } => {
-                        #[cfg(target_family = "wasm")]
-                        let _ = host_id;
-                        #[cfg(not(target_family = "wasm"))]
                         DetectedRepositories::handle(ctx).update(ctx, |repos, _| {
                             repos.remove_roots_for_host(host_id);
                         });
@@ -2864,7 +2839,6 @@ impl TerminalView {
     /// These commands don't touch `.git/` so the filesystem watcher won't
     /// catch them; we refresh explicitly while a PR-info subscription is
     /// active for this terminal.
-    #[cfg(feature = "local_fs")]
     fn refresh_pr_info_after_gh_or_gt_command(&mut self, ctx: &mut ViewContext<Self>) {
         // Ensure we have a subscription to the per-repo status model and the
         // per-repo PR-info model. `should_subscribe_to_git_status` already
@@ -2971,7 +2945,6 @@ impl TerminalView {
                     ctx.emit(event_constructor(arg));
                 } else {
                     // Check if repo has uncommitted changes via the per-repo sub-model.
-                    #[cfg(feature = "local_fs")]
                     {
                         let is_dirty = self
                             .git_status_metadata(ctx)
@@ -4301,11 +4274,6 @@ impl TerminalView {
         trigger: NotificationsTrigger,
         ctx: &mut ViewContext<Self>,
     ) {
-        // Desktop notifications discovery isn't meaningful on the web surface.
-        if cfg!(target_family = "wasm") {
-            return;
-        }
-
         // Don't show if the user has dismissed the banner in this session.
         if matches!(
             self.inline_banners_state.notifications_discovery_banner,
@@ -4555,7 +4523,6 @@ impl TerminalView {
     fn refresh_warp_prompt(&mut self, ctx: &mut ViewContext<Self>) {
         // Ask the per-repo sub-model to re-fetch metadata so the chip values
         // reflect the latest git state (branch, diff stats, etc.).
-        #[cfg(feature = "local_fs")]
         if let Some(handle) = &self.git_repo_status {
             handle.update(ctx, |model, ctx| {
                 model.refresh_metadata(ctx);
@@ -4875,7 +4842,6 @@ impl TerminalView {
 
                             match &repo_path_opt {
                                 Some(LocalOrRemotePath::Remote(remote_path)) => {
-                                    #[cfg(not(target_family = "wasm"))]
                                     DetectedRepositories::handle(ctx).update(ctx, |repos, _| {
                                         repos.register_remote_repo_root(remote_path.clone());
                                     });
@@ -4902,53 +4868,43 @@ impl TerminalView {
                                     }
                                 }
                                 Some(LocalOrRemotePath::Local(repo_path)) => {
-                                    #[cfg(feature = "local_fs")]
-                                    {
-                                        let Some(active_directory) =
-                                            me.active_session_path_if_local(ctx)
-                                        else {
-                                            me.clear_git_repo_status(ctx);
-                                            return;
-                                        };
+                                    let Some(active_directory) =
+                                        me.active_session_path_if_local(ctx)
+                                    else {
+                                        me.clear_git_repo_status(ctx);
+                                        return;
+                                    };
 
-                                        let Ok(active_directory) =
-                                            CanonicalizedPath::try_from(active_directory)
-                                        else {
-                                            return;
-                                        };
+                                    let Ok(active_directory) =
+                                        CanonicalizedPath::try_from(active_directory)
+                                    else {
+                                        return;
+                                    };
 
-                                        let is_ancestor = active_directory
-                                            .as_path_buf()
-                                            .ancestors()
-                                            .any(|ancestor| ancestor == repo_path.as_path());
-                                        if !is_ancestor {
-                                            return;
-                                        }
-
-                                        PersistedWorkspace::handle(ctx).update(
-                                            ctx,
-                                            |manager, _| {
-                                                manager.navigated_to_path(
-                                                    active_directory.as_path_buf(),
-                                                );
-                                            },
-                                        );
-
-                                        if old_repo_path.as_ref().and_then(|p| p.to_local_path())
-                                            != Some(repo_path.as_path())
-                                        {
-                                            me.clear_git_repo_status_subscription(ctx);
-                                            me.update_git_status_subscription(ctx);
-                                        }
-
-                                        me.input.update(ctx, |input, ctx| {
-                                            input.update_repo_path(Some(repo_path.clone()), ctx);
-                                        });
-
-                                        me.start_lsp_server_in_active_pwd(ctx);
+                                    let is_ancestor = active_directory
+                                        .as_path_buf()
+                                        .ancestors()
+                                        .any(|ancestor| ancestor == repo_path.as_path());
+                                    if !is_ancestor {
+                                        return;
                                     }
-                                    #[cfg(not(feature = "local_fs"))]
-                                    let _ = repo_path;
+
+                                    PersistedWorkspace::handle(ctx).update(ctx, |manager, _| {
+                                        manager.navigated_to_path(active_directory.as_path_buf());
+                                    });
+
+                                    if old_repo_path.as_ref().and_then(|p| p.to_local_path())
+                                        != Some(repo_path.as_path())
+                                    {
+                                        me.clear_git_repo_status_subscription(ctx);
+                                        me.update_git_status_subscription(ctx);
+                                    }
+
+                                    me.input.update(ctx, |input, ctx| {
+                                        input.update_repo_path(Some(repo_path.clone()), ctx);
+                                    });
+
+                                    me.start_lsp_server_in_active_pwd(ctx);
                                 }
                                 None => {
                                     me.clear_git_repo_status(ctx);
@@ -5421,7 +5377,6 @@ impl TerminalView {
 
                     // If the completed command was a `gh` or `gt` invocation, eagerly refresh PR
                     // info since these don't touch .git/ and won't be caught by the filesystem watcher.
-                    #[cfg(feature = "local_fs")]
                     if (FeatureFlag::GitOperationsInCodeReview.is_enabled()
                         || FeatureFlag::GithubPrPromptChip.is_enabled())
                         && match &block_type {
@@ -5637,7 +5592,6 @@ impl TerminalView {
             }
 
             ModelEvent::TerminalModeSwapped(mode) => {
-                #[cfg(feature = "local_tty")]
                 {
                     let active_command = self
                         .model
@@ -5851,7 +5805,6 @@ impl TerminalView {
                 // that child via `kill_on_drop`, which closes the
                 // multiplexed channel on the ControlMaster so the foreground
                 // ssh can exit cleanly instead of hanging.
-                #[cfg(not(target_family = "wasm"))]
                 if FeatureFlag::SshRemoteServer.is_enabled() {
                     use crate::remote_server::manager::RemoteServerManager;
                     RemoteServerManager::handle(ctx).update(
@@ -5863,8 +5816,6 @@ impl TerminalView {
                 }
                 // The remote-server manager only exists on non-wasm targets,
                 // so this handler is a no-op on wasm.
-                #[cfg(target_family = "wasm")]
-                let _ = session_id;
             }
             // Handled by RemoteServerController via model subscription.
             ModelEvent::SshInitShell { .. } => {}
@@ -6315,7 +6266,6 @@ impl TerminalView {
         agent: CLIAgent,
         ctx: &mut ViewContext<Self>,
     ) {
-        #[cfg(not(target_family = "wasm"))]
         let plugin_version = if matches!(agent, CLIAgent::Codex) {
             // We use the lack of a plugin version for codex to differentiate between
             // OSC 9 notification fallback and real plugin.
@@ -6326,8 +6276,6 @@ impl TerminalView {
             // so the update chip doesn't flash before the user runs /reload-plugins.
             plugin_manager_for(agent).map(|m| m.minimum_plugin_version().to_owned())
         };
-        #[cfg(target_family = "wasm")]
-        let plugin_version = None;
         let notification = CLIAgentEvent {
             source: CLIAgentEventSource::RichPlugin,
             v: 1,
@@ -6588,7 +6536,6 @@ impl TerminalView {
         vi_mode_in_plugins || vi_mode_in_opts
     }
 
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
     fn get_ps1_grid_info(&mut self) -> Option<(BlockGrid, SizeInfo)> {
         let model = self.model.lock();
 
@@ -6598,7 +6545,6 @@ impl TerminalView {
             .zip(Some(*model.block_list().size()))
     }
 
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
     fn add_settings_import_block(&mut self, ctx: &mut ViewContext<Self>) {
         self.block_onboarding_active = true;
         let current_block_view_handle = ctx.add_typed_action_view(SettingsImportView::new);
@@ -6637,7 +6583,6 @@ impl TerminalView {
         );
     }
 
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
     fn add_prompt_block(&mut self, ctx: &mut ViewContext<Self>) {
         let ps1_grid_info = self.get_ps1_grid_info();
         let current_block_view_handle =
@@ -6729,7 +6674,6 @@ impl TerminalView {
     // padding that the alt-screen doesn't. So we do this to avoid a race condition between
     // (1) resizing right after swapping terminal modes, and
     // (2) the alt-screen app registering its resize handler
-    #[cfg(feature = "local_tty")]
     fn resize_alt_screen_redundantly(&mut self, ctx: &mut ViewContext<Self>) {
         use futures_lite::StreamExt;
 
@@ -6894,7 +6838,6 @@ impl TerminalView {
         }
     }
 
-    #[cfg(not(target_family = "wasm"))]
     pub(crate) fn remove_plugin_instructions_block(
         &mut self,
         block_handle: ViewHandle<plugin_instructions_block::PluginInstructionsBlock>,
@@ -7796,7 +7739,6 @@ impl TerminalView {
                             })
                             .unwrap_or_default()
                     }
-                    #[cfg(feature = "local_fs")]
                     GridHighlightedLink::File(file_link) => {
                         let path = file_link.get_inner().absolute_path();
                         let show_in_file_explorer_menu_item_label = if cfg!(target_os = "macos") {
@@ -8956,7 +8898,6 @@ impl TerminalView {
         }
     }
 
-    #[cfg(feature = "local_fs")]
     fn open_file_path(
         &mut self,
         path: PathBuf,
@@ -8975,7 +8916,6 @@ impl TerminalView {
         });
     }
 
-    #[cfg(feature = "local_fs")]
     fn open_code_in_warp(
         &mut self,
         source: CodeSource,
@@ -8984,7 +8924,6 @@ impl TerminalView {
     ) {
         ctx.emit(Event::OpenCodeInWarp { source, layout });
     }
-    #[cfg(feature = "local_fs")]
     fn open_file_path_with_target(
         &mut self,
         path: PathBuf,
@@ -9006,7 +8945,6 @@ impl TerminalView {
         };
 
         match link {
-            #[cfg(feature = "local_fs")]
             GridHighlightedLink::File(link) if link.contains(position) => {
                 let link = link.get_inner();
                 if let Some(path) = link.absolute_path() {
@@ -10028,10 +9966,6 @@ impl TerminalView {
             return;
         }
 
-        if OneTimeModalModel::as_ref(ctx).is_any_modal_open() {
-            return;
-        }
-
         // If the onboarding callout is active, it should win focus so that its displayed
         // keybindings (enter/delete) actually work.
         if self.focus_onboarding_callout_if_active(ctx) {
@@ -10454,7 +10388,6 @@ impl TerminalView {
             InputEvent::OpenSettings(section) => {
                 ctx.emit(Event::OpenSettings(*section));
             }
-            #[cfg(feature = "local_fs")]
             InputEvent::OpenCodeInWarp { source, layout } => {
                 ctx.emit(Event::OpenCodeInWarp {
                     source: source.clone(),
@@ -10481,7 +10414,6 @@ impl TerminalView {
             InputEvent::RegisterPluginListener(agent) => {
                 self.register_cli_agent_listener_without_session_start_event(*agent, ctx);
             }
-            #[cfg(not(target_family = "wasm"))]
             InputEvent::OpenPluginInstructionsPane(agent, kind) => {
                 ctx.emit(Event::OpenPluginInstructionsPane(*agent, *kind));
             }
@@ -11230,7 +11162,6 @@ impl TerminalView {
     }
 
     /// Sends diff file context hunks to a running CLI agent.
-    #[cfg(feature = "local_fs")]
     pub fn send_diff_context_to_cli_agent(
         &mut self,
         file_diffs: &HashMap<String, Vec<DiffSetHunk>>,
@@ -13027,7 +12958,6 @@ impl TerminalView {
     }
 
     /// Starts all enabled LSP servers for the current working directory.
-    #[cfg(feature = "local_fs")]
     fn start_lsp_server_in_active_pwd(&self, ctx: &mut ViewContext<Self>) {
         use crate::persisted_workspace::LspTask;
 
@@ -13083,7 +13013,6 @@ impl TerminalSurface for TerminalView {
         self.complete_shell_replacement(request_id, result, ctx);
     }
 
-    #[cfg(feature = "local_tty")]
     fn on_shell_determined(&mut self, ctx: &mut ViewContext<Self>) {
         // Start a timer for the initial session bootstrapping, so that we can log and show a
         // banner to the user if the bootstrapping takes too long
@@ -13111,7 +13040,6 @@ impl TerminalSurface for TerminalView {
         });
     }
 
-    #[cfg(feature = "local_tty")]
     fn on_pty_spawn_failed(&mut self, error: anyhow::Error, ctx: &mut ViewContext<Self>) {
         self.pty_spawn_failed = true;
         // Emit before the banner so the terminal driver can cancel its
@@ -13418,7 +13346,6 @@ impl TypedActionView for TerminalView {
             | SetMarkedText { .. }
             | ClearMarkedText
             | StartLspServer => ActionAccessibilityContent::from_debug(),
-            #[cfg(feature = "local_fs")]
             OpenCodeInWarp { .. } => ActionAccessibilityContent::from_debug(),
             OpenInWarpBanner(action) => self.open_in_warp_banner_accessibility_content(*action),
             PickRepoToOpen => Custom(AccessibilityContent::new_without_help(
@@ -13654,7 +13581,6 @@ impl TypedActionView for TerminalView {
             OpenFileInWarp(path) => {
                 self.open_file_in_warp(path.clone(), ctx);
             }
-            #[cfg(feature = "local_fs")]
             OpenCodeInWarp {
                 path,
                 layout,
@@ -13698,10 +13624,7 @@ impl TypedActionView for TerminalView {
             }
             VimModeBanner(action) => self.handle_vim_banner_action(*action, ctx),
             ImportSettings => {
-                #[cfg(feature = "local_fs")]
-                {
-                    self.add_settings_import_block(ctx);
-                }
+                self.add_settings_import_block(ctx);
             }
             ToggleBlockFilterOnSelectedOrLastBlock => {
                 self.toggle_block_filter_on_selected_or_last_block(ctx);
@@ -13770,51 +13693,34 @@ impl TypedActionView for TerminalView {
                 }
             }
             OpenEditSkillPane { skill_reference } => {
-                #[cfg(feature = "local_fs")]
-                {
-                    use ai::skills::SkillReference;
+                use crate::skills::core::SkillReference;
 
-                    match skill_reference {
-                        SkillReference::Path(path) => {
-                            ctx.emit(Event::OpenCodeInWarp {
-                                source: CodeSource::Skill {
-                                    reference: skill_reference.clone(),
-                                    location: path.clone(),
-                                },
-                                layout:
-                                    *crate::util::file::external_editor::EditorSettings::as_ref(ctx)
-                                        .open_file_layout
-                                        .value(),
-                            });
-                        }
-                        SkillReference::BundledSkillId(_) => {
-                            let window_id = ctx.window_id();
-                            ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                                toast_stack.add_ephemeral_toast(
-                                    DismissibleToast::error(
-                                        "Bundled skills cannot be edited".to_string(),
-                                    ),
-                                    window_id,
-                                    ctx,
-                                );
-                            });
-                        }
+                match skill_reference {
+                    SkillReference::Path(path) => {
+                        ctx.emit(Event::OpenCodeInWarp {
+                            source: CodeSource::Skill {
+                                reference: skill_reference.clone(),
+                                location: path.clone(),
+                            },
+                            layout: *crate::util::file::external_editor::EditorSettings::as_ref(
+                                ctx,
+                            )
+                            .open_file_layout
+                            .value(),
+                        });
                     }
-                }
-
-                #[cfg(not(feature = "local_fs"))]
-                {
-                    let _ = skill_reference;
-                    let window_id = ctx.window_id();
-                    ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                        toast_stack.add_ephemeral_toast(
-                            DismissibleToast::error(
-                                "Editing skills is not supported in this build".to_string(),
-                            ),
-                            window_id,
-                            ctx,
-                        );
-                    });
+                    SkillReference::BundledSkillId(_) => {
+                        let window_id = ctx.window_id();
+                        ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
+                            toast_stack.add_ephemeral_toast(
+                                DismissibleToast::error(
+                                    "Bundled skills cannot be edited".to_string(),
+                                ),
+                                window_id,
+                                ctx,
+                            );
+                        });
+                    }
                 }
             }
             PickRepoToOpen => {
@@ -13835,7 +13741,6 @@ impl TypedActionView for TerminalView {
                 ctx.notify();
             }
             StartLspServer => {
-                #[cfg(feature = "local_fs")]
                 self.start_lsp_server_in_active_pwd(ctx);
             }
             OpenInlineHistoryMenu => {
@@ -14278,7 +14183,6 @@ impl View for TerminalView {
             context.set.insert("InsideRepository");
         }
 
-        #[cfg(feature = "local_fs")]
         {
             let imported_config_model = ImportedConfigModel::as_ref(app);
             if !imported_config_model.finished_searching_for_settings()

@@ -1,16 +1,12 @@
 use std::path::PathBuf;
 
-use markdown_parser::{
-    FormattedText, FormattedTextFragment, FormattedTextLine, FormattedTextStyles, Hyperlink,
-};
 use pathfinder_color::ColorU;
 use settings::Setting;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::phenomenon::PhenomenonStyle;
 use warpui::elements::{
     Align, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty, Flex,
-    FormattedTextElement, MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement, Radius,
-    Text,
+    MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement, Radius, Text,
 };
 use warpui::fonts::{Properties, Weight};
 use warpui::geometry::vector::Vector2F;
@@ -461,37 +457,13 @@ impl HoaOnboardingFlow {
         .with_style(Properties::default().weight(Weight::Bold))
         .finish();
 
-        // Build the description with an inline "Learn more" hyperlink.
-        let learn_more_fragment = FormattedTextFragment {
-            text: "Learn more".into(),
-            styles: FormattedTextStyles {
-                underline: true,
-                hyperlink: Some(Hyperlink::Url(
-                    "https://docs.warp.dev/agents/capabilities/agent-notifications".into(),
-                )),
-                ..Default::default()
-            },
-        };
-
-        let formatted = FormattedText::new([FormattedTextLine::Line(vec![
-            FormattedTextFragment::plain_text(
-                "Cadence pipes through notifications from any CLI coding agent into a unified notification center that works across all coding agents and harnesses. ",
-            ),
-            learn_more_fragment,
-        ])]);
-
-        let description = FormattedTextElement::new(
-            formatted,
+        let description = Text::new(
+            "Cadence pipes through notifications from any CLI coding agent into a unified notification center that works across all coding agents and harnesses.",
+            appearance.ui_font_family(),
             14.,
-            appearance.ui_font_family(),
-            appearance.ui_font_family(),
-            callout_body_color(appearance),
-            Default::default(),
         )
+        .with_color(callout_body_color(appearance))
         .with_line_height_ratio(1.2)
-        .register_default_click_handlers(|link, _ctx, app| {
-            app.open_url(&link.url);
-        })
         .finish();
 
         let body_content = Flex::column()

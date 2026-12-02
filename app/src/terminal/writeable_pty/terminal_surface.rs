@@ -23,8 +23,6 @@ use crate::terminal::{ShellLaunchData, SizeUpdate};
 /// resizing, command execution, and native shell completions.
 pub enum PtyIntent {
     CtrlD,
-    #[cfg(not(target_family = "wasm"))]
-    Interrupt,
     ShutdownPty,
     WriteBytes(Cow<'static, [u8]>),
     Resize(SizeUpdate),
@@ -45,13 +43,11 @@ pub trait PtyIntentEvent {
 /// A terminal frontend surface driven by `TerminalManager`.
 ///
 /// Each surface defines how its own event type collapses into a PTY/session intent.
-/// This is bounded by [`Entity`] instead of [`View`](warpui::View) so the same
-/// manager can drive both GUI views and TUI views.
+/// Each event is projected into a PTY intent at the session boundary.
 pub trait TerminalSurface: Entity + 'static
 where
     <Self as Entity>::Event: PtyIntentEvent,
 {
-    #[cfg_attr(target_family = "wasm", allow(dead_code))]
     fn on_shell_replaced(
         &mut self,
         _request_id: Uuid,
@@ -75,7 +71,6 @@ where
 
     /// Called once the shell starter has been determined and the PTY event loop
     /// has started, so the surface can react to shell launch metadata.
-    #[cfg(feature = "local_tty")]
     fn on_shell_determined(&mut self, _ctx: &mut ViewContext<Self>) {}
 
     /// Called when the active shell launch data is updated (e.g. shell indicator metadata).
@@ -87,7 +82,6 @@ where
     }
 
     /// Called when the PTY fails to spawn so the surface can surface the error.
-    #[cfg(feature = "local_tty")]
     fn on_pty_spawn_failed(&mut self, error: anyhow::Error, ctx: &mut ViewContext<Self>);
 
     /// Called when termios indicates a likely password prompt is blocking the active block.

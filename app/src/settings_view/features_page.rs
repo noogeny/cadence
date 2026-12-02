@@ -30,14 +30,12 @@ use {
 };
 
 use super::keybindings::KeyBindingModifyingState;
-#[cfg(feature = "local_tty")]
-use super::settings_page::render_sub_sub_header;
 use super::settings_page::{
     AdditionalInfo, CONTENT_FONT_SIZE, Category, HEADER_PADDING, LocalOnlyIconState, MatchData,
     PageType, SettingsPageMeta, SettingsPageViewHandle, SettingsWidget,
     TOGGLE_BUTTON_RIGHT_PADDING, ToggleState, add_setting, build_reset_button,
     build_toggle_element, render_body_item, render_body_item_label, render_dropdown_item,
-    render_dropdown_item_label,
+    render_dropdown_item_label, render_sub_sub_header,
 };
 use super::{
     DisplayCount, SettingsAction, SettingsSection, ToggleSettingActionPair, features, flags,
@@ -198,7 +196,7 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
                 .is_supported_on_current_platform(),
         ),
         ToggleSettingActionPair::new(
-            "warp completions",
+            "Cadence completions",
             builder(SettingsAction::FeaturesPageToggle(
                 FeaturesPageAction::ToggleWarpCompletions,
             )),
@@ -727,7 +725,6 @@ pub enum FeaturesPageAction {
     QuakeEditorSetHeightPercentage,
     QuakeEditorResetWidthHeight,
     QuakeEditorTogglePinWindow,
-    OpenUrl(String),
     SetExtraMetaKeys(ExtraMetaKeys),
     ToggleLeftMetaKey,
     ToggleRightMetaKey,
@@ -789,8 +786,6 @@ lazy_static! {
 const NOTIFICATION_CHECKBOX_MARGIN_RIGHT: f32 = 5.;
 const NOTIFICATION_EDITOR_MARGIN: f32 = 5.;
 
-const NOTIFICATIONS_DOCS_URL: &str = "https://docs.warp.dev/terminal/more-features/notifications";
-
 /// WARNING: this constant was computed manually by determining the pixel width
 /// of the quake mode dropdowns based on the number of expanded items in the flex row.
 /// This should be adjusted if the flex row is changed in any way!
@@ -849,7 +844,6 @@ struct MouseStateHandles {
     #[cfg(target_os = "macos")]
     notification_sound_checkbox: MouseStateHandle,
     change_keybinding: MouseStateHandle,
-    global_hotkey_link: MouseStateHandle,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -882,9 +876,7 @@ pub struct FeaturesPageView {
     notifications_long_running_threshold_editor: ViewHandle<EditorView>,
     notification_toast_duration_editor: ViewHandle<EditorView>,
 
-    #[cfg(feature = "local_tty")]
     working_directory_view: ViewHandle<features::WorkingDirectoryView>,
-    #[cfg(feature = "local_tty")]
     startup_shell_view: ViewHandle<features::StartupShellView>,
     undo_close_view: ViewHandle<features::UndoCloseView>,
 
@@ -1025,9 +1017,6 @@ impl TypedActionView for FeaturesPageView {
                             .toggle_and_save_value(ctx)
                     );
                 });
-            }
-            OpenUrl(url) => {
-                ctx.open_url(url.as_str());
             }
             SetGlobalHotkeyMode(mode) => self.set_global_hotkey_mode(mode, ctx),
             ActivationKeybindEditorClicked => {
@@ -1758,22 +1747,17 @@ impl FeaturesPageView {
                         });
                 }
                 SessionSettingsChangedEvent::NewSessionShellOverride { .. } => {
-                    #[cfg(feature = "local_tty")]
-                    {
-                        use super::features::startup_shell::NewSessionShellAction;
-                        use crate::terminal::session_settings::StartupShell;
-                        me.startup_shell_view.update(ctx, |_, ctx| {
-                            if matches!(
-                                *SessionSettings::as_ref(ctx).startup_shell_override.value(),
-                                StartupShell::Custom(_),
-                            ) {
-                                ctx.dispatch_typed_action(
-                                    &NewSessionShellAction::ShowCustomPathInput,
-                                );
-                            }
-                            ctx.notify();
-                        });
-                    }
+                    use super::features::startup_shell::NewSessionShellAction;
+                    use crate::terminal::session_settings::StartupShell;
+                    me.startup_shell_view.update(ctx, |_, ctx| {
+                        if matches!(
+                            *SessionSettings::as_ref(ctx).startup_shell_override.value(),
+                            StartupShell::Custom(_),
+                        ) {
+                            ctx.dispatch_typed_action(&NewSessionShellAction::ShowCustomPathInput);
+                        }
+                        ctx.notify();
+                    });
                 }
                 _ => {}
             }
@@ -1940,10 +1924,8 @@ impl FeaturesPageView {
 
         let graphics_backend_dropdown = ctx.add_typed_action_view(Dropdown::new);
 
-        #[cfg(feature = "local_tty")]
         let working_directory_view = ctx.add_typed_action_view(features::WorkingDirectoryView::new);
 
-        #[cfg(feature = "local_tty")]
         let startup_shell_view = ctx.add_typed_action_view(features::StartupShellView::new);
 
         let undo_close_view = ctx.add_typed_action_view(features::UndoCloseView::new);
@@ -2147,9 +2129,7 @@ impl FeaturesPageView {
             notifications_long_running_threshold_editor,
             notification_toast_duration_editor,
 
-            #[cfg(feature = "local_tty")]
             working_directory_view,
-            #[cfg(feature = "local_tty")]
             startup_shell_view,
             undo_close_view,
 
@@ -2257,7 +2237,6 @@ impl FeaturesPageView {
 
         let session_settings = SessionSettings::as_ref(ctx);
 
-        #[cfg(feature = "local_tty")]
         {
             if session_settings
                 .startup_shell_override
@@ -4007,8 +3986,6 @@ impl SettingsWidget for NativeRedirectWidget {
 #[derive(Default)]
 struct SessionRestorationWidget {
     switch_state: SwitchStateHandle,
-    additional_info_link: MouseStateHandle,
-    docs_link: MouseStateHandle,
 }
 
 impl SettingsWidget for SessionRestorationWidget {
@@ -4037,14 +4014,7 @@ impl SettingsWidget for SessionRestorationWidget {
 
         let labeled_switch = render_body_item::<FeaturesPageAction>(
             "Restore windows, tabs, and panes on startup".into(),
-            Some(AdditionalInfo {
-                mouse_state: self.additional_info_link.clone(),
-                on_click_action: Some(FeaturesPageAction::OpenUrl(
-                    "https://docs.warp.dev/terminal/sessions/session-restoration".into(),
-                )),
-                secondary_text: None,
-                tooltip_override_text: None,
-            }),
+            None,
             LocalOnlyIconState::Hidden,
             ToggleState::Enabled,
             appearance,
@@ -4054,30 +4024,19 @@ impl SettingsWidget for SessionRestorationWidget {
 
         if app.is_wayland() {
             let message = Text::new_inline(
-                "Window positions won't be restored on Wayland. ",
+                "Window positions won't be restored on Wayland.",
                 appearance.ui_font_family(),
                 CONTENT_FONT_SIZE,
             )
             .with_color(appearance.theme().disabled_ui_text_color().into())
             .finish();
 
-            let link = ui_builder
-                .link(
-                    "See docs.".to_owned(),
-                    Some("https://docs.warp.dev/terminal/sessions/session-restoration".to_owned()),
-                    None,
-                    self.docs_link.clone(),
-                )
-                .soft_wrap(false)
-                .build()
-                .finish();
-
             Flex::column()
                 .with_children([
                     labeled_switch,
                     Container::new(
                         Flex::row()
-                            .with_children([message, link])
+                            .with_child(message)
                             .with_main_axis_alignment(MainAxisAlignment::End)
                             .finish(),
                     )
@@ -4095,7 +4054,6 @@ impl SettingsWidget for SessionRestorationWidget {
 #[derive(Default)]
 struct SnackbarHeaderWidget {
     switch_state: SwitchStateHandle,
-    additional_info_link: MouseStateHandle,
 }
 
 impl SettingsWidget for SnackbarHeaderWidget {
@@ -4114,14 +4072,7 @@ impl SettingsWidget for SnackbarHeaderWidget {
         let ui_builder = appearance.ui_builder();
         render_body_item::<FeaturesPageAction>(
             "Show sticky command header".into(),
-            Some(AdditionalInfo {
-                mouse_state: self.additional_info_link.clone(),
-                on_click_action: Some(FeaturesPageAction::OpenUrl(
-                    "https://docs.warp.dev/terminal/blocks/sticky-command-header".into(),
-                )),
-                secondary_text: None,
-                tooltip_override_text: None,
-            }),
+            None,
             LocalOnlyIconState::Hidden,
             ToggleState::Enabled,
             appearance,
@@ -4384,7 +4335,7 @@ impl SettingsWidget for DefaultTerminalWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "warp default terminal application"
+        "cadence warp default terminal application"
     }
 
     fn render(
@@ -4474,7 +4425,6 @@ impl SettingsWidget for BlockLimitWidget {
 
 #[derive(Default)]
 struct DesktopNotificationsWidget {
-    additional_info_link: MouseStateHandle,
     switch_state: SwitchStateHandle,
 }
 
@@ -4496,12 +4446,7 @@ impl SettingsWidget for DesktopNotificationsWidget {
         let mut column = Flex::column();
         column.add_child(render_body_item::<FeaturesPageAction>(
             "Receive desktop notifications from Cadence".into(),
-            Some(AdditionalInfo {
-                mouse_state: self.additional_info_link.clone(),
-                on_click_action: Some(FeaturesPageAction::OpenUrl(NOTIFICATIONS_DOCS_URL.into())),
-                secondary_text: None,
-                tooltip_override_text: None,
-            }),
+            None,
             LocalOnlyIconState::Hidden,
             ToggleState::Enabled,
             appearance,
@@ -4649,11 +4594,9 @@ impl SettingsWidget for DesktopNotificationsWidget {
     }
 }
 
-#[cfg(feature = "local_tty")]
 #[derive(Default)]
 struct StartupShellWidget {}
 
-#[cfg(feature = "local_tty")]
 impl SettingsWidget for StartupShellWidget {
     type View = FeaturesPageView;
 
@@ -4680,11 +4623,9 @@ impl SettingsWidget for StartupShellWidget {
     }
 }
 
-#[cfg(feature = "local_tty")]
 #[derive(Default)]
 struct WorkingDirectoryWidget {}
 
-#[cfg(feature = "local_tty")]
 impl SettingsWidget for WorkingDirectoryWidget {
     type View = FeaturesPageView;
 
@@ -4822,26 +4763,9 @@ impl SettingsWidget for GlobalHotkeyWidget {
                 LocalOnlyIconState::Hidden,
                 ToggleState::Disabled,
                 appearance,
-                Flex::row()
-                    .with_children([
-                        ui_builder
-                            .span("Not supported on Wayland. ")
-                            .build()
-                            .finish(),
-                        ui_builder
-                            .link(
-                                "See docs.".to_owned(),
-                                Some(
-                                    "https://docs.warp.dev/terminal/windows/global-hotkey"
-                                        .to_owned(),
-                                ),
-                                None,
-                                view.button_mouse_states.global_hotkey_link.clone(),
-                            )
-                            .soft_wrap(false)
-                            .build()
-                            .finish(),
-                    ])
+                ui_builder
+                    .span("Not supported on Wayland.")
+                    .build()
                     .finish(),
                 None,
             ))
@@ -5097,7 +5021,7 @@ impl SettingsWidget for WarpCompletionsWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "warp completions built-in shell command suggestions open completions menu as you type typing"
+        "cadence warp completions built-in shell command suggestions open completions menu as you type typing"
     }
 
     fn render(
@@ -5881,7 +5805,6 @@ impl SettingsWidget for CtrlTabBehaviorWidget {
 
 #[derive(Default)]
 struct MouseReportingWidget {
-    additional_info_link: MouseStateHandle,
     switch_state: SwitchStateHandle,
 }
 
@@ -5902,15 +5825,7 @@ impl SettingsWidget for MouseReportingWidget {
         let ui_builder = appearance.ui_builder();
         render_body_item::<FeaturesPageAction>(
             "Enable Mouse Reporting".into(),
-            Some(AdditionalInfo {
-                mouse_state: self.additional_info_link.clone(),
-                on_click_action: Some(FeaturesPageAction::OpenUrl(
-                    "https://docs.warp.dev/terminal/more-features/full-screen-apps#mouse-and-scroll-reporting"
-                        .into(),
-                )),
-                secondary_text: None,
-                tooltip_override_text: None,
-            }),
+            None,
             LocalOnlyIconState::Hidden,
             ToggleState::Enabled,
             appearance,
@@ -6057,7 +5972,6 @@ impl SettingsWidget for AudibleBellWidget {
 
 #[derive(Default)]
 struct SmartSelectWidget {
-    additional_info_link: MouseStateHandle,
     switch_state: SwitchStateHandle,
     word_char_allowlist_reset_state: MouseStateHandle,
 }
@@ -6135,14 +6049,7 @@ impl SettingsWidget for SmartSelectWidget {
         let mut column = Flex::column();
         column.add_child(render_body_item::<FeaturesPageAction>(
             "Double-click smart selection".into(),
-            Some(AdditionalInfo {
-                mouse_state: self.additional_info_link.clone(),
-                on_click_action: Some(FeaturesPageAction::OpenUrl(
-                    "https://docs.warp.dev/terminal/more-features/text-selection".into(),
-                )),
-                secondary_text: None,
-                tooltip_override_text: None,
-            }),
+            None,
             LocalOnlyIconState::Hidden,
             ToggleState::Enabled,
             appearance,
@@ -6312,7 +6219,6 @@ impl SettingsWidget for DefaultSessionModeWidget {
 
 #[derive(Default)]
 struct WorkflowsInCommandSearch {
-    additional_info_link: MouseStateHandle,
     switch_state: SwitchStateHandle,
 }
 
@@ -6333,14 +6239,7 @@ impl SettingsWidget for WorkflowsInCommandSearch {
         let workflow_settings = CommandSearchSettings::as_ref(app);
         render_body_item::<FeaturesPageAction>(
             "Show Global Workflows in Command Search (ctrl-r)".into(),
-            Some(AdditionalInfo {
-                mouse_state: self.additional_info_link.clone(),
-                on_click_action: Some(FeaturesPageAction::OpenUrl(
-                    "https://docs.warp.dev/terminal/entry/yaml-workflows".into(),
-                )),
-                secondary_text: None,
-                tooltip_override_text: None,
-            }),
+            None,
             LocalOnlyIconState::Hidden,
             ToggleState::Enabled,
             appearance,

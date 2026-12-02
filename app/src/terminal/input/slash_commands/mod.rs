@@ -3,22 +3,20 @@ mod mixer;
 mod search_item;
 pub(super) mod view;
 
-#[cfg(feature = "local_fs")]
 use std::path::PathBuf;
 
-use ai::skills::SkillReference;
 pub use data_source::*;
 pub use mixer::{SlashCommandMixer, build_slash_command_mixer, slash_command_query};
 pub use view::{CloseReason, InlineSlashCommandView, SlashCommandsEvent};
 use warp_core::features::FeatureFlag;
 use warp_core::ui::theme::AnsiColorIdentifier;
-#[cfg(feature = "local_fs")]
 use warp_util::path::{CleanPathResult, LineAndColumnArg, expand_session_home};
 use warpui::{AppContext, SingletonEntity, ViewContext};
 
 use crate::search::slash_command_menu::static_commands::SlashCommandKind;
 use crate::search::slash_command_menu::static_commands::commands::COMMAND_REGISTRY;
 use crate::search::slash_command_menu::{SlashCommandId, StaticCommand};
+use crate::skills::core::SkillReference;
 use crate::tab::SelectedTabColor;
 use crate::terminal::input::decorations::InputBackgroundJobOptions;
 use crate::terminal::input::inline_menu::{InlineMenuAction, InlineMenuType};
@@ -26,7 +24,6 @@ use crate::terminal::input::slash_command_model::{
     SlashCommandEntryState, UpdatedSlashCommandModel,
 };
 use crate::terminal::input::{CompletionsTrigger, Event, Input, InputSuggestionsMode};
-#[cfg(feature = "local_fs")]
 use crate::terminal::model::session::Session;
 use crate::terminal::view::TerminalAction;
 use crate::ui_components::color_dot;
@@ -84,7 +81,6 @@ pub fn should_close_slash_command_menu_for_exact_match(
     result_count < 2 || argument_started
 }
 
-#[cfg(feature = "local_fs")]
 fn open_file_command_path(
     session: &Session,
     current_dir: &str,
@@ -342,90 +338,79 @@ impl Input {
 
                 ctx.dispatch_typed_action(&WorkspaceAction::SetActiveTabColor(color));
             }
-            SlashCommandKind::Edit => {
-                #[cfg(feature = "local_fs")]
-                match argument {
-                    Some(args) if !args.is_empty() => {
-                        let Some(session_id) = self.active_block_session_id() else {
-                            return false;
-                        };
+            SlashCommandKind::Edit => match argument {
+                Some(args) if !args.is_empty() => {
+                    let Some(session_id) = self.active_block_session_id() else {
+                        return false;
+                    };
 
-                        let Some(session) = self.sessions.as_ref(ctx).get(session_id) else {
-                            return false;
-                        };
+                    let Some(session) = self.sessions.as_ref(ctx).get(session_id) else {
+                        return false;
+                    };
 
-                        if !session.is_local() {
-                            let window_id = ctx.window_id();
-                            ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                                toast_stack.add_ephemeral_toast(
-                                    DismissibleToast::error(
-                                        "The /open-file command is only available for local sessions"
-                                            .to_owned(),
-                                    ),
-                                    window_id,
-                                    ctx,
-                                );
-                            });
-                            return false;
-                        }
-
-                        let current_dir = self
-                            .active_block_metadata
-                            .as_ref()
-                            .and_then(|metadata| metadata.current_working_directory())
-                            .map(str::to_owned);
-
-                        let Some(current_dir) = current_dir else {
-                            return false;
-                        };
-
-                        let (file_path, line_col) =
-                            open_file_command_path(&session, &current_dir, args);
-
-                        match std::fs::metadata(&file_path) {
-                            Ok(metadata) if metadata.is_file() => {
-                                use crate::util::file::external_editor;
-
-                                ctx.dispatch_typed_action(&TerminalAction::OpenCodeInWarp {
-                                    path: file_path,
-                                    layout: external_editor::settings::EditorLayout::SplitPane,
-                                    line_col,
-                                });
-                            }
-                            Ok(_) => {
-                                show_error_toast(
-                                    "The /open-file command only works for files, not directories"
+                    if !session.is_local() {
+                        let window_id = ctx.window_id();
+                        ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
+                            toast_stack.add_ephemeral_toast(
+                                DismissibleToast::error(
+                                    "The /open-file command is only available for local sessions"
                                         .to_owned(),
-                                    ctx,
-                                );
-                                return true;
-                            }
-                            Err(_) => {
-                                show_error_toast(
-                                    format!("File not found: {}", file_path.display()),
-                                    ctx,
-                                );
-                                return true;
-                            }
+                                ),
+                                window_id,
+                                ctx,
+                            );
+                        });
+                        return false;
+                    }
+
+                    let current_dir = self
+                        .active_block_metadata
+                        .as_ref()
+                        .and_then(|metadata| metadata.current_working_directory())
+                        .map(str::to_owned);
+
+                    let Some(current_dir) = current_dir else {
+                        return false;
+                    };
+
+                    let (file_path, line_col) =
+                        open_file_command_path(&session, &current_dir, args);
+
+                    match std::fs::metadata(&file_path) {
+                        Ok(metadata) if metadata.is_file() => {
+                            use crate::util::file::external_editor;
+
+                            ctx.dispatch_typed_action(&TerminalAction::OpenCodeInWarp {
+                                path: file_path,
+                                layout: external_editor::settings::EditorLayout::SplitPane,
+                                line_col,
+                            });
+                        }
+                        Ok(_) => {
+                            show_error_toast(
+                                "The /open-file command only works for files, not directories"
+                                    .to_owned(),
+                                ctx,
+                            );
+                            return true;
+                        }
+                        Err(_) => {
+                            show_error_toast(
+                                format!("File not found: {}", file_path.display()),
+                                ctx,
+                            );
+                            return true;
                         }
                     }
-                    _ => {
-                        use crate::palette::PaletteSource;
+                }
+                _ => {
+                    use crate::palette::PaletteSource;
 
-                        ctx.emit(Event::OpenFilesPalette {
-                            source: PaletteSource::Keybinding,
-                        });
-                    }
+                    ctx.emit(Event::OpenFilesPalette {
+                        source: PaletteSource::Keybinding,
+                    });
                 }
-                #[cfg(not(feature = "local_fs"))]
-                {
-                    show_error_toast(
-                        "The /open-file command is not supported in this build".to_owned(),
-                        ctx,
-                    );
-                    return true;
-                }
-            }
+            },
             SlashCommandKind::Feedback => {
                 ctx.dispatch_typed_action(&WorkspaceAction::SendFeedback);
             }

@@ -3,7 +3,6 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ::ai::project_context::model::{ProjectContextModel, ProjectContextModelEvent};
 use remote_server::proto::OpenBufferSuccess;
 use repo_metadata::repositories::{DetectedRepositories, RepoDetectionSource};
 use repo_metadata::{RepoMetadataEvent, RepoMetadataModel, RepositoryIdentifier};
@@ -50,7 +49,7 @@ use crate::code::global_buffer_model::{GlobalBufferModel, GlobalBufferModelEvent
 use crate::code_review::diff_state::{CommitChainMode, DiffMode, FileStatusInfo};
 use crate::code_review::git_repo_model::{GitRepoModels, GitRepoStatusModel};
 use crate::code_review::github_repo_model::{GitHubRepoEvent, GitHubRepoModel};
-#[cfg(feature = "local_tty")]
+use crate::projects::rules::model::{ProjectContextModel, ProjectContextModelEvent};
 use crate::terminal::local_shell::LocalShellState;
 use crate::terminal::shell::ShellType;
 
@@ -2910,16 +2909,7 @@ impl ServerModel {
     fn interactive_path_future(
         ctx: &mut ModelContext<Self>,
     ) -> futures::future::BoxFuture<'static, Option<String>> {
-        #[cfg(feature = "local_tty")]
-        {
-            LocalShellState::handle(ctx).update(ctx, |s, ctx| s.get_interactive_path_env_var(ctx))
-        }
-        #[cfg(not(feature = "local_tty"))]
-        {
-            use futures::FutureExt;
-            let _ = ctx;
-            futures::future::ready(None).boxed()
-        }
+        { LocalShellState::handle(ctx).update(ctx, |s, ctx| s.get_interactive_path_env_var(ctx)) }
     }
 }
 

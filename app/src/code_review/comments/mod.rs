@@ -1,3 +1,12 @@
+pub(crate) mod provider;
+mod threads;
+
+pub(crate) use provider::{CommentSide, InsertReviewComment};
+pub(crate) use threads::{
+    ReviewCommentThread, ReviewCommentThreadItem, format_review_comment_thread,
+    group_review_comment_threads,
+};
+
 mod batch;
 mod comment;
 pub(crate) mod convert;

@@ -1,30 +1,20 @@
+use std::fs;
 use std::path::{Path, PathBuf};
-#[cfg(not(target_family = "wasm"))]
-use std::{fs, sync::Arc, time::Duration};
+use std::sync::Arc;
+use std::time::Duration;
 
-#[cfg(not(target_family = "wasm"))]
 use notify_debouncer_full::notify::{RecursiveMode, WatchFilter};
-use repo_metadata::RepositoryUpdate;
-#[cfg(any(not(target_family = "wasm"), test))]
-use repo_metadata::TargetFile;
-#[cfg(not(target_family = "wasm"))]
-use warpui::ModelHandle;
-use warpui::{Entity, ModelContext, SingletonEntity};
-#[cfg(not(target_family = "wasm"))]
+use repo_metadata::{RepositoryUpdate, TargetFile};
+use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 use watcher::{BulkFilesystemWatcher, BulkFilesystemWatcherEvent};
 
 /// Duration between filesystem watch events for the Warp managed paths watcher, in milliseconds.
-#[cfg(not(target_family = "wasm"))]
 const WARP_MANAGED_PATHS_WATCHER_DEBOUNCE_MILLI_SECS: u64 = 500;
 
 pub(crate) fn warp_data_dir() -> PathBuf {
     warp_core::paths::data_dir()
 }
 
-#[cfg(target_family = "wasm")]
-pub(crate) fn ensure_warp_watch_roots_exist() {}
-
-#[cfg(not(target_family = "wasm"))]
 pub(crate) fn ensure_warp_watch_roots_exist() {
     let data_dir = warp_data_dir();
     if let Err(err) = fs::create_dir_all(&data_dir) {
@@ -43,55 +33,31 @@ pub(crate) fn ensure_warp_watch_roots_exist() {
             config_local_dir.display()
         );
     }
-
-    // The TUI surface stores its settings in a separate config directory
-    // (see `warp_core::paths::tui_config_local_dir`). Create it up front — only
-    // for that surface — so the watcher can register it at startup and pick up
-    // the first settings write.
-    if settings::settings_mode() == settings::SettingsMode::Tui {
-        let tui_config_local_dir = warp_core::paths::tui_config_local_dir();
-        if let Err(err) = fs::create_dir_all(&tui_config_local_dir) {
-            log::warn!(
-                "Failed to create Cadence TUI config directory {}: {err}",
-                tui_config_local_dir.display()
-            );
-        }
-    }
 }
 
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub(crate) fn warp_home_skills_dir() -> Option<PathBuf> {
     warp_core::paths::warp_home_skills_dir()
 }
 
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub(crate) fn warp_home_mcp_config_file_path() -> Option<PathBuf> {
     warp_core::paths::warp_home_mcp_config_file_path()
 }
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub(crate) fn active_mcp_config_file_path() -> Option<PathBuf> {
-    match settings::settings_mode() {
-        settings::SettingsMode::Gui => warp_home_mcp_config_file_path(),
-        settings::SettingsMode::Tui => Some(warp_core::paths::tui_mcp_config_file_path()),
-    }
+    warp_home_mcp_config_file_path()
 }
 
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub(crate) fn warp_managed_skill_dirs() -> Vec<PathBuf> {
     warp_home_skills_dir().into_iter().collect()
 }
 
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub(crate) fn repository_update_touches_path(update: &RepositoryUpdate, path: &Path) -> bool {
     repository_update_paths(update).any(|candidate| candidate == path)
 }
 
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub(crate) fn repository_update_touches_prefix(update: &RepositoryUpdate, prefix: &Path) -> bool {
     repository_update_paths(update).any(|candidate| candidate.starts_with(prefix))
 }
 
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub(crate) fn filter_repository_update_by_prefix(
     update: &RepositoryUpdate,
     prefix: &Path,
@@ -99,7 +65,6 @@ pub(crate) fn filter_repository_update_by_prefix(
     filter_repository_update(update, |path| path.starts_with(prefix))
 }
 
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
 fn repository_update_paths(update: &RepositoryUpdate) -> impl Iterator<Item = &Path> {
     update
         .added
@@ -112,7 +77,6 @@ fn repository_update_paths(update: &RepositoryUpdate) -> impl Iterator<Item = &P
         }))
 }
 
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
 fn filter_repository_update(
     update: &RepositoryUpdate,
     keep_path: impl Fn(&Path) -> bool,
@@ -165,7 +129,6 @@ fn filter_repository_update(
     (!filtered.is_empty()).then_some(filtered)
 }
 
-#[cfg(not(target_family = "wasm"))]
 fn filesystem_event_to_repository_update(event: &BulkFilesystemWatcherEvent) -> RepositoryUpdate {
     RepositoryUpdate {
         added: event
@@ -202,30 +165,20 @@ fn filesystem_event_to_repository_update(event: &BulkFilesystemWatcherEvent) -> 
     }
 }
 
-#[cfg(target_family = "wasm")]
-#[allow(dead_code)]
-pub(crate) enum WarpManagedPathsWatcherEvent {}
-
-#[cfg(not(target_family = "wasm"))]
 pub(crate) enum WarpManagedPathsWatcherEvent {
     FilesChanged(RepositoryUpdate),
 }
 
-#[cfg(not(target_family = "wasm"))]
 pub(crate) struct WarpManagedPathsWatcher {
     _watcher: ModelHandle<BulkFilesystemWatcher>,
 }
 
-#[cfg(target_family = "wasm")]
-pub(crate) struct WarpManagedPathsWatcher;
-
-#[cfg(not(target_family = "wasm"))]
 impl WarpManagedPathsWatcher {
     pub(crate) fn new(ctx: &mut ModelContext<Self>) -> Self {
         Self::new_internal(ctx, true)
     }
 
-    #[cfg(any(test, all(feature = "tui", feature = "test-util")))]
+    #[cfg(any(test, feature = "test-util"))]
     pub(crate) fn new_for_testing(ctx: &mut ModelContext<Self>) -> Self {
         Self::new_internal(ctx, false)
     }
@@ -270,28 +223,6 @@ impl WarpManagedPathsWatcher {
                     "Cadence config directory",
                 );
             }
-            // Watch the TUI settings directory for that surface. On macOS it's
-            // a sibling `.warp_cli*` directory outside `config_local_dir`; on
-            // other platforms it nests under `config_local_dir` and is already
-            // covered by the recursive watch above (the `starts_with` guard
-            // skips the redundant registration).
-            if settings::settings_mode() == settings::SettingsMode::Tui {
-                let tui_config_local_dir = warp_core::paths::tui_config_local_dir();
-                if tui_config_local_dir.exists()
-                    && !tui_config_local_dir.starts_with(&data_dir)
-                    && (!should_register_config_local_dir
-                        || !tui_config_local_dir.starts_with(&config_local_dir))
-                {
-                    Self::register_path(
-                        ctx,
-                        &watcher,
-                        tui_config_local_dir,
-                        WatchFilter::accept_all(),
-                        RecursiveMode::Recursive,
-                        "Cadence TUI config directory",
-                    );
-                }
-            }
             if let Some(warp_home_skills_dir) = warp_home_skills_dir()
                 && warp_home_skills_dir.exists()
                 && !warp_home_skills_dir.starts_with(&data_dir)
@@ -313,20 +244,12 @@ impl WarpManagedPathsWatcher {
                 .and_then(Path::parent)
                 .map(Path::to_path_buf);
 
-            // The TUI settings and MCP files share one directory. Registering that
-            // directory again with an MCP-only filter would prevent settings hot reloads.
-            let is_covered_by_tui_config_watcher = settings::settings_mode()
-                == settings::SettingsMode::Tui
-                && active_mcp_config_dir.as_deref()
-                    == Some(warp_core::paths::tui_config_local_dir().as_path());
-
             if let Some(active_mcp_config_path) = active_mcp_config_path
                 && let Some(active_mcp_config_dir) = active_mcp_config_dir
                 && active_mcp_config_dir.exists()
                 && !active_mcp_config_dir.starts_with(&data_dir)
                 && (!should_register_config_local_dir
                     || !active_mcp_config_dir.starts_with(&config_local_dir))
-                && !is_covered_by_tui_config_watcher
             {
                 // Watch the config directory non-recursively,
                 // and ignore events for files other than the MCP config file.
@@ -378,18 +301,6 @@ impl WarpManagedPathsWatcher {
         if !update.is_empty() {
             ctx.emit(WarpManagedPathsWatcherEvent::FilesChanged(update));
         }
-    }
-}
-
-#[cfg(target_family = "wasm")]
-impl WarpManagedPathsWatcher {
-    pub(crate) fn new(_ctx: &mut ModelContext<Self>) -> Self {
-        Self
-    }
-
-    #[cfg(test)]
-    pub(crate) fn new_for_testing(_ctx: &mut ModelContext<Self>) -> Self {
-        Self
     }
 }
 

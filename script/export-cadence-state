@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Export one accessible Cadence SQLite database without replacing an existing backup."""
+
+import argparse
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+from urllib.parse import quote
+
+
+def export(source: Path, target: Path) -> dict:
+    if target.exists() or target.is_symlink():
+        raise FileExistsError(f"Backup already exists: {target}")
+    source_uri = f"file:{quote(str(source.absolute()))}?mode=ro"
+    descriptor, staging = tempfile.mkstemp(prefix=".cadence-state-export-", dir=target.parent)
+    os.close(descriptor)
+    staging = Path(staging)
+    try:
+        with closing(sqlite3.connect(source_uri, uri=True, timeout=3)) as reader:
+            with closing(sqlite3.connect(staging)) as writer:
+                reader.backup(writer)
+                writer.execute("PRAGMA journal_mode=DELETE")
+                integrity = writer.execute("PRAGMA integrity_check").fetchall()
+                if integrity != [("ok",)]:
+                    raise ValueError(f"Database integrity check failed: {integrity}")
+        with staging.open("rb") as backup:
+            os.fsync(backup.fileno())
+        os.link(staging, target)
+        return {"backup": str(target), "bytes": target.stat().st_size, "integrity": "ok"}
+    finally:
+        staging.unlink(missing_ok=True)
+        for suffix in ("-wal", "-shm", "-journal"):
+            Path(f"{staging}{suffix}").unlink(missing_ok=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, help="Existing database readable by this terminal")
+    parser.add_argument("backup", type=Path, help="New standalone backup in an existing directory")
+    args = parser.parse_args()
+    print(json.dumps(export(args.source, args.backup)))
+
+
+if __name__ == "__main__":
+    main()

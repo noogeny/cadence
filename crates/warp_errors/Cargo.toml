@@ -12,7 +12,6 @@ crash_reporting = []
 # need report_error! don't pull these heavier dependencies.
 reqwest-errors = ["dep:reqwest", "dep:http"]
 tokio-errors = ["dep:tokio"]
-websocket-errors = ["dep:websocket", "dep:http"]
 
 [dependencies]
 anyhow.workspace = true
@@ -23,4 +22,3 @@ reqwest = { workspace = true, optional = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 tokio = { workspace = true, optional = true }
-websocket = { workspace = true, optional = true }

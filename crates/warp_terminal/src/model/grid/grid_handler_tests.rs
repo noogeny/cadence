@@ -84,9 +84,9 @@ fn regex_right() {
     #[rustfmt::skip]
     let blockgrid = mock_blockgrid("\
         testing66\r\n\
-        Cadence\n\
+        Warp\n\
         123\r\n\
-        Cadence\r\n\
+        Warp\r\n\
         123\
     ");
 
@@ -109,9 +109,9 @@ fn regex_left() {
     #[rustfmt::skip]
     let blockgrid = mock_blockgrid("\
         testing66\r\n\
-        Cadence\n\
+        Warp\n\
         123\r\n\
-        Cadence\r\n\
+        Warp\r\n\
         123\
     ");
 
@@ -133,7 +133,7 @@ fn regex_left() {
 fn nested_regex() {
     #[rustfmt::skip]
     let blockgrid = mock_blockgrid("\
-        Wa -> Cadence -> rp\r\n\
+        Wa -> Warp -> rp\r\n\
         rp\
     ");
 

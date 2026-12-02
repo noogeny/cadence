@@ -33,7 +33,6 @@ use super::rich_content::RichContentType;
 use super::secrets::RespectObfuscatedSecrets;
 use super::selection::ScrollDelta;
 use super::terminal_model::RangeInModel;
-
 use crate::terminal::block_filter::BlockFilterQuery;
 use crate::terminal::block_list_element::GridType;
 use crate::terminal::event::Event::{AfterBlockCompleted, TerminalClear};
@@ -56,7 +55,6 @@ use crate::terminal::model::terminal_model::{BlockIndex, WithinBlock};
 use crate::terminal::view::{InlineBannerId, InlineBannerItem, SeparatorId, WithinBlockBanner};
 use crate::terminal::{BlockPadding, ShellHost, SizeInfo, SizeUpdate};
 
-#[cfg(feature = "local_fs")]
 const RESTORED_BLOCK_SEPARATOR_HEIGHT: f64 = 1.5;
 pub(in crate::terminal) const INLINE_BANNER_HEIGHT: f64 = 2.5;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -813,7 +811,6 @@ impl BlockList {
         self.event_proxy.send_app_event(TerminalClear);
     }
 
-    #[cfg(feature = "local_fs")]
     pub(in crate::terminal) fn append_session_restoration_separator_to_block_list(
         &mut self,
         is_historical_conversation_restoration: bool,
@@ -3466,8 +3463,8 @@ impl ToTotalIndex for BlockIndex {
 #[cfg(test)]
 #[path = "blocks_tests.rs"]
 mod tests;
-use crate::terminal::model::block::SerializedBlockListItem;
 use warp_errors::report_error;
 
 #[cfg(test)]
 pub use self::tests::insert_block;
+use crate::terminal::model::block::SerializedBlockListItem;

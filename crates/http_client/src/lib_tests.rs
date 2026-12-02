@@ -1,137 +1,117 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use futures::executor::block_on;
+use oauth2::AsyncHttpClient;
 
 use super::*;
 
-struct OptInProvider {
-    enabled: AtomicBool,
-    token: Option<&'static str>,
-}
-
-impl IapTokenProvider for OptInProvider {
-    fn cached_token(&self) -> Option<String> {
-        self.token.map(str::to_string)
-    }
-
-    fn routing_opt_in_enabled(&self) -> bool {
-        self.enabled.load(Ordering::Relaxed)
-    }
-}
-
 #[test]
-fn routing_opt_in_is_captured_at_builder_creation() {
-    let provider = Arc::new(OptInProvider {
-        enabled: AtomicBool::new(false),
-        token: Some("test-iap-token"),
-    });
-    let mut client = Client::new();
-    client.set_iap_token_provider(provider.clone());
-    let url = "https://rtc.staging.warp.dev/api/v1/agent/events";
-
-    let request = client.post(url).bearer_auth("app-token").build().unwrap();
-    assert!(
-        !request
-            .wrapped
-            .headers()
-            .contains_key(iap::IAP_OPT_IN_HEADER)
-    );
-    provider.enabled.store(true, Ordering::Relaxed);
-    let builder = client.post(url).bearer_auth("app-token");
-    provider.enabled.store(false, Ordering::Relaxed);
-    let request = builder.build().unwrap();
-    assert_eq!(request.wrapped.headers()["x-warp-enable-iap"], "1");
-    assert_eq!(request.wrapped.headers()[AUTHORIZATION], "Bearer app-token");
-
-    let request = client.post(url).bearer_auth("app-token").build().unwrap();
-    assert!(
-        !request
-            .wrapped
-            .headers()
-            .contains_key(iap::IAP_OPT_IN_HEADER)
-    );
-    assert_eq!(request.wrapped.headers()[AUTHORIZATION], "Bearer app-token");
-    provider.enabled.store(true, Ordering::Relaxed);
-    let request = client
-        .get("https://example.com/stripe/webhook")
-        .build()
-        .unwrap();
-    assert_eq!(request.wrapped.headers()[iap::IAP_OPT_IN_HEADER], "1");
-    assert!(
-        !request
-            .wrapped
-            .headers()
-            .contains_key(iap::IAP_PROXY_AUTH_HEADER)
-    );
-}
-
-#[test]
-fn routing_opt_in_does_not_require_a_cached_token() {
-    let mut client = Client::new();
-    client.set_iap_token_provider(Arc::new(OptInProvider {
-        enabled: AtomicBool::new(true),
-        token: None,
-    }));
+fn signed_artifact_request_preserves_url_and_caller_headers() {
+    let client = Client::new_external();
+    let url =
+        "https://artifacts.example.com/object?X-Amz-Signature=test%2Bsignature&x-id=PutObject";
 
     let request = client
-        .get(ChannelState::server_root_url().into_owned())
+        .put(url)
+        .header("x-amz-checksum-crc32c", "EjRWeA==")
+        .header(AUTHORIZATION, "AWS4-HMAC-SHA256 test-signature")
         .build()
-        .unwrap();
+        .unwrap()
+        .wrapped;
 
-    assert_eq!(request.wrapped.headers()[iap::IAP_OPT_IN_HEADER], "1");
-    assert!(
-        !request
-            .wrapped
-            .headers()
-            .contains_key(iap::IAP_PROXY_AUTH_HEADER)
+    assert_eq!(request.url().as_str(), url);
+    assert_eq!(request.headers().len(), 2);
+    assert_eq!(request.headers()["x-amz-checksum-crc32c"], "EjRWeA==");
+    assert_eq!(
+        request.headers()[AUTHORIZATION],
+        "AWS4-HMAC-SHA256 test-signature"
     );
-}
-
-struct TestIapTokenProvider;
-
-impl IapTokenProvider for TestIapTokenProvider {
-    fn cached_token(&self) -> Option<String> {
-        Some("test-iap-token".into())
-    }
 }
 
 #[test]
-fn external_client_omits_automatic_headers_and_preserves_signing_headers() {
-    let mut client = Client::new();
-    client.set_iap_token_provider(Arc::new(TestIapTokenProvider));
-    let url = format!(
-        "{}/object?X-Amz-Signature=test%2Bsignature&x-id=PutObject",
-        ChannelState::server_root_url()
-    );
-    let api_request = client.get(&url).build().unwrap().wrapped;
-    assert!(
-        api_request
-            .headers()
-            .contains_key(headers::WARP_OS_CATEGORY)
-    );
-    assert!(
-        api_request
-            .headers()
-            .contains_key(iap::IAP_PROXY_AUTH_HEADER)
-    );
+fn oauth_form_request_preserves_authentication_and_cookie_headers() {
+    let client = Client::new();
 
-    let external_clients = [
-        Client::new_external(),
-        #[cfg(feature = "test-util")]
-        Client::new_external_for_test(),
-    ];
-    for external_client in external_clients {
-        let request = external_client
-            .put(&url)
-            .header("x-amz-checksum-crc32c", "EjRWeA==")
-            .header(AUTHORIZATION, "AWS4-HMAC-SHA256 test-signature")
-            .build()
-            .unwrap()
-            .wrapped;
-        assert_eq!(request.url().as_str(), url);
-        assert_eq!(request.headers().len(), 2);
-        assert_eq!(request.headers()["x-amz-checksum-crc32c"], "EjRWeA==");
-        assert_eq!(
-            request.headers()[AUTHORIZATION],
-            "AWS4-HMAC-SHA256 test-signature"
-        );
+    let request = client
+        .post("https://oauth.example.com/token")
+        .basic_auth("client", Some("secret"))
+        .header(http::header::COOKIE, "session=opaque")
+        .form(&[("grant_type", "refresh_token"), ("refresh_token", "a+b")])
+        .build()
+        .unwrap()
+        .wrapped;
+
+    assert_eq!(
+        request.headers()[AUTHORIZATION],
+        "Basic Y2xpZW50OnNlY3JldA=="
+    );
+    assert_eq!(request.headers()[http::header::COOKIE], "session=opaque");
+    assert_eq!(
+        request.headers()[http::header::CONTENT_TYPE],
+        "application/x-www-form-urlencoded"
+    );
+    assert_eq!(request.headers().len(), 3);
+    assert_eq!(
+        request.body().unwrap().as_bytes().unwrap(),
+        b"grant_type=refresh_token&refresh_token=a%2Bb"
+    );
+}
+
+#[test]
+fn invalid_request_url_returns_builder_error() {
+    let client = Client::new();
+
+    let error = client.get("not an absolute URL").build().err().unwrap();
+
+    assert!(error.is_builder());
+}
+
+#[test]
+fn response_error_preserves_status_and_headers() {
+    let response = Response(reqwest::Response::from(
+        http::Response::builder()
+            .status(StatusCode::UNAUTHORIZED)
+            .header(http::header::WWW_AUTHENTICATE, "Bearer")
+            .body("token expired")
+            .unwrap(),
+    ));
+
+    let error = response.error_for_status().err().unwrap();
+
+    assert_eq!(error.source.status(), Some(StatusCode::UNAUTHORIZED));
+    assert_eq!(error.headers[http::header::WWW_AUTHENTICATE], "Bearer");
+    assert_eq!(error.body, None);
+}
+
+#[test]
+fn response_error_with_body_preserves_service_error() {
+    let response = Response(reqwest::Response::from(
+        http::Response::builder()
+            .status(StatusCode::TOO_MANY_REQUESTS)
+            .header(http::header::RETRY_AFTER, "30")
+            .body("try again later")
+            .unwrap(),
+    ));
+
+    let error = block_on(response.error_for_status_with_body())
+        .err()
+        .unwrap();
+
+    assert_eq!(error.source.status(), Some(StatusCode::TOO_MANY_REQUESTS));
+    assert_eq!(error.headers[http::header::RETRY_AFTER], "30");
+    assert_eq!(error.body.as_deref(), Some("try again later"));
+}
+
+#[test]
+fn oauth_adapter_returns_request_conversion_error() {
+    let client = Client::new();
+    let request = http::Request::builder()
+        .uri("/token")
+        .body(Vec::new())
+        .unwrap();
+
+    let error = block_on(client.call(request)).unwrap_err();
+
+    match error {
+        oauth2::HttpClientError::Reqwest(source) => assert!(source.is_builder()),
+        other => panic!("Expected request conversion error, got {other:?}"),
     }
 }

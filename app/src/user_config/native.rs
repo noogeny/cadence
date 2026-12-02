@@ -14,7 +14,6 @@ use super::util::{
 use super::{
     LAUNCH_CONFIG_COMMENT, WarpConfigUpdateEvent, launch_configs_dir, tab_configs_dir, themes_dir,
 };
-
 use crate::features::FeatureFlag;
 use crate::launch_configs::launch_config::LaunchConfig;
 use crate::tab_configs::{TabConfig, TabConfigError};
@@ -117,7 +116,6 @@ impl super::WarpConfig {
 
     /// This method takes a file name candidate (appends .yaml if missing) and a LaunchConfig as
     /// arguments. It saves the file and returns the filename used if successful.
-    #[cfg(feature = "local_fs")]
     pub fn save_new_launch_config(
         file_name: String,
         launch_config: LaunchConfig,

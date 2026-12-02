@@ -1,11 +1,11 @@
 use std::cmp::Ordering;
 use std::path::PathBuf;
 
-use ai::agent::action::ReviewCommentThreadItem;
 use chrono::{DateTime, Local};
 
 use super::comment::{ImportedCommentDetails, LineDiffContent};
 use crate::code::editor::line::EditorLineLocation;
+use crate::code_review::comments::ReviewCommentThreadItem;
 
 /// Pending imported GitHub review comment.
 ///

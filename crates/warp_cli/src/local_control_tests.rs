@@ -226,6 +226,7 @@ fn excluded_actions_are_not_allowlisted_catalog_entries() {
 fn generated_bash_completions_include_readonly_commands() {
     let completions =
         generate_completion_string(Shell::Bash).expect("bash completions render to UTF-8");
+    assert!(completions.contains("cadence-control"));
     assert!(completions.contains("instance"));
     assert!(completions.contains("action"));
     assert!(completions.contains("capability"));
@@ -305,6 +306,57 @@ fn renders_human_readable_tab_create_output() {
         rendered,
         "Created tab tab_123 in window window_123 (active index 2, tab count 3)"
     );
+}
+
+#[test]
+fn help_describes_cadence_control() {
+    let help = ControlArgs::try_parse_control_mode_from(["cadence", "--warpctrl", "--help"])
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+    let help = help.to_string();
+
+    assert!(help.contains("cadence-control"));
+    assert!(help.contains("Control a running local Cadence app instance"));
+    assert!(!help.contains("local Warp"));
+    assert!(!help.contains("Oz"));
+}
+
+#[test]
+fn control_version_uses_cadence_product_name() {
+    let error = ControlArgs::try_parse_from(["cadence-control", "--version"]).unwrap_err();
+
+    assert_eq!(error.kind(), clap::error::ErrorKind::DisplayVersion);
+    assert!(error.to_string().starts_with("Cadence Control "));
+}
+
+#[test]
+fn preserves_wrapper_flag_and_global_output_format() {
+    let args = ControlArgs::try_parse_control_mode_from([
+        "cadence",
+        "--debug",
+        "--warpctrl",
+        "tab",
+        "create",
+        "--output-format",
+        "json",
+    ])
+    .unwrap()
+    .unwrap();
+
+    assert_eq!(CONTROL_MODE_FLAG, "--warpctrl");
+    assert_eq!(args.output_format, crate::OutputFormat::Json);
+    assert!(matches!(
+        args.command,
+        ControlCommand::Tab(TabCommand::Create(_))
+    ));
+}
+
+#[test]
+fn control_parser_rejects_cloud_sdk_commands() {
+    assert!(ControlArgs::try_parse_from(["cadence-control", "agent", "run"]).is_err());
+    assert!(ControlArgs::try_parse_from(["cadence-control", "artifact", "download"]).is_err());
+    assert!(ControlArgs::try_parse_from(["cadence-control", "environment", "list"]).is_err());
 }
 
 fn retained_action_examples() -> Vec<(ActionKind, Vec<&'static str>)> {

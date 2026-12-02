@@ -1,11 +1,10 @@
 use std::io;
 
 use clap_complete::aot::{Shell, generate};
-use warp_core::channel::ChannelState;
 
 use crate::{Args, binary_name};
 
-/// Generate shell completions for the Warp CLI and write them to stdout.
+/// Generate shell completions for Cadence and write them to stdout.
 pub fn generate_to_stdout(shell: Option<Shell>) -> anyhow::Result<()> {
     let shell = match shell.or_else(Shell::from_env) {
         Some(s) => s,
@@ -15,8 +14,7 @@ pub fn generate_to_stdout(shell: Option<Shell>) -> anyhow::Result<()> {
     };
 
     let mut cmd = Args::clap_command();
-    let bin_name =
-        binary_name().unwrap_or_else(|| ChannelState::channel().cli_command_name().to_string());
+    let bin_name = binary_name().unwrap_or_else(|| "cadence".to_owned());
 
     generate(shell, &mut cmd, bin_name, &mut io::stdout());
     Ok(())

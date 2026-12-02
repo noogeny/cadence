@@ -2,7 +2,6 @@ use super::*;
 use crate::util::color::OPAQUE;
 
 #[test]
-#[cfg(not(target_family = "wasm"))]
 fn top_colors_invalid_image_test() {
     let invalid_image_path: PathBuf = [
         env!("CARGO_MANIFEST_DIR"),

@@ -1,16 +1,9 @@
-#![cfg_attr(not(feature = "local_fs"), allow(dead_code))]
+mod block_list;
+pub mod commands;
+mod sqlite;
+pub mod state_import;
 
-cfg_if::cfg_if! {
-    if #[cfg(feature = "local_fs")] {
-        mod block_list;
-        mod sqlite;
-        pub mod commands;
-    }
-}
-
-pub use persistence::model;
-#[cfg_attr(not(feature = "local_fs"), expect(unused_imports))]
-pub use persistence::schema;
+pub use persistence::{model, schema};
 
 #[cfg(feature = "integration_tests")]
 pub mod testing;
@@ -21,19 +14,14 @@ use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 
-use ai::workspace::WorkspaceMetadata as CodeWorkspaceMetadata;
 use chrono::{DateTime, Local};
 use instant::Instant;
 use lsp::supported_servers::LSPServerType;
-#[cfg(any(feature = "local_fs", feature = "integration_tests"))]
-pub use sqlite::database_file_path_for_current_scope;
 // Only re-exported for integration tests (via `integration_testing::persistence`);
 // in-crate code should resolve paths through `database_file_path_for_current_scope`.
-#[cfg(any(feature = "local_fs", feature = "integration_tests"))]
 #[cfg_attr(not(feature = "integration_tests"), expect(unused_imports))]
 pub use sqlite::database_file_path_for_scope;
-#[cfg(any(feature = "local_fs", feature = "integration_tests"))]
-pub use sqlite::establish_ro_connection;
+pub use sqlite::{database_file_path_for_current_scope, establish_ro_connection};
 use warp_core::command::ExitCode;
 use warp_errors::report_error;
 use warpui::{Entity, SingletonEntity};
@@ -41,6 +29,7 @@ use warpui::{Entity, SingletonEntity};
 use self::model::Project;
 use crate::app_state::AppState;
 use crate::persisted_workspace::EnablementState;
+use crate::projects::metadata::WorkspaceMetadata as CodeWorkspaceMetadata;
 use crate::suggestions::ignored_suggestions_model::SuggestionType;
 use crate::terminal::history::PersistedCommand;
 use crate::terminal::model::block::SerializedBlock;
@@ -50,10 +39,6 @@ use crate::terminal::model::session::SessionId;
 pub enum PersistenceScope {
     /// The GUI app (and other launch modes that share its database).
     App,
-    /// The `warp-tui` front-end, which keeps its own database so GUI/TUI
-    /// version skew can never migrate a shared database out from under the
-    /// older binary. Cloud sync is the cross-front-end sharing mechanism.
-    Tui,
     RemoteServerDaemon {
         identity_key: String,
     },
@@ -88,10 +73,6 @@ pub enum PersistedDataScope {
     /// The GUI app: everything, including window/tab/block session
     /// restoration and command history.
     Full,
-    /// The `warp-tui` front-end: command history, cloud objects, user profiles,
-    /// and agent/conversation state, but no GUI session restoration or pending
-    /// object actions.
-    TuiFrontend,
     /// The remote server daemon: only codebase index metadata.
     CodebaseIndicesOnly,
 }
@@ -104,10 +85,7 @@ impl PersistedDataScope {
 
     /// Shell-command history consumed by both interactive front-ends.
     fn command_history(self) -> bool {
-        matches!(
-            self,
-            PersistedDataScope::Full | PersistedDataScope::TuiFrontend
-        )
+        matches!(self, PersistedDataScope::Full)
     }
 }
 
@@ -116,7 +94,6 @@ impl PersistedDataScope {
 /// Returns the previously-persisted data, if any, and handles for
 /// writing updated data to persist, if the persistence subsystem is
 /// available.
-#[cfg_attr(not(feature = "local_fs"), allow(unused_variables))]
 pub fn initialize(
     scope: PersistenceScope,
     data_scope: PersistedDataScope,
@@ -124,13 +101,7 @@ pub fn initialize(
     // Record the scope for ad-hoc read-only connections; keep the first value
     // if this is ever called more than once in a process (e.g. tests).
     let _ = CURRENT_SCOPE.set(scope.clone());
-    cfg_if::cfg_if! {
-        if #[cfg(feature = "local_fs")] {
-            sqlite::initialize(scope, data_scope)
-        } else {
-            (None, None)
-        }
-    }
+    sqlite::initialize(scope, data_scope)
 }
 
 // Remove sqlite database as part of Logout v0.
@@ -264,7 +235,6 @@ pub enum ModelEvent {
     // These are employed as part of Logout v0 to ensure that the writer thread
     // does not continue writing to the DB after the user has logged out and the DB is deleted.
     PauseAndRemoveDatabase,
-    #[cfg(feature = "local_fs")]
     ReconstructAndResume,
 
     /// Close the SQLite writer thread when the app is about to quit.

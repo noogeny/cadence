@@ -52,34 +52,34 @@ Primary paths: `app/src/lib.rs`, `app/src/server/telemetry/`, `app/src/tracing.r
 
 Primary paths: `app/Cargo.toml`, `Cargo.toml`, `crates/ai/`, `crates/ai_types/`, `crates/cloud_object_models/`, `crates/cloud_objects/`, `crates/graphql/`, `crates/warp_graphql_schema/`, `crates/computer_use/`, `crates/mcp/` and existing local consumers.
 
-- [ ] Use the actual GUI caller map to identify local skills, diff, workspace metadata and project-context requirements.
-- [ ] Retain those requirements while deleting builtin Agent runtime, cloud model/client/schema and computer-use code that has no required caller.
-- [ ] Remove obsolete manifest entries and lockfile packages; preserve generic user-selected external service support where a local caller needs it.
-- [ ] Validate skills, local review, notebooks, persistence and cockpit behavior and verify the resulting GUI dependency graph.
+- [x] Use the actual GUI caller map to identify local skills, diff, workspace metadata and project-context requirements.
+- [x] Retain those requirements while deleting builtin Agent runtime, cloud model/client/schema and computer-use code that has no required caller.
+- [x] Remove obsolete manifest entries and lockfile packages; preserve generic user-selected external service support where a local caller needs it.
+- [x] Validate skills, local review, notebooks, persistence and cockpit behavior and verify the resulting GUI dependency graph.
 - [ ] Review and commit each independently verifiable slice.
 
 ## Stage 3: Product identity and obsolete surface cleanup
 
 Primary paths: `app/src/workspace/`, `app/src/uri/`, `app/src/features.rs`, `app/Cargo.toml`, `crates/warp_cli/`, `crates/warp_core/src/channel/`, `crates/warp_core/src/paths.rs`, application bundle metadata and documentation.
 
-- [ ] Remove obsolete Warp community, feedback, cloud/download/login actions and their bindings.
-- [ ] Remove orphaned WASM/TUI/remote-tty paths and feature switches while preserving native terminal and SSH entrypoints.
-- [ ] Update product-facing metadata and documentation to the resulting local-only behavior.
+- [x] Remove obsolete Warp community, feedback, cloud/download/login actions and their bindings.
+- [x] Remove orphaned WASM/TUI/remote-tty paths and feature switches while preserving native terminal and SSH entrypoints.
+- [x] Update product-facing metadata and documentation to the resulting local-only behavior.
 - [ ] Validate CLI parsing, URI handling, window/tab behavior and the rendered GUI; review and commit.
 
 ## Stage 4: Production storage compatibility
 
 Primary paths: `crates/warp_core/src/paths.rs`, app persistence/configuration initialization, bundle entitlements and `script/install-cadence-app`.
 
-- [ ] Inventory accessible existing Cadence configuration/state locations without probing protected upstream App Group paths.
-- [ ] Define the concrete supported old-to-new path mapping from that evidence.
-- [ ] Add behavior tests for preservation and collision handling before changing path selection or migration.
+- [x] Inventory accessible existing Cadence configuration/state locations without probing protected upstream App Group paths.
+- [x] Define the concrete supported old-to-new path mapping from that evidence.
+- [x] Add behavior tests for preservation and collision handling before changing path selection or migration.
 - [ ] Remove the upstream production App Group probe and verify startup, settings and session restoration.
 - [ ] Review and commit; do not alter existing user files merely to make a test pass.
 
 ## Stage 5: Release, runtime acceptance and measurement
 
-- [ ] Run the final relevant nextest suite and targeted Clippy; apply scoped formatting.
+- [x] Run the final relevant nextest suite and targeted Clippy; apply scoped formatting.
 - [ ] Build with `cargo build --profile release-cadence -p cadence --bin cadence --features gui` using the recorded benchmark conditions.
 - [ ] Install with `./script/install-cadence-app`; verify bundle ID, code signature, installed executable hash and running version.
 - [ ] Exercise the installed GUI: shell output/input, new tab/split, cockpit session tracking, local skill/code review, settings and restoration.
@@ -95,3 +95,10 @@ Primary paths: `crates/warp_core/src/paths.rs`, app persistence/configuration in
 - Baseline valid cold build: Rust 1.94, release-cadence, GUI, jobs=3, 533.818 seconds; stripped executable 118,789,312 bytes. Evidence: `/tmp/cadence-cleanup-benchmark/baseline.json`.
 - Existing installed Cadence process 83506 has the database open under the old Warp App Group; ordinary Cadence/AgentCockpit state paths did not exist at inventory time. This requires a trusted consistent export before changing storage selection. Evidence: `/tmp/cadence-storage-before.json` and process file-descriptor inspection.
 - Stage 1 expanded suite: 2,403 passed, 9 skipped; targeted Clippy passed for cadence, warp_core, warpui_core and warp_search_core. One earlier run failed the existing real-shell pane bootstrap timeout under parallel build load; the isolated rerun passed and the subsequent full run with four test workers passed.
+
+- Final native suite: 3,214 passed, 11 skipped across cadence, warp_core, warpui_core, warp_search_core, mcp, http_client, remote_server, local_agent_cockpit, persistence, warp_cli, simple_logger, isolation_platform and warp_terminal. Evidence: `/tmp/cadence-final-tests.log`.
+- Strict targeted Clippy passed for the same packages with GUI, all-targets/tests and `-D warnings`. Applied the scoped Rust formatter once to 284 changed Rust files after code/lint fixes. Evidence: `/tmp/cadence-final-clippy.log`, `/tmp/cadence-cleanup-benchmark/formatted-rust-files.txt` and `git diff --check`.
+- Standalone state importer: 25 behavior tests passed. Explicit export helper preserved committed WAL contents and original database bytes, rejected backup collisions and cleaned its staging files. Actual protected old database export remains unavailable; the installed app and its database have not been replaced.
+- Packaging: 12 script tests passed, including real codesign tamper rejection, embedded/external plist alignment, wrapper arguments and atomic replacement/rollback. Existing wrapper test and Bash/Python syntax checks passed. A compiled final Release package has not yet been built.
+- OpenSSH fixture: actual key-authenticated localhost command returned `cadence-ssh-ready` with StrictModes and host-key verification retained. Fixture-owned authorization files use a private directory under the current user's home; no existing SSH configuration changed. Daemon/proxy acceptance awaits the final binary.
+- Restored three terminal regex fixtures from the pre-branding source: commit `f4e1624a14` had changed Warp sample text to Cadence without changing regexes or cell coordinates. Only the fixture text was restored; original matcher behavior and assertions remain.

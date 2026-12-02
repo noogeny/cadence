@@ -41,12 +41,10 @@ pub mod keys_settings;
 pub mod ligature_settings;
 mod line_editor_status;
 pub mod links;
-#[cfg(all(not(target_family = "wasm"), feature = "local_tty"))]
 pub mod local_shell;
-#[cfg(feature = "local_tty")]
 pub mod local_tty;
 mod meta_shortcuts;
-#[cfg(any(test, not(any(feature = "local_tty", feature = "remote_tty"))))]
+#[cfg(any(test, not(feature = "local_tty")))]
 pub mod mock_terminal_manager;
 pub mod model;
 pub mod model_events;
@@ -54,7 +52,6 @@ pub mod platform;
 pub mod prompt;
 pub mod prompt_render_helper;
 pub mod recorder;
-pub mod remote_tty;
 pub mod resizable_data;
 pub mod rich_history;
 pub mod safe_mode_settings;
@@ -71,8 +68,6 @@ pub mod view;
 pub mod warpify;
 mod waterfall_gap_element;
 mod writeable_pty;
-#[cfg(feature = "tui")]
-pub use writeable_pty::{PtyIntent, PtyIntentEvent, TerminalSurface};
 #[cfg(windows)]
 pub mod wsl;
 
@@ -81,11 +76,10 @@ pub use cli_agent::CLIAgent;
 pub(crate) mod cli_agent_sessions;
 
 pub use block_list_settings::*;
-#[cfg(any(test, not(any(feature = "local_tty", feature = "remote_tty"))))]
+#[cfg(any(test, not(feature = "local_tty")))]
 pub use mock_terminal_manager::MockTerminalManager;
 use model_events::{ModelEvent, ModelEventDispatcher};
 pub use secret_regex_updater::CustomSecretRegexUpdater;
-
 pub use shell_launch_state::ShellLaunchState;
 pub use terminal_manager::TerminalManager;
 pub use view::CANCEL_COMMAND_KEYBINDING;

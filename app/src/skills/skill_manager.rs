@@ -2,13 +2,13 @@
 mod file_watchers;
 use std::collections::{HashMap, HashSet};
 
-use ai::skills::{ParsedSkill, SkillPathOrigin, SkillScope};
 pub use file_watchers::{SkillWatcher, SkillWatcherEvent, extract_skill_parent_directory};
 use warp_util::host_id::HostId;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use super::{SkillDescriptor, SkillManagerEvent};
+use crate::skills::core::{ParsedSkill, SkillPathOrigin, SkillScope};
 use crate::skills::skill_utils::SkillDeduplicator;
 
 pub struct SkillManager {
@@ -33,9 +33,6 @@ pub struct SkillManager {
     /// Remote home skills themselves live in the shared file-skill indexes above,
     /// alongside local home and project skills.
     remote_home_directories: HashMap<HostId, LocalOrRemotePath>,
-    /// Lists every indexed project skill regardless of the working directory.
-    is_cloud_environment: bool,
-    cloud_working_dir: Option<LocalOrRemotePath>,
     #[allow(dead_code)]
     skill_watcher: ModelHandle<SkillWatcher>, // Can't remove this or it'll get cleaned up after new()
 }
@@ -60,8 +57,6 @@ impl SkillManager {
             skills_by_path: HashMap::new(),
             skills_by_name: HashMap::new(),
             remote_home_directories: HashMap::new(),
-            is_cloud_environment: false,
-            cloud_working_dir: None,
             skill_watcher,
         }
     }
@@ -92,18 +87,6 @@ impl SkillManager {
         // the home directory as their dir_path; project skills use their owning directory.
         let mut skill_paths = Vec::new();
         let mut deduplicator = SkillDeduplicator::default();
-        let path_matches_location = |path: &LocalOrRemotePath| match (working_directory, path) {
-            (Some(LocalOrRemotePath::Local(_)), LocalOrRemotePath::Local(_)) => true,
-            (
-                Some(LocalOrRemotePath::Remote(working_directory)),
-                LocalOrRemotePath::Remote(path),
-            ) => working_directory.host_id == path.host_id,
-            (None, LocalOrRemotePath::Local(_)) => self.is_cloud_environment,
-            (Some(LocalOrRemotePath::Local(_)), LocalOrRemotePath::Remote(_))
-            | (Some(LocalOrRemotePath::Remote(_)), LocalOrRemotePath::Local(_))
-            | (None, LocalOrRemotePath::Remote(_)) => false,
-        };
-
         if let Some(home_dir) = self.home_directory_for_origin(path_origin)
             && let Some(home_skill_paths) = self.directory_skills.get(&home_dir)
         {
@@ -115,20 +98,7 @@ impl SkillManager {
             );
         }
 
-        if self.is_cloud_environment {
-            // In cloud environments, all skills in the working directory's location are in scope
-            // regardless of cwd.
-            for (dir, dir_skill_paths) in &self.directory_skills {
-                if self.is_home_directory(dir) || !path_matches_location(dir) {
-                    continue;
-                }
-                for path in dir_skill_paths {
-                    skill_paths.push((dir.clone(), path.clone()));
-                }
-            }
-        } else if let Some(working_directory) =
-            working_directory.or_else(|| self.fallback_working_directory(path_origin))
-        {
+        if let Some(working_directory) = working_directory {
             let repo_root = repo_metadata::repositories::DetectedRepositories::as_ref(ctx)
                 .get_root_for_path(working_directory);
 
@@ -171,18 +141,6 @@ impl SkillManager {
         skills
     }
 
-    fn fallback_working_directory(
-        &self,
-        path_origin: &SkillPathOrigin,
-    ) -> Option<&LocalOrRemotePath> {
-        match path_origin {
-            SkillPathOrigin::Local => self.cloud_working_dir.as_ref(),
-            SkillPathOrigin::Remote { .. }
-            | SkillPathOrigin::RestoredDisplayOnly
-            | SkillPathOrigin::Unavailable => None,
-        }
-    }
-
     /// Returns the parsed home skills currently cached by the local watcher.
     pub fn home_skills(&self) -> impl Iterator<Item = &ParsedSkill> + '_ {
         dirs::home_dir()
@@ -202,6 +160,7 @@ impl SkillManager {
             SkillPathOrigin::Remote { host_id } => {
                 self.remote_home_directories.get(host_id).cloned()
             }
+            #[cfg(test)]
             SkillPathOrigin::RestoredDisplayOnly | SkillPathOrigin::Unavailable => None,
         }
     }
@@ -330,3 +289,7 @@ impl Entity for SkillManager {
 }
 
 impl SingletonEntity for SkillManager {}
+
+pub(crate) use self::file_watchers::{
+    REMOTE_CONTEXT_MAX_BATCH_BYTES, REMOTE_CONTEXT_MAX_FILE_BYTES, read_remote_text_file_contents,
+};

@@ -1,4 +1,4 @@
-//! Command-line interface for controlling a running local Warp app.
+//! Command-line interface for controlling a running local Cadence app.
 mod commands;
 mod completions;
 mod output;
@@ -17,16 +17,20 @@ use commands::{
 use completions::generate_completions_to_stdout;
 use output::write_control_error;
 
-use crate::agent::OutputFormat;
+use crate::OutputFormat;
 
-/// Hidden flag used by the channel-specific Warp app binary to enter `warpctrl` mode.
+/// Hidden flag used by the channel-specific Cadence app binary to enter `cadence-control` mode.
 pub const CONTROL_MODE_FLAG: &str = "--warpctrl";
 
-/// Parsed top-level arguments for `warpctrl`.
+/// Canonical command name for the local-control CLI.
+pub const COMMAND_NAME: &str = "cadence-control";
+
+/// Parsed top-level arguments for `cadence-control`.
 #[derive(Debug, Parser)]
 #[command(
-    name = "warpctrl",
-    display_name = "warpctrl",
+    name = COMMAND_NAME,
+    display_name = "Cadence Control",
+    version = crate::version_string(),
     about = "Control a running local Cadence app instance"
 )]
 pub struct ControlArgs {
@@ -59,15 +63,15 @@ pub enum ActionCatalogCommand {
 
 impl ControlArgs {
     pub fn from_env() -> Self {
-        let bin_name = crate::binary_name().unwrap_or_else(|| "warpctrl".to_owned());
+        let bin_name = crate::binary_name().unwrap_or_else(|| COMMAND_NAME.to_owned());
         Self::try_parse_from_args(std::env::args_os(), bin_name).unwrap_or_else(|err| err.exit())
     }
 
-    /// Parse Warp Control arguments only when the wrapper-injected mode flag is present.
+    /// Parse Cadence Control arguments only when the wrapper-injected mode flag is present.
     ///
-    /// Startup calls this before the normal Warp/Oz parser. Arguments through
+    /// Startup calls this before the normal Cadence parser. Arguments through
     /// `--warpctrl` are removed, and the remaining arguments are parsed as if
-    /// the standalone command name were `warpctrl`.
+    /// the standalone command name were `cadence-control`.
     pub fn from_control_mode_env() -> Option<Self> {
         Self::try_parse_control_mode_from(std::env::args_os())
             .map(|result| result.unwrap_or_else(|err| err.exit()))
@@ -79,7 +83,7 @@ impl ControlArgs {
         I: IntoIterator<Item = T>,
         T: Into<OsString>,
     {
-        let mut stripped_args = vec![OsString::from("warpctrl")];
+        let mut stripped_args = vec![OsString::from(COMMAND_NAME)];
         let mut found_control_mode = false;
 
         for arg in args {
@@ -93,11 +97,11 @@ impl ControlArgs {
             stripped_args.push(arg);
         }
 
-        found_control_mode.then(|| Self::try_parse_from_args(stripped_args, "warpctrl"))
+        found_control_mode.then(|| Self::try_parse_from_args(stripped_args, COMMAND_NAME))
     }
 
     pub fn clap_command() -> clap::Command {
-        let bin_name = crate::binary_name().unwrap_or_else(|| "warpctrl".to_owned());
+        let bin_name = crate::binary_name().unwrap_or_else(|| COMMAND_NAME.to_owned());
         Self::clap_command_for_bin_name(bin_name)
     }
 
@@ -133,13 +137,13 @@ impl ControlArgs {
     }
 }
 
-/// Top-level `warpctrl` command groups.
+/// Top-level `cadence-control` command groups.
 #[derive(Debug, Clone, Subcommand)]
 pub enum ControlCommand {
-    /// Inspect local Warp app instances.
+    /// Inspect local Cadence app instances.
     #[command(subcommand)]
     Instance(InstanceCommand),
-    /// Inspect a selected local Warp app.
+    /// Inspect a selected local Cadence app.
     #[command(subcommand)]
     App(AppCommand),
     /// Inspect local-control capabilities.
@@ -149,18 +153,18 @@ pub enum ControlCommand {
     #[command(subcommand)]
     Action(ActionCatalogCommand),
 
-    /// Inspect local Warp windows.
+    /// Inspect local Cadence windows.
     #[command(subcommand)]
     Window(WindowCommand),
 
-    /// Control local Warp tabs.
+    /// Control local Cadence tabs.
     #[command(subcommand)]
     Tab(TabCommand),
-    /// Inspect local Warp panes.
+    /// Inspect local Cadence panes.
     #[command(subcommand)]
     Pane(PaneCommand),
 
-    /// Inspect local Warp sessions.
+    /// Inspect local Cadence sessions.
     #[command(subcommand)]
     Session(SessionCommand),
 
@@ -168,7 +172,7 @@ pub enum ControlCommand {
     #[command(subcommand)]
     Input(InputCommand),
 
-    /// Inspect Warp themes.
+    /// Inspect Cadence themes.
     #[command(subcommand)]
     Theme(ThemeCommand),
 
@@ -188,25 +192,25 @@ pub enum ControlCommand {
     #[command(subcommand)]
     File(FileCommand),
 
-    /// Open or toggle local Warp surfaces.
+    /// Open or toggle local Cadence surfaces.
     #[command(subcommand)]
     Surface(SurfaceCommand),
 
     /// Generate shell completions for your shell to stdout.
     ///
     /// For bash, add the following to ~/.bashrc:
-    ///     source <(path/to/warpctrl completions bash)
+    ///     source <(path/to/cadence-control completions bash)
     ///
     /// For zsh, add the following to ~/.zshrc:
-    ///     source <(path/to/warpctrl completions zsh)
+    ///     source <(path/to/cadence-control completions zsh)
     ///
     /// For fish, add the following to ~/.config/fish/config.fish:
-    ///     path/to/warpctrl completions fish | source
+    ///     path/to/cadence-control completions fish | source
     ///
     /// For Powershell, add the following to $PROFILE:
-    ///     path\to\warpctrl completions powershell | Out-String | Invoke-Expression
+    ///     path\to\cadence-control completions powershell | Out-String | Invoke-Expression
     ///
-    /// If no shell is provided, this defaults to the shell that Warp was run from.
+    /// If no shell is provided, this defaults to the shell that Cadence was run from.
     #[command(verbatim_doc_comment)]
     Completions {
         /// Shell to generate completions for.
@@ -215,29 +219,29 @@ pub enum ControlCommand {
     },
 }
 
-/// Commands that inspect locally discoverable Warp instances.
+/// Commands that inspect locally discoverable Cadence instances.
 #[derive(Debug, Clone, Subcommand)]
 pub enum InstanceCommand {
-    /// List locally discoverable Warp instances.
+    /// List locally discoverable Cadence instances.
     List,
 
     /// Print app, protocol, active target, and action metadata for the selected instance.
     Inspect(TargetArgs),
 }
 
-/// Commands that inspect the selected Warp app instance.
+/// Commands that inspect the selected Cadence app instance.
 #[derive(Debug, Clone, Subcommand)]
 pub enum AppCommand {
-    /// Check that the selected local Warp app responds.
+    /// Check that the selected local Cadence app responds.
     Ping(TargetArgs),
 
-    /// Print protocol and build identity metadata for the selected local Warp app.
+    /// Print protocol and build identity metadata for the selected local Cadence app.
     Version(TargetArgs),
 
     /// Print the active window/tab/pane/session chain.
     Active(TargetArgs),
 
-    /// Focus the selected local Warp app.
+    /// Focus the selected local Cadence app.
     Focus(TargetArgs),
 }
 
@@ -256,10 +260,10 @@ pub enum CapabilityCommand {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum WindowCommand {
-    /// List windows in the selected local Warp app.
+    /// List windows in the selected local Cadence app.
     List(TargetArgs),
 
-    /// Inspect one window in the selected local Warp app.
+    /// Inspect one window in the selected local Cadence app.
     Inspect(TargetArgs),
 
     /// Create a new window.
@@ -272,13 +276,13 @@ pub enum WindowCommand {
     Close(TargetArgs),
 }
 
-/// Commands that control tabs in the selected Warp app instance.
+/// Commands that control tabs in the selected Cadence app instance.
 #[derive(Debug, Clone, Subcommand)]
 pub enum TabCommand {
-    /// List tabs in the selected local Warp app.
+    /// List tabs in the selected local Cadence app.
     List(TargetArgs),
 
-    /// Inspect one tab in the selected local Warp app.
+    /// Inspect one tab in the selected local Cadence app.
     Inspect(TargetArgs),
 
     /// Create a new terminal tab in the active window.
@@ -314,13 +318,13 @@ pub enum TabColorCommand {
     Clear(TargetArgs),
 }
 
-/// Commands that inspect local Warp panes.
+/// Commands that inspect local Cadence panes.
 #[derive(Debug, Clone, Subcommand)]
 pub enum PaneCommand {
-    /// List panes in the selected local Warp app.
+    /// List panes in the selected local Cadence app.
     List(TargetArgs),
 
-    /// Inspect one pane in the selected local Warp app.
+    /// Inspect one pane in the selected local Cadence app.
     Inspect(TargetArgs),
 
     /// Split the active pane.
@@ -351,13 +355,13 @@ pub enum PaneCommand {
     ResetName(TargetArgs),
 }
 
-/// Commands that inspect local Warp sessions.
+/// Commands that inspect local Cadence sessions.
 #[derive(Debug, Clone, Subcommand)]
 pub enum SessionCommand {
-    /// List sessions in the selected local Warp app.
+    /// List sessions in the selected local Cadence app.
     List(TargetArgs),
 
-    /// Inspect one session in the selected local Warp app.
+    /// Inspect one session in the selected local Cadence app.
     Inspect(TargetArgs),
 
     /// Activate a session.
@@ -405,7 +409,7 @@ pub enum SurfaceCommand {
     #[command(subcommand)]
     Keybindings(SurfaceOpenCommand),
 
-    /// Open or toggle Warp Drive.
+    /// Open or toggle the legacy warp-drive surface.
     #[command(subcommand)]
     WarpDrive(SurfaceOpenToggleCommand),
 
@@ -482,7 +486,7 @@ pub enum SurfaceToggleCommand {
     Toggle(TargetArgs),
 }
 
-/// Commands that inspect Warp themes.
+/// Commands that inspect Cadence themes.
 #[derive(Debug, Clone, Subcommand)]
 pub enum ThemeCommand {
     /// List available themes.
@@ -494,7 +498,7 @@ pub enum ThemeCommand {
     /// Set the current theme.
     Set(ThemeSetArgs),
 
-    /// Set whether Warp follows the system theme.
+    /// Set whether Cadence follows the system theme.
     SystemSet(ThemeSystemSetArgs),
 
     /// Set the light theme used when following the system theme.
@@ -554,18 +558,18 @@ pub enum KeybindingCommand {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum FileCommand {
-    /// Open a file in Warp.
+    /// Open a file in Cadence.
     Open(FileOpenArgs),
 }
 
-/// Exact selectors for a target within the selected Warp instance.
+/// Exact selectors for a target within the selected Cadence instance.
 #[derive(Debug, Clone, Args, Default)]
 pub struct TargetArgs {
-    /// Target a specific local Warp instance id from `warpctrl instance list`.
+    /// Target a specific local Cadence instance id from `warpctrl instance list`.
     #[arg(long = "instance", conflicts_with = "pid")]
     pub instance: Option<String>,
 
-    /// Target a specific local Warp process id.
+    /// Target a specific local Cadence process id.
     #[arg(long = "pid", conflicts_with = "instance")]
     pub pid: Option<u32>,
 

@@ -1,7 +1,6 @@
 use std::path::Path;
 
 use futures::channel::oneshot;
-use line_ending::LineEnding;
 use vec1::vec1;
 use warp_editor::content::buffer::{InitialBufferState, SelectionOffsets};
 use warp_editor::multiline::MultilineString;
@@ -17,82 +16,6 @@ use crate::test_util::settings::initialize_settings_for_tests;
 fn initialize_deps(app: &mut App) {
     app.add_singleton_model(|_| Appearance::mock());
     initialize_settings_for_tests(app);
-}
-
-#[test]
-fn test_apply_v4a_final_bytes() {
-    use ai::agent::action::{AIAgentActionType, FileEdit};
-    use ai::diff_validation::{DiffType, ParsedDiff, V4AHunk, fuzzy_match_v4a_diffs};
-    use warp_multi_agent_api::message::tool_call::{ApplyFileDiffs, apply_file_diffs};
-
-    App::test((), |mut app| async move {
-        initialize_deps(&mut app);
-        let fixtures: Vec<serde_json::Value> = serde_json::from_str(include_str!(
-            "../../../../crates/ai/src/diff_validation/testdata/blank_lines.json"
-        ))
-        .unwrap();
-        for fixture in fixtures {
-            let hunk: V4AHunk = serde_json::from_value(fixture["dual"].clone()).unwrap();
-            let call = ApplyFileDiffs {
-                v4a_updates: vec![apply_file_diffs::V4aFileUpdate {
-                    file_path: "fixture.txt".into(),
-                    hunks: vec![apply_file_diffs::v4a_file_update::Hunk {
-                        change_context: hunk.change_context,
-                        pre_context: hunk.pre_context,
-                        old: hunk.old,
-                        new: hunk.new,
-                        post_context: hunk.post_context,
-                        line_data: hunk.line_data.map(|data| {
-                            apply_file_diffs::v4a_file_update::hunk::LineData {
-                                pre_context: data.pre_context,
-                                old: data.old,
-                                new: data.new,
-                                post_context: data.post_context,
-                            }
-                        }),
-                    }],
-                    ..Default::default()
-                }],
-                ..Default::default()
-            };
-            let AIAgentActionType::RequestFileEdits { file_edits, .. } = call.into() else {
-                panic!("expected file edits");
-            };
-            let FileEdit::Edit(ParsedDiff::V4AEdit { hunks, .. }) = &file_edits[0] else {
-                panic!("expected V4A edit");
-            };
-            let initial = fixture["initial"].as_str().unwrap();
-            let diff = fuzzy_match_v4a_diffs("fixture.txt", hunks, None, initial);
-            let DiffType::Update { deltas, .. } = diff.diff_type else {
-                panic!("expected update");
-            };
-            let editor = mock_model(&mut app, initial, ContentVersion::new());
-            // LF fixtures must not inherit the platform default for empty buffers.
-            editor.update(&mut app, |editor, ctx| {
-                editor.buffer().update(ctx, |buffer, _| {
-                    buffer.set_line_ending_mode(LineEnding::LF);
-                });
-            });
-            layout_model(&mut app, &editor).await;
-            editor.update(&mut app, |editor, ctx| editor.apply_diffs(deltas, ctx));
-            editor.read(&app, |editor, ctx| {
-                assert_eq!(
-                    editor
-                        .content()
-                        .as_ref(ctx)
-                        .text_with_line_ending()
-                        .as_str(),
-                    fixture
-                        .get("gui_final")
-                        .unwrap_or(&fixture["final"])
-                        .as_str()
-                        .unwrap(),
-                    "{}",
-                    fixture["name"]
-                );
-            });
-        }
-    });
 }
 
 fn mock_model(app: &mut App, text: &str, version: ContentVersion) -> ModelHandle<CodeEditorModel> {
@@ -1211,85 +1134,6 @@ fn test_hidden_lines_window_is_symmetric_around_changes() {
             // (Line 19 sits outside the considered range: `line_count`'s
             // convention assumes a trailing newline, which this fixture omits.)
             assert_eq!(hidden_lines, vec![0..5, 12..19]);
-        });
-    })
-}
-
-/// The TUI diff pipeline: `new_tui` + seed + `apply_diffs` +
-/// `hide_lines_outside_of_active_diff` + `expand_diffs` must land removed-line
-/// ghosts in `CharCellState` and hidden line ranges in the render state, even
-/// though `hide_lines_outside_of_active_diff` arms `delay_rendering` and the
-/// resulting `rebuild_layout` is a version-stamp no-op in char-cell mode.
-#[test]
-fn test_char_cell_diff_pipeline_populates_ghosts_and_hidden_ranges() {
-    App::test((), |mut app| async move {
-        use futures::StreamExt;
-
-        initialize_deps(&mut app);
-        // Ten lines with a conventional trailing newline (as file content has).
-        let base: String = (0..10).map(|i| format!("line{i}\n")).collect();
-        let editor = app.add_model(|ctx| {
-            let mut model = CodeEditorModel::new_tui(80, ctx);
-            model.reset_content(InitialBufferState::plain_text(&base), ctx);
-            model
-        });
-
-        let (diff_tx, mut diff_rx) = futures::channel::mpsc::unbounded();
-        app.update(|ctx| {
-            ctx.subscribe_to_model(&editor, move |_, event, _| {
-                if let CodeEditorModelEvent::DiffUpdated = event {
-                    let _ = diff_tx.unbounded_send(());
-                }
-            });
-        });
-
-        // The exact sequence the TUI diff wrapper runs per edited file. Delta
-        // line ranges are 1-indexed (matching the executor's resolved deltas),
-        // so 5..6 replaces 0-based line 4.
-        editor.update(&mut app, |editor, ctx| {
-            editor.apply_diffs(
-                vec![DiffDelta {
-                    replacement_line_range: 5..6,
-                    insertion: "changed\n".to_string(),
-                }],
-                ctx,
-            );
-            editor.hide_lines_outside_of_active_diff(3, ctx);
-            editor.expand_diffs(ctx);
-        });
-
-        // The diff computes asynchronously (and `expand_diffs` emits an early
-        // `DiffUpdated` before it lands); keep consuming events until the
-        // ghost block arrives — the model must recalculate hidden lines and
-        // push ghosts on its own, with no further calls from this consumer
-        // (nextest's timeout fails the test if it never does).
-        loop {
-            diff_rx.next().await.expect("DiffUpdated should be emitted");
-            layout_model(&mut app, &editor).await;
-            let has_ghosts = app.read(|ctx| {
-                editor
-                    .as_ref(ctx)
-                    .render_state()
-                    .as_ref(ctx)
-                    .char_cell()
-                    .is_some_and(|char_cell| !char_cell.display_lattice(&[]).ghosts().is_empty())
-            });
-            if has_ghosts {
-                break;
-            }
-        }
-
-        app.read(|ctx| {
-            let render = editor.as_ref(ctx).render_state().as_ref(ctx);
-            let char_cell = render.char_cell().expect("new_tui builds char-cell mode");
-            let ghosts = char_cell.display_lattice(&[]).ghosts().to_vec();
-            assert_eq!(ghosts.len(), 1);
-            assert_eq!(ghosts[0].content, "line4\n");
-
-            // Change at 0-based line 4 with 3 context lines: only the leading
-            // and trailing unchanged runs are hidden.
-            let hidden = char_cell.hidden_line_ranges(ctx);
-            assert_eq!(hidden, vec![0..1, 8..10]);
         });
     })
 }

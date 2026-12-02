@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+export CADENCE_BUILD_METADATA="$(python3 script/cadence_build_metadata.py --fresh)"
 
 PROFILE_FLAG=""
 if [[ "${1:-}" == "--release" ]]; then

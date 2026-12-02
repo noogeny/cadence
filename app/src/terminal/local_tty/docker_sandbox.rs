@@ -13,7 +13,6 @@ use crate::util::path::{resolve_executable, resolve_executable_in_path};
 ///
 /// Falls back to the process's `PATH` if the interactive PATH capture
 /// fails.
-#[cfg(feature = "local_tty")]
 pub fn resolve_sbx_path_from_user_shell(
     ctx: &mut AppContext,
 ) -> BoxFuture<'static, Option<PathBuf>> {

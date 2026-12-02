@@ -1,37 +1,39 @@
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
 use command::blocking::Command;
-use warp_core::channel::ChannelState;
 use warp_util::path::ShellFamily;
 
-/// Compute the target path where the Warp Control symlink should be installed, based on channel
+/// Name of the installed local control command.
+pub const CONTROL_COMMAND_NAME: &str = "cadence-control";
+
+/// Returns the global Cadence Control command path.
 fn warpctrl_install_target_path() -> PathBuf {
-    PathBuf::from("/usr/local/bin").join(ChannelState::channel().warpctrl_command_name())
+    PathBuf::from("/usr/local/bin").join(CONTROL_COMMAND_NAME)
 }
 
-/// Compute the source path of the warpctrl wrapper inside the current app bundle.
-///
-/// Oz commands are part of the shared executable's normal argument parser, so
-/// Oz can symlink directly to the current executable. Warp Control has a
-/// separate parser selected by the hidden `--warpctrl` flag, so its installed
-/// symlink must target the bundled wrapper that injects that flag. Without it,
-/// Warp Control subcommands such as `tab` would reach the normal parser and be
-/// rejected as unknown.
+/// The bundled wrapper selects the separate control parser using the internal `--warpctrl` flag.
+/// A direct symlink to the shared executable would select the normal Cadence parser instead.
 fn warpctrl_bundle_source_path() -> Result<PathBuf> {
     let current_binary =
         std::env::current_exe().context("Failed to get current executable path")?;
-    let bundle_root = current_binary
-        .parent()
-        .and_then(|p| p.parent())
-        .and_then(|p| p.parent())
-        .ok_or_else(|| anyhow!("Current executable is not inside a bundled app"))?;
-    Ok(bundle_root
-        .join("Contents/Resources/bin")
-        .join(ChannelState::channel().warpctrl_command_name()))
+    warpctrl_bundle_source_path_from(&current_binary)
 }
+
+fn warpctrl_bundle_source_path_from(current_binary: &Path) -> Result<PathBuf> {
+    let executable_dir = current_binary
+        .parent()
+        .filter(|path| path.file_name().is_some_and(|name| name == "MacOS"))
+        .ok_or_else(|| anyhow!("Current executable is not inside a bundled Cadence app"))?;
+    let contents = executable_dir
+        .parent()
+        .filter(|path| path.file_name().is_some_and(|name| name == "Contents"))
+        .ok_or_else(|| anyhow!("Current executable is not inside a bundled Cadence app"))?;
+    Ok(contents.join("Resources/bin").join(CONTROL_COMMAND_NAME))
+}
+
 fn path_resolves_to(path: &Path, expected_path: &Path) -> bool {
     let Ok(path) = path.canonicalize() else {
         return false;
@@ -42,12 +44,19 @@ fn path_resolves_to(path: &Path, expected_path: &Path) -> bool {
     path == expected_path
 }
 
-/// Whether the installed Warp Control command resolves to this app bundle's wrapper.
+fn executable_wrapper(path: &Path) -> bool {
+    fs::metadata(path)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+}
+
+/// Whether cadence-control resolves to this app bundle's wrapper.
 pub fn is_warpctrl_installed() -> bool {
     let Ok(source) = warpctrl_bundle_source_path() else {
         return false;
     };
-    path_resolves_to(&warpctrl_install_target_path(), &source)
+    executable_wrapper(&source)
+        && warpctrl_install_target_path().is_symlink()
+        && path_resolves_to(&warpctrl_install_target_path(), &source)
 }
 
 /// Create a symlink with elevated privileges using osascript
@@ -67,7 +76,7 @@ fn create_symlink_with_admin(source: &Path, target: &Path) -> Result<()> {
 
     // Use osascript to run the ln command with admin privileges, with a custom prompt
     let script = format!(
-        "do shell script \"ln -sf {escaped_source} {escaped_target}\" with prompt \"Cadence needs administrator privileges to install the command in /usr/local/bin.\" with administrator privileges"
+        "do shell script \"ln -sfn {escaped_source} {escaped_target}\" with prompt \"Cadence needs administrator privileges to install the command in /usr/local/bin.\" with administrator privileges"
     );
 
     log::debug!("Creating symlink with admin privileges");
@@ -127,7 +136,7 @@ fn remove_file_with_admin(target: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Install a channel-specific CLI symlink.
+/// Install a CLI symlink.
 ///
 /// The target must either be absent or already be a symlink. Installation first
 /// attempts to create the symlink without elevated privileges, then falls back
@@ -138,6 +147,15 @@ fn install_symlink(source: &Path, target: &Path, command_name: &str) -> Result<(
             "Cannot install {command_name}: {:?} exists but is not a symlink. Please remove it manually first.",
             target
         ));
+    }
+
+    if target.is_symlink() {
+        // Unlink the alias itself; never follow a directory symlink during replacement.
+        if fs::remove_file(target).is_err() {
+            create_symlink_with_admin(source, target)
+                .context("Failed to replace CLI symlink with administrator privileges")?;
+            return Ok(());
+        }
     }
 
     match symlink(source, target) {
@@ -159,13 +177,13 @@ fn install_symlink(source: &Path, target: &Path, command_name: &str) -> Result<(
     Ok(())
 }
 
-/// Uninstall a channel-specific CLI symlink.
+/// Uninstall a CLI symlink.
 ///
 /// The target must be a symlink so uninstalling cannot remove an unrelated
 /// file. Removal first runs without elevated privileges, then falls back to
 /// prompting for administrator privileges.
 fn uninstall_symlink(target: &Path, command_name: &str) -> Result<()> {
-    if !target.exists() {
+    if !target.exists() && !target.is_symlink() {
         return Err(anyhow!("{command_name} is not currently installed."));
     }
 
@@ -191,29 +209,30 @@ fn uninstall_symlink(target: &Path, command_name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Install Warp Control by symlinking its bundled wrapper into /usr/local/bin.
-///
-/// The wrapper contains no control implementation. It resolves this installed
-/// symlink back into the app bundle, launches the shared Warp executable, and
-/// injects `--warpctrl` so startup selects the separate Warp Control parser
-/// before normal parsing or GUI startup.
+/// Installs cadence-control using the bundled wrapper that injects `--warpctrl`.
 pub fn install_warpctrl() -> Result<()> {
     let warpctrl_path = warpctrl_install_target_path();
     let warpctrl_source = warpctrl_bundle_source_path()?;
 
-    if !warpctrl_source.exists() {
+    if !executable_wrapper(&warpctrl_source) {
         return Err(anyhow!(
-            "Cannot install Cadence Control CLI: bundled wrapper not found at {}",
+            "Cannot install cadence-control: bundled wrapper missing or not executable at {}",
             warpctrl_source.display()
         ));
     }
 
-    install_symlink(&warpctrl_source, &warpctrl_path, "Cadence Control CLI")
+    install_symlink(&warpctrl_source, &warpctrl_path, CONTROL_COMMAND_NAME)?;
+    if !warpctrl_path.is_symlink() || !path_resolves_to(&warpctrl_path, &warpctrl_source) {
+        return Err(anyhow!(
+            "cadence-control installation did not resolve to the bundled wrapper"
+        ));
+    }
+    Ok(())
 }
 
-/// Uninstall the Warp Control CLI by removing the symlink from /usr/local/bin
+/// Removes only the global cadence-control symlink.
 pub fn uninstall_warpctrl() -> Result<()> {
-    uninstall_symlink(&warpctrl_install_target_path(), "Cadence Control command")
+    uninstall_symlink(&warpctrl_install_target_path(), CONTROL_COMMAND_NAME)
 }
 
 #[cfg(test)]

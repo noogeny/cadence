@@ -3,7 +3,7 @@
 OS_TYPE="$(uname -s)"
 
 if [[ "$OS_TYPE" = "Darwin" ]]; then
-  ./script/macos/bundle "$@"
+  exec ./script/install-cadence-app --package-only "$@"
 elif [[ "$OS_TYPE" = "Linux" ]]; then
   ./script/linux/bundle "$@"
 elif [[ "$OS_TYPE" =~ ^[MINGW64_NT|MSYS_NT] ]]; then

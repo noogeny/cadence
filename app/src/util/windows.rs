@@ -8,7 +8,6 @@ use crate::system::SystemInfo;
 
 const KASPERSKY_PROCESS_NAME: &str = "avp";
 
-#[cfg(feature = "local_fs")]
 pub fn install_dir() -> Result<path::PathBuf> {
     let current_exe = env::current_exe()?;
     current_exe

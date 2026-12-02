@@ -26,7 +26,6 @@ pub struct SyncClock {
 }
 
 impl SyncClock {
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
     pub fn new() -> Self {
         Self {
             server_version: ContentVersion::from_raw(0),
@@ -43,7 +42,6 @@ impl SyncClock {
     }
 
     /// Bump the server version after a file-watcher change.
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
     pub fn bump_server(&mut self) -> ContentVersion {
         self.server_version = ContentVersion::new();
         self.server_version
@@ -55,7 +53,6 @@ impl SyncClock {
     }
 
     /// Check whether a client edit's expected server version matches our local state.
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
     pub fn client_edit_matches(&self, expected_server_version: ContentVersion) -> bool {
         self.server_version == expected_server_version
     }

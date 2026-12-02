@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 
-use ai::agent::action::InsertReviewComment;
 use chrono::{DateTime, Local};
 
 use super::comment::ImportedCommentDetails;
 use super::{PendingImportedReviewComment, PendingImportedReviewCommentTarget};
+use crate::code_review::comments::InsertReviewComment;
 use crate::code_review::comments::diff_hunk_parser::parse_diff_hunk;
 
 #[derive(Debug)]

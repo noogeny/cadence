@@ -1,8 +1,8 @@
 # Cadence
 
-A **100% local-only** Multi-CLI Agent Cockpit and GPU-accelerated developer terminal.
+A local CLI Agent Cockpit and GPU-accelerated developer terminal.
 
-Run Claude Code, Codex, Gemini CLI, OpenCode, Aider, Goose, Cursor CLI, Copilot CLI, and your own custom internal coding agents side-by-side across isolated local Git worktrees — with **zero cloud accounts, zero telemetry, zero remote servers, and zero login gates**.
+Run Claude Code, Codex, Gemini CLI, OpenCode, Aider, Goose, Cursor CLI, Copilot CLI, and custom coding agents side by side in isolated Git worktrees. Cadence has no hosted backend, login gate, or telemetry collection. CLI tools and language servers use their own service and network configuration.
 
 ---
 
@@ -26,20 +26,23 @@ Run Claude Code, Codex, Gemini CLI, OpenCode, Aider, Goose, Cursor CLI, Copilot 
 
 ### 2. Local-Only Privacy & Decoupling Guarantee
 - **Zero Login / Zero Onboarding**: Boots straight into your local terminal workspace and Agent Cockpit.
-- **Zero Cloud Traffic**:
-  - GraphQL, Firebase Auth, upstream Server Public API, RudderStack Telemetry, Sentry Crash Reporting, Cloud Preferences Sync, Cloud Objects RTC WebSocket, and Autoupdate are all stripped or hard-disabled at compile/runtime.
+- **Local application services**:
+  - Upstream authentication, GraphQL, cloud objects, telemetry collection, crash uploads and automatic updates are removed.
+  - Native SSH remains available. Cadence can upload a matching local worker over SCP; cross-platform workers must be supplied locally. Ordinary SSH remains available when a compatible worker is absent.
 - **Independent Identity & Storage**:
   - App ID: `dev.local.Cadence`
   - URL scheme: `cadence://`
   - Log file: `cadence.log`
   - Custom CLI agent registry: `~/.config/cadence/cli_agents.toml`
+  - macOS state: `~/Library/Application Support/dev.local.Cadence/warp.sqlite`
+  - Existing macOS settings and tab configurations remain under `~/.warp-oss`.
 
 ---
 
 ## Building & Running
 
 ### Prerequisites
-- Rust `1.90+` (`rustup`)
+- Rust from `rust-toolchain.toml` (`rustup`)
 - `pkg-config` (`brew install pkgconf` on macOS)
 - `git` and `git-lfs` (`git lfs pull`)
 
@@ -58,9 +61,30 @@ cargo run -p cadence --bin cadence --features "gui"
 ### Running Tests
 ```bash
 # Core local cockpit crate (git worktree manager, CLI registry, PTY heuristics, priority store)
-cargo test -p local_agent_cockpit
+cargo nextest run -p local_agent_cockpit
 cargo clippy -p local_agent_cockpit --all-targets -- -D warnings
 ```
+
+### Preserving state from an older macOS installation
+
+Older installations may keep `warp.sqlite` inside a Warp App Group. The new app uses its own
+Application Support directory and does not inspect that protected container. Before replacing an
+older installation, export the database from a terminal that already has access to it:
+
+```bash
+./script/export-cadence-state /path/to/old/warp.sqlite /path/to/export.sqlite
+```
+
+This produces a consistent standalone backup, including committed WAL data, and refuses to replace
+an existing backup. Stop Cadence, then use the new executable to import it before its first launch:
+
+```bash
+/path/to/new/cadence import-state /path/to/export.sqlite
+```
+
+Import validates the backup and preserves its bytes. An existing destination database is never
+replaced. Keep the old installation and database until import and restored sessions have been
+verified. Settings and tab configuration files stay in their existing directories.
 
 ---
 
