@@ -151,6 +151,8 @@ use warpui::platform::TerminationMode;
 use warpui::platform::app::{ApproveTerminateResult, TerminationRequestSource};
 use warpui::windowing::state::ApplicationStage;
 use warpui::{App, AppContext, Event, SingletonEntity, WindowId};
+use warpui_extras::user_preferences::in_memory::InMemoryPreferences;
+use warpui_extras::user_preferences::{self};
 use window_settings::WindowSettings;
 use workspace::sync_inputs::SyncedInputState;
 
@@ -501,6 +503,29 @@ pub fn run_integration_test(driver: TestDriver) -> Result<()> {
     run_internal(launch)
 }
 
+fn init_user_preferences_for_launch(
+    launch_mode: &LaunchMode,
+    private_factory: impl FnOnce() -> ::settings::PrivatePreferences,
+    public_factory: impl FnOnce() -> (user_preferences::Model, Option<user_preferences::Error>),
+) -> (
+    ::settings::PrivatePreferences,
+    user_preferences::Model,
+    Option<user_preferences::Error>,
+) {
+    if matches!(launch_mode, LaunchMode::RemoteServerDaemon { .. }) {
+        // Settings initialization can migrate values; workers must never address GUI stores.
+        (
+            ::settings::PrivatePreferences::new(Box::<InMemoryPreferences>::default()),
+            Box::<InMemoryPreferences>::default(),
+            None,
+        )
+    } else {
+        let private = private_factory();
+        let (public, error) = public_factory();
+        (private, public, error)
+    }
+}
+
 /// Initializes the native application lifecycle.
 fn run_internal(mut launch_mode: LaunchMode) -> Result<()> {
     let mut timer = IntervalTimer::new();
@@ -620,8 +645,12 @@ fn run_internal(mut launch_mode: LaunchMode) -> Result<()> {
     // Select the native settings surface before initializing preference backends.
     ::settings::set_settings_mode(::settings::SettingsMode::Gui);
 
-    let private_preferences = settings::init_private_user_preferences();
-    let (public_preferences, startup_toml_parse_error) = settings::init_public_user_preferences();
+    let (private_preferences, public_preferences, startup_toml_parse_error) =
+        init_user_preferences_for_launch(
+            &launch_mode,
+            settings::init_private_user_preferences,
+            settings::init_public_user_preferences,
+        );
 
     // When the SettingsFile feature flag is enabled, public settings live in
     // the TOML-backed store. When disabled, they live in the platform-native

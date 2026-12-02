@@ -2909,7 +2909,7 @@ impl ServerModel {
     fn interactive_path_future(
         ctx: &mut ModelContext<Self>,
     ) -> futures::future::BoxFuture<'static, Option<String>> {
-        { LocalShellState::handle(ctx).update(ctx, |s, ctx| s.get_interactive_path_env_var(ctx)) }
+        LocalShellState::handle(ctx).update(ctx, |s, ctx| s.get_interactive_path_env_var(ctx))
     }
 }
 
