@@ -22,7 +22,6 @@ use warpui::{App, UpdateView, WindowId};
 use watcher::HomeDirectoryWatcher;
 
 use super::*;
-use crate::auth::AuthStateProvider;
 use crate::context_chips::prompt::Prompt;
 use crate::editor::{DisplayPoint, EditorAction, Point};
 use crate::input_suggestions::Item;
@@ -386,7 +385,6 @@ pub fn initialize_app(app: &mut App) {
     app.add_singleton_model(|_| CLIAgentSessionsModel::new());
     app.add_singleton_model(crate::cockpit::LocalCockpitModel::new);
     app.add_singleton_model(AgentNotificationsModel::new);
-    app.add_singleton_model(|_| AuthStateProvider::new_for_test());
     app.add_singleton_model(AppTelemetryContextProvider::new_context_provider);
     app.add_singleton_model(DirectoryWatcher::new);
     app.add_singleton_model(|_| DetectedRepositories::default());

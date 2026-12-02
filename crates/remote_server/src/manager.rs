@@ -18,11 +18,8 @@ use warpui_core::r#async::FutureExt as _;
 use warpui_core::{Entity, ModelContext, ModelSpawner, SingletonEntity};
 
 use crate::HostId;
-use crate::auth::RemoteServerAuthContext;
 #[cfg(not(target_family = "wasm"))]
 use crate::client::ClientEvent;
-#[cfg(not(target_family = "wasm"))]
-use crate::client::InitializeParams;
 use crate::client::RemoteServerClient;
 use crate::proto::{
     DiffMode, DiffState, DiffStateErrorValue, DiffStateFileDelta, DiffStateMetadataUpdate,
@@ -66,7 +63,6 @@ struct ReconnectParams {
     host_id: HostId,
     exit_status: Option<RemoteServerExitStatus>,
     transport: Arc<dyn RemoteTransport>,
-    auth_context: Arc<RemoteServerAuthContext>,
     control_path: ControlPath,
     identity_key: String,
 }
@@ -265,11 +261,7 @@ pub enum RemoteSessionState {
     Connected {
         client: Arc<RemoteServerClient>,
         host_id: HostId,
-        /// Identity key that was active when this session was established.
-        /// Used by `rotate_auth_token` to ensure token rotation notifications
-        /// are only delivered to sessions that belong to the current user
-        /// identity, preventing a stale session for a previous identity from
-        /// receiving a different user's bearer token.
+        /// Local installation identifier selecting the remote daemon directory.
         identity_key: String,
         /// The transport's owning `Child`. See `Initializing::_child`.
         #[cfg(not(target_family = "wasm"))]
@@ -1106,10 +1098,6 @@ pub struct RemoteServerManager {
     /// remote server daemon on every (re)connect. Persists until
     /// `deregister_session`.
     session_bootstrap_info: HashMap<SessionId, SessionBootstrapInfo>,
-    /// App auth context used for connection-time `Initialize` and future
-    /// reconnect handshakes.
-    #[cfg_attr(target_family = "wasm", allow(dead_code))]
-    auth_context: Option<Arc<RemoteServerAuthContext>>,
     /// Detected remote platform per session, populated during the binary check
     /// phase via `detect_platform()`. Used for telemetry.
     session_platforms: HashMap<SessionId, RemotePlatform>,
@@ -1142,7 +1130,6 @@ impl RemoteServerManager {
             spawner: ctx.spawner(),
             last_navigation: HashMap::new(),
             session_bootstrap_info: HashMap::new(),
-            auth_context: None,
             session_platforms: HashMap::new(),
             pending_host_requests: HashMap::new(),
             remote_agent_context_snapshot_revisions: HashMap::new(),
@@ -1833,7 +1820,7 @@ impl RemoteServerManager {
         &mut self,
         session_id: SessionId,
         transport: T,
-        auth_context: Arc<RemoteServerAuthContext>,
+        identity_key: String,
         connection_label: Option<String>,
         ctx: &mut ModelContext<Self>,
     ) where
@@ -1859,7 +1846,6 @@ impl RemoteServerManager {
             if let Some(connection_label) = connection_label {
                 self.session_labels.insert(session_id, connection_label);
             }
-            self.auth_context = Some(Arc::clone(&auth_context));
             ctx.emit(RemoteServerManagerEvent::SessionConnecting { session_id });
 
             let spawner = self.spawner.clone();
@@ -1867,17 +1853,11 @@ impl RemoteServerManager {
             // Wrap the transport in an Arc so it can be stored on `Connected`
             // for reconnection after a spontaneous disconnect.
             let transport: Arc<dyn RemoteTransport> = Arc::new(transport);
-            let auth_context_for_task = Arc::clone(&auth_context);
-            // Capture the identity key synchronously so it travels with the
-            // session and can be used to filter token-rotation notifications.
-            let identity_key = auth_context.remote_server_identity_key();
-
             ctx.background_executor()
                 .spawn(async move {
                     match Self::run_connect_and_handshake(
                         session_id,
                         &*transport,
-                        &auth_context_for_task,
                         &spawner,
                         &executor,
                     )
@@ -2002,14 +1982,13 @@ impl RemoteServerManager {
     ///
     /// 1. Calls `transport.connect()` to establish streams.
     /// 2. Transitions the session to `Initializing` while the handshake runs.
-    /// 3. Runs the initialize handshake with the current auth token, if any.
+    /// 3. Runs the initialize handshake to negotiate the server version and host ID.
     ///
     /// Returns `Ok(InitializeHandshake)` on success, or a phase-tagged error.
     #[cfg(not(target_family = "wasm"))]
     async fn run_connect_and_handshake(
         session_id: SessionId,
         transport: &dyn RemoteTransport,
-        auth_context: &RemoteServerAuthContext,
         spawner: &ModelSpawner<Self>,
         executor: &Arc<warpui_core::r#async::executor::Background>,
     ) -> Result<InitializeHandshake, ConnectAndHandshakeError> {
@@ -2059,15 +2038,8 @@ impl RemoteServerManager {
         }
 
         // Phase 2: Initialize handshake.
-        let auth_token = auth_context.get_auth_token().await;
         let resp = client
-            .initialize(
-                auth_token.as_deref(),
-                InitializeParams {
-                    user_id: auth_context.user_id().to_owned(),
-                    user_email: auth_context.user_email().to_owned(),
-                },
-            )
+            .initialize()
             .await
             .map_err(|e| ConnectAndHandshakeError::Initialize(anyhow::anyhow!("{e:#}")))?;
 
@@ -2236,42 +2208,6 @@ impl RemoteServerManager {
             RemoteSessionState::Connected { client, .. } => Some(client),
             _ => None,
         })
-    }
-
-    /// Rotates the daemon-wide auth credential on each connected remote host.
-    ///
-    /// Only sessions whose stored `identity_key` matches the current identity
-    /// (from `auth_context`) receive the notification. This prevents a stale
-    /// session established under a previous user identity from receiving a
-    /// newly-rotated bearer token that belongs to a different user.
-    ///
-    /// Within the matching identity, a daemon may have multiple client
-    /// connections. The credential is stored daemon-wide, so sending one
-    /// notification per connected host is sufficient.
-    pub fn rotate_auth_token(&self, token: String) {
-        let Some(ref auth_context) = self.auth_context else {
-            log::warn!("Remote server rotate_auth_token: no auth_context available, skipping");
-            return;
-        };
-        let current_identity_key = auth_context.remote_server_identity_key();
-        let mut authenticated_hosts = HashSet::new();
-        for state in self.sessions.values() {
-            let RemoteSessionState::Connected {
-                client,
-                host_id,
-                identity_key,
-                ..
-            } = state
-            else {
-                continue;
-            };
-            if identity_key != &current_identity_key {
-                continue;
-            }
-            if authenticated_hosts.insert(host_id.clone()) {
-                client.authenticate(&token);
-            }
-        }
     }
 
     /// Returns the connection state for this session.
@@ -3342,13 +3278,6 @@ impl RemoteServerManager {
                 return;
             }
 
-            let Some(auth_context) = self.auth_context.clone() else {
-                log::warn!(
-                    "Remote server spontaneous disconnect without auth context: session={session_id:?}"
-                );
-                self.finalize_disconnect(session_id, host_id, exit_status, ctx);
-                return;
-            };
             log::info!(
                 "Remote server spontaneous disconnect, will attempt reconnect: session={session_id:?} host={host_id:?}"
             );
@@ -3370,7 +3299,6 @@ impl RemoteServerManager {
                     host_id,
                     exit_status,
                     transport,
-                    auth_context,
                     control_path,
                     identity_key,
                 },
@@ -3398,7 +3326,6 @@ impl RemoteServerManager {
             host_id,
             exit_status,
             transport,
-            auth_context,
             control_path,
             identity_key,
         } = params;
@@ -3419,7 +3346,6 @@ impl RemoteServerManager {
         let spawner = self.spawner.clone();
         let executor = ctx.background_executor().clone();
         let transport_clone = Arc::clone(&transport);
-        let auth_context_for_task = Arc::clone(&auth_context);
 
         ctx.background_executor()
             .spawn(async move {
@@ -3439,7 +3365,6 @@ impl RemoteServerManager {
                 match Self::run_connect_and_handshake(
                     session_id,
                     &*transport_clone,
-                    &auth_context_for_task,
                     &spawner,
                     &executor,
                 )
@@ -3496,7 +3421,6 @@ impl RemoteServerManager {
                                         host_id,
                                         exit_status,
                                         transport,
-                                        auth_context,
                                         control_path,
                                         identity_key,
                                     },

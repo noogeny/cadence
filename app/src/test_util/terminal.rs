@@ -1,4 +1,3 @@
-use crate::terminal::model::block::SerializedBlockListItem;
 #[cfg(feature = "local_fs")]
 use ai::skills::SKILL_PROVIDER_DEFINITIONS;
 #[cfg(feature = "local_fs")]
@@ -12,7 +11,6 @@ use watcher::HomeDirectoryWatcher;
 
 use super::settings::initialize_history_persistence_for_tests;
 use crate::AgentNotificationsModel;
-use crate::auth::AuthStateProvider;
 use crate::code_review::git_repo_model::GitRepoModels;
 use crate::context_chips::prompt::Prompt;
 use crate::network::NetworkStatus;
@@ -28,6 +26,7 @@ use crate::system::{SystemInfo, SystemStats};
 use crate::terminal::alt_screen_reporting::AltScreenReporting;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::keys::TerminalKeybindings;
+use crate::terminal::model::block::SerializedBlockListItem;
 use crate::terminal::resizable_data::ResizableData;
 use crate::terminal::{History, TerminalView};
 use crate::undo_close::UndoCloseStack;
@@ -56,7 +55,7 @@ pub fn initialize_app_for_terminal_view(app: &mut App) {
     app.add_singleton_model(NotebookKeybindings::new);
     app.add_singleton_model(TerminalKeybindings::new);
     app.add_singleton_model(|_| ActiveSession::default());
-    app.add_singleton_model(|_| AuthStateProvider::new_for_test());
+    app.add_singleton_model(crate::anonymous_id::AnonymousId::new);
     app.add_singleton_model(AppTelemetryContextProvider::new_context_provider);
     app.add_singleton_model(DirectoryWatcher::new);
     app.add_singleton_model(|_| DetectedRepositories::default());

@@ -2,8 +2,6 @@
 // `crate::remote_server::*` imports in `app` continue to work.
 pub use remote_server::*;
 
-#[cfg(not(target_family = "wasm"))]
-pub mod auth_context;
 pub mod diff_state_proto;
 #[cfg(not(target_family = "wasm"))]
 pub mod diff_state_tracker;

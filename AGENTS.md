@@ -68,7 +68,7 @@ telemetry, crash reporting, autoupdate) are being removed; there is a single GUI
 - Terminal emulation and shell management (`terminal/`)
 - Workspace, tabs, and panes (`workspace/`, `pane_group/`)
 - Settings and preferences (`settings/`, `settings_view/`)
-- Legacy upstream surfaces still compiled but mostly disabled: `ai/`, `drive/`, `cloud_object/`, `server/`, `auth/`, `notebooks/`, `workflows/`
+- Legacy upstream surfaces still compiled but mostly disabled: `ai/`, `drive/`, `cloud_object/`, `server/`, `notebooks/`, `workflows/`
 
 **Core Libraries**:
 - `crates/warp_core/` - Core utilities and platform abstractions
@@ -76,7 +76,7 @@ telemetry, crash reporting, autoupdate) are being removed; there is a single GUI
 - `crates/editor/` - Text editing functionality
 - `crates/persistence/` - Diesel ORM with SQLite; migrations in `crates/persistence/migrations/`, schema in `crates/persistence/src/schema.rs`
 - `crates/warp_features/` - Feature flags
-- Legacy cloud crates pending removal (still depended on by `app/`): `cloud_object_*`, `cloud_objects`, `graphql` / `warp_graphql_schema`, `warp_server_auth`, `warp_server_client`, `websocket`, `warp_web_event_bus`, `warp_harness_usage`. Do not add new uses of them.
+- Legacy cloud crates pending removal (still depended on by `app/`): `cloud_object_*`, `cloud_objects`, `graphql` / `warp_graphql_schema`, `websocket`, `warp_web_event_bus`, `warp_harness_usage`. Do not add new uses of them.
 
 ### Development Guidelines
 

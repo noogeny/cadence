@@ -164,7 +164,6 @@ warp_errors = { workspace = true, features = ["reqwest-errors"] }
 warp_editor.workspace = true
 warp_graphql.workspace = true
 warp_search_core.workspace = true
-warp_server_auth.workspace = true
 warp_util.workspace = true
 warpui = { workspace = true, features = ["schema_gen", "settings_value"] }
 warpui_core.workspace = true
@@ -337,7 +336,6 @@ virtual-fs.workspace = true
 warp_completer = { workspace = true, features = ["test-util"] }
 warp_core = { workspace = true, features = ["test-util"] }
 warp_editor = { workspace = true, features = ["test-util"] }
-warp_server_auth = { workspace = true, features = ["test-util"] }
 warp_terminal = { workspace = true, features = ["test-util"] }
 warpui = { workspace = true, features = ["test-util"] }
 warpui_core = { workspace = true, features = ["test-util"] }
@@ -374,7 +372,6 @@ context_line_review_comments = []
 creating_shared_sessions = []
 well_known_mcp_ids = []
 default = [
-    "skip_login",
     "skip_firebase_anonymous_user",
     "agent_mode",
     "osc_hyperlinks",
@@ -465,7 +462,7 @@ agent_management_view = []
 agent_management_details_view = []
 interactive_conversation_management_view = []
 extern_plist = []
-fast_dev = ["skip_login"]
+fast_dev = []
 full_screen_zen_mode = []
 # This feature is enabled in graphical builds of Warp, and groups together other features
 # that are not needed in headless builds. Because Cargo features are additive, the default
@@ -554,12 +551,10 @@ runtime_feature_flags = []
 selectable_prompt = []
 settings_file = []
 sequential_storage = []
-skip_login = ["warp_server_auth/skip_login"]
 # This feature should only be enabled when building a self-contained binary with the bundle script.
 standalone = ["warp_assets/standalone", "warp_core/standalone"]
 tab_close_button_on_left = []
 test-util = [
-    "warp_server_auth/test-util",
     "http_client/test-util",
     "warp_core/test-util",
     "warp_terminal/test-util",
@@ -573,7 +568,6 @@ integration_tests = [
     "warpui/test-util",
     "warp_core/integration_tests",
     "warp_terminal/integration_tests",
-    "warp_server_auth/integration_tests",
 ]
 traces = []
 rect_selection = []

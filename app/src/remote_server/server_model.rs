@@ -22,15 +22,15 @@ use super::diff_state_tracker::{
     DiffModelKey, DiffStateUpdate, RemoteDiffStateManager, SubscribeOutcome,
 };
 use super::proto::{
-    Abort, Authenticate, BranchInfo, BufferEdit, BufferUpdatedPush, ClientMessage, CloseBuffer,
-    DeleteFile, DeleteFileResponse, DeleteFileSuccess, DiscardFilesError, DiscardFilesResponse,
+    Abort, BranchInfo, BufferEdit, BufferUpdatedPush, ClientMessage, CloseBuffer, DeleteFile,
+    DeleteFileResponse, DeleteFileSuccess, DiscardFilesError, DiscardFilesResponse,
     DiscardFilesSuccess, ErrorCode, ErrorResponse, FailedFileRead, FileContextProto,
     FileOperationError, GetBranchesError, GetBranchesResponse, GetBranchesSuccess,
     GetDiffStateResponse, GitCommitChainRequest, GitCommitChainResponse, GitCommitChainSuccess,
     GitCreatePrRequest, GitCreatePrResponse, GitGetCommittedBranchFilesRequest,
     GitGetCommittedBranchFilesResponse, GitGetCommittedBranchFilesSuccess, GitHubPrInfoPush,
     GitHubRepositoryInfoPush, GitOpDelta, GitOpError, GitPushRequest, GitPushResponse,
-    GitStatusPush, HomeSkillMetadata, Initialize, InitializeResponse, NavigatedToDirectory,
+    GitStatusPush, HomeSkillMetadata, InitializeResponse, NavigatedToDirectory,
     NavigatedToDirectoryResponse, OpenBuffer, OpenBufferResponse, ReadFileContextResponse,
     RemoteAgentContextSnapshot, RemoteContextFileProto, RemoteSkillProto, RenameFile,
     RenameFileResponse, RenameFileSuccess, ResolveConflict, ResolveConflictResponse,
@@ -65,8 +65,6 @@ const MAX_BRANCH_COUNT_CAP: usize = 500;
 /// Unique identifier for a connected proxy session in daemon mode.
 pub type ConnectionId = uuid::Uuid;
 use super::protocol::RequestId;
-
-use crate::auth::auth_state::{AuthState, AuthStateProvider};
 use crate::code_review::git_actions;
 use crate::skills::{SkillManager, SkillManagerEvent};
 use crate::terminal::model::session::command_executor::{
@@ -238,8 +236,6 @@ pub struct ServerModel {
     executors: HashMap<SessionId, Arc<LocalCommandExecutor>>,
     /// Tracks in-flight file operations and handles cleanup.
     pending_file_ops: PendingFileOps,
-    /// Daemon-wide auth credentials and user identity.
-    auth_state: Arc<AuthState>,
     /// Tracks open buffers, per-buffer connection sets, and pending async
     /// buffer requests (OpenBuffer, SaveBuffer).
     buffers: ServerBufferTracker,
@@ -295,7 +291,6 @@ impl ServerModel {
             remote_agent_context_snapshot_sent: HashSet::new(),
             executors: HashMap::new(),
             pending_file_ops: PendingFileOps::new(),
-            auth_state: AuthStateProvider::as_ref(ctx).get().clone(),
             buffers: ServerBufferTracker::new(),
             diff_states: ctx.add_model(|_| RemoteDiffStateManager::new()),
             host_scoped_requests: HashMap::new(),
@@ -875,8 +870,8 @@ impl ServerModel {
             // ── Session-scoped requests (response tied to originating connection) ───
             Some(client_message::Message::SessionScoped(wrapper)) => {
                 let outcome = match wrapper.message {
-                    Some(session_scoped_request::Message::Initialize(m)) => {
-                        self.handle_initialize(m, &request_id, conn_id)
+                    Some(session_scoped_request::Message::Initialize(_)) => {
+                        self.handle_initialize(&request_id, conn_id)
                     }
                     Some(session_scoped_request::Message::NavigatedToDirectory(m)) => {
                         self.handle_navigated_to_directory(m, &request_id, conn_id, ctx)
@@ -914,9 +909,6 @@ impl ServerModel {
                 match wrapper.message {
                     Some(notification::Message::Abort(m)) => {
                         self.handle_abort(m, &request_id, ctx);
-                    }
-                    Some(notification::Message::Authenticate(m)) => {
-                        self.handle_authenticate(m);
                     }
                     Some(notification::Message::SessionBootstrapped(m)) => {
                         self.handle_session_bootstrapped(m);
@@ -1113,12 +1105,10 @@ impl ServerModel {
     /// Also sends the latest remote Agent Mode context snapshot to the initializing connection.
     fn handle_initialize(
         &mut self,
-        msg: Initialize,
         request_id: &RequestId,
         conn_id: ConnectionId,
     ) -> HandlerOutcome {
         log::info!("Handling Initialize (request_id={request_id})");
-        self.apply_initialize_auth(&msg);
 
         // Enqueued on the same channel as the response below, so the client
         // buffers it as a push event during the handshake.
@@ -1131,27 +1121,6 @@ impl ServerModel {
                 host_id: self.host_id.clone(),
             },
         ))
-    }
-
-    /// Applies the auth token from an `Initialize` message.
-    /// Extracted so unit tests can call it without a `ModelContext`.
-    fn apply_initialize_auth(&mut self, msg: &Initialize) {
-        self.auth_state.apply_remote_server_auth_context(
-            msg.auth_token.clone(),
-            msg.user_id.clone(),
-            msg.user_email.clone(),
-        );
-    }
-
-    /// Handles `Authenticate` by replacing the daemon-wide credential.
-    /// This is a notification — no response is sent.
-    fn handle_authenticate(&mut self, msg: Authenticate) {
-        self.auth_state
-            .set_remote_server_bearer_token(msg.auth_token);
-    }
-
-    pub fn auth_token(&self) -> Option<String> {
-        self.auth_state.get_access_token_ignoring_validity()
     }
 
     /// Handles `Abort` by cancelling the in-progress request it targets.

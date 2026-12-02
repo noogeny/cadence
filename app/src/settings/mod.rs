@@ -12,7 +12,6 @@ pub mod font;
 mod gpu;
 pub mod import;
 mod init;
-pub mod initializer;
 mod input;
 mod input_mode;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -42,7 +41,6 @@ pub use accessibility::*;
 pub use alias_expansion::*;
 pub use block_visibility::*;
 pub use cli_agent::*;
-
 pub use code::*;
 pub use debug::*;
 pub use editor::*;

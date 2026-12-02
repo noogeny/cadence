@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use remote_server::auth::RemoteServerAuthContext;
 use remote_server::setup::{PreinstallCheckResult, PreinstallStatus, RemotePlatform};
 use remote_server::transport::Error;
 use settings::Setting;
@@ -9,8 +8,7 @@ use warp_core::SessionId;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity, WeakModelHandle};
 
 use super::pty_controller::{EventLoopSender, PtyController};
-use crate::auth::auth_state::AuthStateProvider;
-use crate::remote_server::auth_context::local_auth_context;
+use crate::anonymous_id::AnonymousId;
 use crate::remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
 use crate::remote_server::ssh_transport::SshTransport;
 use crate::terminal::model::session::{IsSSHWrapperSession, SessionInfo};
@@ -209,7 +207,7 @@ impl<T: EventLoopSender> RemoteServerController<T> {
         }
         let transport = SshTransport::new(
             socket_path,
-            self.build_auth_context(ctx),
+            AnonymousId::as_ref(ctx).get(),
             warp_owns_control_master,
         );
         self.did_install = false;
@@ -479,12 +477,6 @@ impl<T: EventLoopSender> RemoteServerController<T> {
         }
     }
 
-    /// Builds a fresh [`RemoteServerAuthContext`] from the current auth state.
-    fn build_auth_context(&self, ctx: &ModelContext<Self>) -> Arc<RemoteServerAuthContext> {
-        let anonymous_id = AuthStateProvider::as_ref(ctx).get().anonymous_id();
-        Arc::new(local_auth_context(anonymous_id))
-    }
-
     fn connect_session_for_current_identity(
         &mut self,
         session_id: SessionId,
@@ -493,14 +485,14 @@ impl<T: EventLoopSender> RemoteServerController<T> {
         connection_label: String,
         ctx: &mut ModelContext<Self>,
     ) {
-        let auth_context = self.build_auth_context(ctx);
+        let identity_key = AnonymousId::as_ref(ctx).get();
         let transport =
-            SshTransport::new(socket_path, auth_context.clone(), warp_owns_control_master);
+            SshTransport::new(socket_path, identity_key.clone(), warp_owns_control_master);
         RemoteServerManager::handle(ctx).update(ctx, |mgr, ctx| {
             mgr.connect_session(
                 session_id,
                 transport,
-                auth_context,
+                identity_key,
                 Some(connection_label),
                 ctx,
             );
