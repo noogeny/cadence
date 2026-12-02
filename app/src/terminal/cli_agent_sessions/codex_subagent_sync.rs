@@ -53,10 +53,9 @@ pub fn latest_codex_state_db_path() -> Option<PathBuf> {
             .strip_prefix("state_")
             .and_then(|rest| rest.strip_suffix(".sqlite"))
             && let Ok(ver) = num_str.parse::<u32>()
+            && best.as_ref().is_none_or(|(best_v, _)| ver > *best_v)
         {
-            if best.as_ref().is_none_or(|(best_v, _)| ver > *best_v) {
-                best = Some((ver, path));
-            }
+            best = Some((ver, path));
         }
     }
     best.map(|(_, path)| path)

@@ -7529,11 +7529,9 @@ impl View for EditorView {
             self.show_autosuggestion_ignore_button,
         );
 
-        let hoverable = Hoverable::new(self.hover_handle.clone(), |_state| editor_element.finish())
+        Hoverable::new(self.hover_handle.clone(), |_state| editor_element.finish())
             .with_cursor(Cursor::IBeam)
-            .finish();
-
-        hoverable
+            .finish()
     }
 
     fn keymap_context(&self, ctx: &AppContext) -> warpui::keymap::Context {

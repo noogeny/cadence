@@ -573,11 +573,6 @@ pub enum Event {
         diff_mode: DiffMode,
         open_code_review: Option<CodeReviewPanelArg>,
     },
-    OpenCodeReviewPaneAndScrollToComment {
-        open_code_review: CodeReviewPanelArg,
-        comment: AttachedReviewComment,
-        diff_mode: DiffMode,
-    },
     ImportAllCodeReviewComments {
         open_code_review: CodeReviewPanelArg,
         comments: Vec<AttachedReviewComment>,

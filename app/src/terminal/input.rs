@@ -2543,8 +2543,7 @@ impl Input {
             .active_block_mut()
             .set_home_dir(home_dir);
 
-        let did_execute: bool;
-        if self
+        let did_execute = if self
             .model
             .lock()
             .block_list()
@@ -2576,13 +2575,13 @@ impl Input {
                 should_add_command_to_history,
                 ctx,
             );
-            did_execute = true;
+            true
         } else {
             // We don't want to submit the command if precmd has not
             // been received. Instead, we want the user to be aware
             // that the prompt might not be up to date.
-            did_execute = false;
-        }
+            false
+        };
 
         // Close the input suggestions menu if it was open.
         self.close_input_suggestions(/*should_focus_input=*/ false, ctx);
@@ -4073,10 +4072,6 @@ impl Input {
             );
         });
     }
-
-    /// Handles backspace at the buffer boundary (empty buffer or cursor at
-    /// position 0). Covers prefix-mode exit (`&` and `!`) and legacy
-    /// classic-mode AI icon toggling in a single function.
 
     /// Updates the tab completion menu given the current text of the editor and location of the
     /// cursor. Returns whether the input suggestions should be closed.

@@ -1066,11 +1066,6 @@ impl TerminalModel {
         }
     }
 
-    /// Loads the provided scrollback into the model.
-    // TODO: we should be doing this in the constructor of the
-    // terminal model for the viewers so that we're guaranteed that
-    // loading scrollback is the first thing that we do.
-
     pub fn obfuscate_secrets(&self) -> ObfuscateSecrets {
         self.obfuscate_secrets
     }

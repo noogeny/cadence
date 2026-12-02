@@ -1420,10 +1420,10 @@ impl SettingsView {
     }
 
     fn input_tab(&mut self, ctx: &mut ViewContext<Self>) {
-        if let Some(current_page) = self.current_settings_page() {
-            if let SettingsPageViewHandle::Keybindings(view_handle) = &current_page.view_handle {
-                view_handle.update(ctx, |view, ctx| view.on_tab_pressed(ctx));
-            }
+        if let Some(current_page) = self.current_settings_page()
+            && let SettingsPageViewHandle::Keybindings(view_handle) = &current_page.view_handle
+        {
+            view_handle.update(ctx, |view, ctx| view.on_tab_pressed(ctx));
         }
     }
 

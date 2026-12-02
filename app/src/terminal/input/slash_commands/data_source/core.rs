@@ -33,10 +33,6 @@ pub struct UpdatedActiveCommands;
 /// Multiplier to ensure static commands always appear at the top of the match results.
 const SCORE_MULTIPLIER: OrderedFloat<f64> = OrderedFloat(1000.0);
 
-/// Slash commands that are available in CLI agent rich input mode.
-/// Add command names here to make them accessible when composing prompts
-/// for a running CLI agent (Claude Code, Codex, etc.).
-
 fn split_command_and_argument(buffer: &str) -> (&str, Option<&str>) {
     buffer
         .split_once(' ')

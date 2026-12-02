@@ -97,7 +97,6 @@ pub struct WorkspaceState {
     pub is_workflow_modal_open: bool,
     pub is_prompt_editor_open: bool,
     pub is_header_toolbar_editor_open: bool,
-    pub is_close_session_confirmation_dialog_open: bool,
     pub is_native_quit_modal_open: bool,
     pub is_shared_objects_creation_denied_modal_open: bool,
     pub is_enable_auto_reload_modal_open: bool,

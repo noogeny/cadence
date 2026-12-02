@@ -844,7 +844,7 @@ fn on_shell_determined<S: TerminalSurface>(
         shell_starter_source,
         Some(ShellStarterSource::Fallback { .. })
     );
-    let shell_starter = shell_starter_source.map(|source| get_shell_starter_internal(source));
+    let shell_starter = shell_starter_source.map(get_shell_starter_internal);
     let shell_starter = match shell_starter {
         Some(shell_starter) => shell_starter,
         None => {
@@ -1049,11 +1049,10 @@ impl<S> TerminalManager<S> {
         // When the Node.js Version chip isn't in the prompt, the shell bootstrap skips the
         // expensive per-prompt `node --version` detection.
         let node_version_chip_enabled = {
-            let in_prompt = !is_honor_ps1_enabled
+            !is_honor_ps1_enabled
                 && Prompt::as_ref(ctx)
                     .chip_kinds()
-                    .contains(&ContextChipKind::NodeVersion);
-            in_prompt
+                    .contains(&ContextChipKind::NodeVersion)
         };
 
         // `enable_ssh_warpification` is the single source of truth for whether the SSH
@@ -1234,7 +1233,7 @@ pub fn get_shell_starter(
         .and_then(|starter| {
             warpui::r#async::block_on(async { starter.to_shell_starter_source().await })
         })
-        .map(|starter_source| get_shell_starter_internal(starter_source))
+        .map(get_shell_starter_internal)
 }
 
 fn get_shell_starter_internal(shell_starter_source: ShellStarterSource) -> ShellStarter {

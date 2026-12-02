@@ -72,10 +72,10 @@ pub fn select_matching_conversation(
     session_started_at: DateTime<Utc>,
 ) -> Option<AntigravityConversationSummary> {
     // 1. Once a terminal tab has bound to a specific conversation_id, stay locked to it.
-    if let Some(bound_id) = bound_conversation_id {
-        if let Some(found) = rows.iter().find(|r| r.conversation_id == bound_id) {
-            return Some(found.clone());
-        }
+    if let Some(bound_id) = bound_conversation_id
+        && let Some(found) = rows.iter().find(|r| r.conversation_id == bound_id)
+    {
+        return Some(found.clone());
     }
 
     let normalized_cwd = cwd.map(normalize_path_str);
@@ -139,12 +139,13 @@ fn percent_decode_basic(input: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
-                out.push((hi << 4) | lo);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;

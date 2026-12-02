@@ -2170,9 +2170,8 @@ impl ChildModels {
                     }
                 }
                 BlockType::Item(BufferBlockItem::Embedded { item }) => {
-                    match existing_models.remove(&(outline.start, outline.end)) {
-                        _ => new_embedded_item.push((item.hashed_id().to_string(), outline.start)),
-                    }
+                    existing_models.remove(&(outline.start, outline.end));
+                    new_embedded_item.push((item.hashed_id().to_string(), outline.start));
                 }
                 _ => (),
             }

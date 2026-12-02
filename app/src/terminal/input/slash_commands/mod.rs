@@ -144,7 +144,7 @@ impl Input {
                 } else {
                     None
                 };
-                self.execute_slash_command(&command, argument.as_ref(), ctx);
+                self.execute_slash_command(command, argument.as_ref(), ctx);
             }
             SlashCommandSelectionBehavior::InsertCommandText(text) => {
                 self.editor.update(ctx, |editor, ctx| {

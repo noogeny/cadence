@@ -2,7 +2,7 @@ use tracing::subscriber;
 
 pub fn init() -> anyhow::Result<Initialization> {
     let _ = subscriber::set_global_default(subscriber::NoSubscriber::new());
-    Ok(Initialization::default())
+    Ok(Initialization)
 }
 
 #[derive(Default)]

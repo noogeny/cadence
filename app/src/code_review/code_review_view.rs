@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::mem;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -562,6 +562,8 @@ impl RepositoryState {
 
 struct RelocateCommentsResult {
     comments: Vec<AttachedReviewComment>,
+    // Only asserted on by tests; production callers just need the relocated comments.
+    #[cfg_attr(not(test), allow(dead_code))]
     fallback_count: usize,
 }
 
@@ -2681,18 +2683,9 @@ impl CodeReviewView {
             return;
         };
 
-        let is_existing = model.read(ctx, |batch, _| {
-            batch.get_review_comment_by_id(comment.id).is_some()
-        });
-
         model.update(ctx, move |batch, ctx| {
             batch.upsert_comment(comment.clone(), ctx);
         });
-
-        // Telemetry: record whether this was a new comment or an edit.
-        if is_existing {
-        } else {
-        }
 
         ctx.focus_self();
     }
@@ -3496,7 +3489,6 @@ impl CodeReviewView {
         });
 
         let newly_imported = attach_pending_imported_comments(pending_imported, &repo_path);
-        let newly_imported_ids: HashSet<CommentId> = newly_imported.iter().map(|c| c.id).collect();
         comments.extend(newly_imported);
 
         if comments.is_empty() {
@@ -3505,12 +3497,8 @@ impl CodeReviewView {
 
         let RelocateCommentsResult {
             comments: relocated_comments,
-            fallback_count,
+            ..
         } = Self::relocate_comments(comments, state, &repo_path, ctx);
-
-        if fallback_count > 0 {}
-
-        if !newly_imported_ids.is_empty() {}
 
         model.update(ctx, |batch, ctx| {
             batch.upsert_comments(relocated_comments, ctx);
@@ -3523,17 +3511,6 @@ impl CodeReviewView {
     pub(crate) fn expand_comment_list(&mut self, ctx: &mut ViewContext<Self>) {
         self.comment_list_view.update(ctx, |comment_list, ctx| {
             comment_list.expand(ctx);
-        });
-    }
-    /// Opens the comment list tray and scrolls to the given comment.
-    pub(crate) fn expand_comment_list_and_scroll_to_comment(
-        &mut self,
-        comment_id: CommentId,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.comment_list_view.update(ctx, |comment_list, ctx| {
-            comment_list.expand(ctx);
-            comment_list.scroll_to_comment(comment_id, ctx);
         });
     }
 
@@ -5599,28 +5576,26 @@ impl CodeReviewView {
             let active_cli_agent = terminal_view.read(ctx, |tv, ctx| tv.active_cli_agent(ctx));
 
             // CLI agent path: write per-file hunk ranges to the PTY (or rich input if open).
-            if active_cli_agent.is_some() {
-                if let CodeReviewViewState::Loaded(state) = self.state() {
-                    let files_to_process = match &scope {
-                        DiffSetScope::All => state
-                            .file_states
-                            .values()
-                            .map(|fs| &fs.file_diff)
-                            .collect_vec(),
-                        DiffSetScope::File(target_path) => state
-                            .file_states
-                            .values()
-                            .filter(|fs| fs.file_diff.file_path == *target_path)
-                            .map(|fs| &fs.file_diff)
-                            .collect_vec(),
-                    };
-                    let file_diffs =
-                        convert_file_diffs_to_diffset_hunks(files_to_process.into_iter());
-                    terminal_view.update(ctx, |tv, ctx| {
-                        tv.send_diff_context_to_cli_agent(&file_diffs, ctx);
-                    });
-                }
-                return;
+            if active_cli_agent.is_some()
+                && let CodeReviewViewState::Loaded(state) = self.state()
+            {
+                let files_to_process = match &scope {
+                    DiffSetScope::All => state
+                        .file_states
+                        .values()
+                        .map(|fs| &fs.file_diff)
+                        .collect_vec(),
+                    DiffSetScope::File(target_path) => state
+                        .file_states
+                        .values()
+                        .filter(|fs| fs.file_diff.file_path == *target_path)
+                        .map(|fs| &fs.file_diff)
+                        .collect_vec(),
+                };
+                let file_diffs = convert_file_diffs_to_diffset_hunks(files_to_process.into_iter());
+                terminal_view.update(ctx, |tv, ctx| {
+                    tv.send_diff_context_to_cli_agent(&file_diffs, ctx);
+                });
             }
         }
     }
@@ -5635,19 +5610,6 @@ impl CodeReviewView {
             .as_ref(ctx)
             .get_current_branch_name(ctx)
             .map(CurrentHead::BranchName)
-    }
-
-    /// Configures the code review view to display and scroll to a specific imported comment.
-    /// Sets the diff base, expands the comment list, and queues a jump to the comment location.
-    pub(crate) fn navigate_to_imported_comment(
-        &mut self,
-        comment_id: CommentId,
-        diff_mode: DiffMode,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.set_diff_base(diff_mode, ctx);
-        self.expand_comment_list_and_scroll_to_comment(comment_id, ctx);
-        self.pending_jump_to_comment = Some(comment_id);
     }
 
     pub(crate) fn set_diff_base(&mut self, diff_mode: DiffMode, ctx: &mut ViewContext<Self>) {

@@ -1,6 +1,8 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use instant::Instant;
 
 use pathfinder_color::ColorU;
 use pathfinder_geometry::rect::RectF;
