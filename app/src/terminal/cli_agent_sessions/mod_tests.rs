@@ -5,8 +5,8 @@ use super::event::{
     CLIAgentEvent, CLIAgentEventPayload, CLIAgentEventSource, CLIAgentEventType, parse_event,
 };
 use super::{
-    BlockedSource, CLIAgentInputEntrypoint, CLIAgentInputState, CLIAgentSession,
-    CLIAgentSessionContext, CLIAgentSessionStatus, CLIAgentSessionsModel,
+    BlockedSource, CLIAgentSession, CLIAgentSessionContext, CLIAgentSessionStatus,
+    CLIAgentSessionsModel,
 };
 use crate::terminal::CLIAgent;
 
@@ -264,50 +264,11 @@ fn parse_droid_stop_notification() {
 }
 
 #[test]
-fn apply_event_preserves_input_session() {
-    let input_state = CLIAgentInputState::Open {
-        entrypoint: CLIAgentInputEntrypoint::CtrlG,
-    };
-    let mut session = CLIAgentSession {
-        agent: CLIAgent::Claude,
-        status: CLIAgentSessionStatus::InProgress,
-        session_context: CLIAgentSessionContext::default(),
-        input_state,
-        should_auto_toggle_input: false,
-        listener: None,
-        remote_host: None,
-        plugin_version: None,
-        custom_command_prefix: None,
-        received_rich_notification: false,
-    };
-
-    let event = CLIAgentEvent {
-        source: CLIAgentEventSource::RichPlugin,
-        v: 1,
-        agent: CLIAgent::Claude,
-        event: CLIAgentEventType::PermissionRequest,
-        session_id: Some("abc".to_string()),
-        cwd: Some("/tmp/proj".to_string()),
-        project: Some("proj".to_string()),
-        payload: CLIAgentEventPayload {
-            summary: Some("Needs approval".to_string()),
-            ..Default::default()
-        },
-    };
-
-    session.apply_event(&event);
-
-    assert_eq!(session.input_state, input_state);
-}
-
-#[test]
 fn session_start_sets_plugin_version() {
     let mut session = CLIAgentSession {
         agent: CLIAgent::Claude,
         status: CLIAgentSessionStatus::InProgress,
         session_context: CLIAgentSessionContext::default(),
-        input_state: CLIAgentInputState::Closed,
-        should_auto_toggle_input: false,
         listener: None,
         plugin_version: None,
         remote_host: None,
@@ -339,8 +300,6 @@ fn session_start_without_plugin_version_leaves_none() {
         agent: CLIAgent::Claude,
         status: CLIAgentSessionStatus::InProgress,
         session_context: CLIAgentSessionContext::default(),
-        input_state: CLIAgentInputState::Closed,
-        should_auto_toggle_input: false,
         listener: None,
         plugin_version: None,
         remote_host: None,
@@ -371,8 +330,6 @@ fn codex_session_not_rich_until_rich_notification() {
         agent: CLIAgent::Codex,
         status: CLIAgentSessionStatus::InProgress,
         session_context: CLIAgentSessionContext::default(),
-        input_state: CLIAgentInputState::Closed,
-        should_auto_toggle_input: false,
         listener: None,
         plugin_version: None,
         remote_host: None,
@@ -392,8 +349,6 @@ fn non_codex_session_rich_after_rich_notification() {
         agent: CLIAgent::Claude,
         status: CLIAgentSessionStatus::InProgress,
         session_context: CLIAgentSessionContext::default(),
-        input_state: CLIAgentInputState::Closed,
-        should_auto_toggle_input: false,
         listener: None,
         plugin_version: None,
         remote_host: None,
@@ -423,8 +378,6 @@ fn blocked_claude_session_with_permission_state() -> CLIAgentSession {
             tool_input_preview: Some("rm -rf /tmp".to_owned()),
             ..Default::default()
         },
-        input_state: CLIAgentInputState::Closed,
-        should_auto_toggle_input: false,
         listener: None,
         plugin_version: None,
         remote_host: None,
@@ -569,8 +522,6 @@ fn permission_request_still_populates_summary_and_tool_fields() {
         agent: CLIAgent::Claude,
         status: CLIAgentSessionStatus::InProgress,
         session_context: CLIAgentSessionContext::default(),
-        input_state: CLIAgentInputState::Closed,
-        should_auto_toggle_input: false,
         listener: None,
         plugin_version: None,
         remote_host: None,
@@ -685,8 +636,6 @@ fn cli_agent_session(
         agent: CLIAgent::Claude,
         status,
         session_context: CLIAgentSessionContext::default(),
-        input_state: CLIAgentInputState::Closed,
-        should_auto_toggle_input: false,
         listener: None,
         plugin_version: None,
         remote_host: None,

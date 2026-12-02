@@ -23,8 +23,7 @@ use crate::terminal::alt_screen::should_intercept_mouse;
 use crate::terminal::block_list_element::{SnackbarPoint, SnackbarTranslationMode};
 use crate::terminal::block_list_viewport::{ClampingMode, ScrollLines};
 use crate::terminal::cli_agent_sessions::{
-    CLIAgentInputState, CLIAgentSession, CLIAgentSessionContext, CLIAgentSessionStatus,
-    CLIAgentSessionsModel,
+    CLIAgentSession, CLIAgentSessionContext, CLIAgentSessionStatus, CLIAgentSessionsModel,
 };
 use crate::terminal::model::ansi::{self, BootstrappedValue, InitShellValue, PreexecValue};
 use crate::terminal::model::blocks::{TotalIndex, insert_block};
@@ -3219,8 +3218,6 @@ fn drag_drop_image_in_cli_agent_long_running_command_pastes_via_clipboard() {
                         agent: CLIAgent::Claude,
                         status: CLIAgentSessionStatus::InProgress,
                         session_context: CLIAgentSessionContext::default(),
-                        input_state: CLIAgentInputState::Closed,
-                        should_auto_toggle_input: false,
                         listener: None,
                         remote_host: None,
                         plugin_version: None,
@@ -3296,8 +3293,6 @@ fn paste_raw_image_clipboard_in_cli_agent_sends_correct_bytes() {
                             agent,
                             status: CLIAgentSessionStatus::InProgress,
                             session_context: CLIAgentSessionContext::default(),
-                            input_state: CLIAgentInputState::Closed,
-                            should_auto_toggle_input: false,
                             listener: None,
                             remote_host: None,
                             plugin_version: None,
@@ -3582,8 +3577,6 @@ fn set_warp_tui_session(view: &mut TerminalView, ctx: &mut ViewContext<TerminalV
                 agent: CLIAgent::WarpTui,
                 status: CLIAgentSessionStatus::InProgress,
                 session_context: CLIAgentSessionContext::default(),
-                input_state: CLIAgentInputState::Closed,
-                should_auto_toggle_input: false,
                 listener: None,
                 remote_host: None,
                 plugin_version: None,
@@ -3662,7 +3655,7 @@ fn active_cli_agent_ignores_non_tui_long_running_command() {
 }
 
 /// Sending review comments while the Warp TUI is running writes the built prompt
-/// directly to the TUI's PTY rather than the outer rich input.
+/// directly to the TUI's PTY.
 #[test]
 fn send_review_comments_to_warp_tui_writes_prompt_to_pty() {
     App::test((), |mut app| async move {
@@ -3683,15 +3676,12 @@ fn send_review_comments_to_warp_tui_writes_prompt_to_pty() {
         terminal.update(&mut app, |view, ctx| {
             set_warp_tui_session(view, ctx);
             assert_eq!(view.active_cli_agent(ctx), Some(CLIAgent::WarpTui));
-            assert!(!view.is_cli_agent_rich_input_open(ctx));
 
             let review = single_general_review_comment("please fix the off-by-one");
-            view.send_review_to_cli_agent_or_rich_input(&review, ctx)
+            view.send_review_to_cli_agent(&review, ctx)
                 .expect("send should succeed");
         });
 
-        // The review prompt is written to the PTY in a single write because
-        // Warp TUI sessions do not open the outer rich input.
         let writes = pty_writes.borrow();
         assert_eq!(
             writes.len(),

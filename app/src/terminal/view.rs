@@ -232,8 +232,8 @@ use crate::terminal::cli_agent_sessions::listener::{CLIAgentSessionListener, is_
 #[cfg(not(target_family = "wasm"))]
 use crate::terminal::cli_agent_sessions::plugin_manager::{PluginModalKind, plugin_manager_for};
 use crate::terminal::cli_agent_sessions::{
-    CLIAgentInputState, CLIAgentSession, CLIAgentSessionContext, CLIAgentSessionStatus,
-    CLIAgentSessionsModel, CLIAgentSessionsModelEvent,
+    CLIAgentSession, CLIAgentSessionContext, CLIAgentSessionStatus, CLIAgentSessionsModel,
+    CLIAgentSessionsModelEvent,
 };
 use crate::terminal::color::List;
 use crate::terminal::event::{
@@ -1497,18 +1497,6 @@ struct TerminalViewMouseStates {
     #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
     show_in_file_explorer_tooltip: MouseStateHandle,
     jump_to_bottom_of_block_button: MouseStateHandle,
-}
-
-/// Where content was routed when sent to a CLI agent.
-/// Returned by [`TerminalView::try_send_text_to_cli_agent_or_rich_input`]
-/// so callers can report the correct telemetry destination without a
-/// separate read of the rich input state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CliAgentRouting {
-    /// Content was inserted into CLI agent rich input.
-    RichInput,
-    /// Content was written directly to the PTY.
-    Pty,
 }
 
 /// An enum representing the different states that a terminal view can be in,
@@ -5343,8 +5331,6 @@ impl TerminalView {
                                                     status: CLIAgentSessionStatus::InProgress,
                                                     session_context:
                                                         CLIAgentSessionContext::default(),
-                                                    input_state: CLIAgentInputState::Closed,
-                                                    should_auto_toggle_input: false,
                                                     listener: None,
                                                     plugin_version: None,
                                                     remote_host,
@@ -6342,7 +6328,6 @@ impl TerminalView {
                 notification.session_id.clone(),
                 notification.payload.plugin_version.clone(),
                 remote_host,
-                /* should_auto_toggle_input */ false,
                 listener,
                 ctx,
             );
@@ -11290,67 +11275,44 @@ impl TerminalView {
             .map(|s| s.agent)
     }
 
-    /// Returns `true` if CLI agent rich input is currently open.
-    pub fn is_cli_agent_rich_input_open(&self, ctx: &AppContext) -> bool {
-        CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.view_id)
-    }
-
-    /// Appends `text` to CLI agent rich input and focuses it.
-    fn append_to_rich_input(&mut self, text: &str, ctx: &mut ViewContext<Self>) {
-        self.input.update(ctx, |input, ctx| {
-            input.append_to_buffer(text, ctx);
-        });
-        self.focus_input_box(ctx);
-    }
-
-    /// Sends `text` to the active CLI agent, routing to rich input when it is open
-    /// or directly to the PTY when it is closed.
-    ///
-    /// Returns `Some(CliAgentRouting)` indicating how the text was sent, or
-    /// `None` if no CLI agent is active.
-    pub fn try_send_text_to_cli_agent_or_rich_input(
+    /// Writes `text` to the active CLI agent's PTY. Returns `false` if no CLI agent is active.
+    pub fn try_send_text_to_cli_agent(
         &mut self,
         text: String,
         ctx: &mut ViewContext<Self>,
-    ) -> Option<CliAgentRouting> {
-        self.active_cli_agent(ctx)?;
-        if self.is_cli_agent_rich_input_open(ctx) {
-            self.append_to_rich_input(&text, ctx);
-            Some(CliAgentRouting::RichInput)
-        } else {
-            self.write_to_pty(text.into_bytes(), ctx);
-            self.focus_terminal(ctx);
-            Some(CliAgentRouting::Pty)
+    ) -> bool {
+        if self.active_cli_agent(ctx).is_none() {
+            return false;
         }
+        self.write_to_pty(text.into_bytes(), ctx);
+        self.focus_terminal(ctx);
+        true
     }
 
-    /// Sends code review comments to a running CLI agent, routing to the
-    /// rich input when it is open or directly to the PTY when closed.
-    pub fn send_review_to_cli_agent_or_rich_input(
+    /// Sends code review comments to a running CLI agent.
+    pub fn send_review_to_cli_agent(
         &mut self,
         review: &AgentReviewCommentBatch,
         ctx: &mut ViewContext<Self>,
     ) -> anyhow::Result<()> {
         let text = cli_agent::build_review_prompt(review);
-        self.try_send_text_to_cli_agent_or_rich_input(text, ctx);
+        self.try_send_text_to_cli_agent(text, ctx);
         Ok(())
     }
 
-    /// Sends diff file context hunks to a running CLI agent, routing to the
-    /// rich input when open or the PTY when closed.
+    /// Sends diff file context hunks to a running CLI agent.
     #[cfg(feature = "local_fs")]
-    pub fn send_diff_context_to_cli_agent_or_rich_input(
+    pub fn send_diff_context_to_cli_agent(
         &mut self,
         file_diffs: &HashMap<String, Vec<DiffSetHunk>>,
         ctx: &mut ViewContext<Self>,
-    ) -> Option<CliAgentRouting> {
+    ) {
         let text = cli_agent::build_diff_context_prompt(file_diffs);
-        self.try_send_text_to_cli_agent_or_rich_input(text, ctx)
+        self.try_send_text_to_cli_agent(text, ctx);
     }
 
-    /// Sends a diff hunk location to a running CLI agent, routing to the
-    /// rich input when open or the PTY when closed.
-    pub fn send_diff_hunk_to_cli_agent_or_rich_input(
+    /// Sends a diff hunk location to a running CLI agent.
+    pub fn send_diff_hunk_to_cli_agent(
         &mut self,
         file_path: &str,
         start_line: usize,
@@ -11358,7 +11320,7 @@ impl TerminalView {
         lines_added: u32,
         lines_removed: u32,
         ctx: &mut ViewContext<Self>,
-    ) -> Option<CliAgentRouting> {
+    ) {
         let text = cli_agent::build_diff_hunk_prompt(
             file_path,
             start_line,
@@ -11366,7 +11328,7 @@ impl TerminalView {
             lines_added,
             lines_removed,
         );
-        self.try_send_text_to_cli_agent_or_rich_input(text, ctx)
+        self.try_send_text_to_cli_agent(text, ctx);
     }
 
     fn handle_theme_change(&mut self, ctx: &mut ViewContext<Self>) {
@@ -12064,9 +12026,6 @@ impl TerminalView {
         if should_use_ligature_rendering(app) {
             alt_screen_element = alt_screen_element.with_ligature_rendering();
         }
-        if self.should_hide_cli_agent_cursor_cell(app) {
-            alt_screen_element = alt_screen_element.with_hide_cursor_cell();
-        }
 
         let element = alt_screen_element.finish();
 
@@ -12091,14 +12050,6 @@ impl TerminalView {
             &self.content_element_position_id,
         )
         .finish()
-    }
-
-    /// Returns true when cursor rendering should be suppressed because the
-    /// CLI agent rich input is open.
-    fn should_hide_cli_agent_cursor_cell(&self, app: &AppContext) -> bool {
-        CLIAgentSessionsModel::as_ref(app)
-            .session(self.view_id)
-            .is_some_and(|s| matches!(s.input_state, CLIAgentInputState::Open { .. }))
     }
 
     fn render_block_list_element(
@@ -12255,10 +12206,6 @@ impl TerminalView {
 
         if should_use_ligature_rendering(app) {
             element = element.with_ligature_rendering();
-        }
-
-        if self.should_hide_cli_agent_cursor_cell(app) {
-            element = element.with_hide_cursor_cell();
         }
 
         element = element.with_filtered_blocks(filtered_blocks);
@@ -12970,7 +12917,6 @@ impl TerminalView {
             && image_filepaths.len() == paths.len()
             && is_in_long_running_command
             && self.has_active_cli_agent_session(ctx)
-            && !CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.view_id)
         {
             self.paste_dropped_images_to_cli_agent(image_filepaths, ctx);
             return;
@@ -14404,15 +14350,6 @@ impl View for TerminalView {
             .is_some()
         {
             context.set.insert(init::CLI_AGENT_SESSION_ACTIVE_KEY);
-
-            // Mirror the rich-input-open flag onto the terminal context so the
-            // Ctrl+G toggle binding can close rich input regardless of which
-            // descendant view currently holds focus, and even when the
-            // active block has transitioned out of `LongRunningCommand`
-            // (e.g., the CLI agent has paused waiting for user input). See #9916.
-            if CLIAgentSessionsModel::as_ref(app).is_input_open(self.view_id) {
-                context.set.insert(flags::CLI_AGENT_RICH_INPUT_OPEN);
-            }
         }
 
         if let Some(WithinBlockBanner::WarpifyBanner(_)) =

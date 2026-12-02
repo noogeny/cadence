@@ -2949,7 +2949,6 @@ impl CodeReviewView {
                         })
                     },
                     false,
-                    None,
                     ctx,
                 )
                 .with_selection_as_context(Box::new(move |_, app| {
@@ -3040,7 +3039,7 @@ impl CodeReviewView {
 
             let local_code_view = ctx.add_typed_action_view(|ctx| {
                 let mut local_code_view =
-                    LocalCodeEditorView::new(code_editor_view, None, false, None, ctx);
+                    LocalCodeEditorView::new(code_editor_view, None, false, ctx);
                 if FeatureFlag::HoaCodeReview.is_enabled() {
                     local_code_view =
                         local_code_view.with_selection_as_context(Box::new(move |_, app| {
@@ -5541,12 +5540,7 @@ impl CodeReviewView {
                 // Multi-line: send a line-range reference with format note.
                 build_selection_line_range_prompt(&file_path, start_line, end_line)
             };
-            if terminal_view
-                .update(ctx, |tv, ctx| {
-                    tv.try_send_text_to_cli_agent_or_rich_input(prompt, ctx)
-                })
-                .is_some()
-            {
+            if terminal_view.update(ctx, |tv, ctx| tv.try_send_text_to_cli_agent(prompt, ctx)) {
                 return;
             }
 
@@ -5623,7 +5617,7 @@ impl CodeReviewView {
                     let file_diffs =
                         convert_file_diffs_to_diffset_hunks(files_to_process.into_iter());
                     terminal_view.update(ctx, |tv, ctx| {
-                        tv.send_diff_context_to_cli_agent_or_rich_input(&file_diffs, ctx);
+                        tv.send_diff_context_to_cli_agent(&file_diffs, ctx);
                     });
                 }
                 return;
@@ -5690,7 +5684,7 @@ impl CodeReviewView {
                     let start_line = line_range.start.as_usize() + 1;
                     let end_line = line_range.end.as_usize();
                     terminal_view.update(ctx, |tv, ctx| {
-                        tv.send_diff_hunk_to_cli_agent_or_rich_input(
+                        tv.send_diff_hunk_to_cli_agent(
                             &file_path,
                             start_line,
                             end_line,

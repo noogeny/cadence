@@ -85,7 +85,6 @@ const HOVER_DEBOUNCE_PERIOD: Duration = Duration::from_millis(500);
 const AUTO_SAVE_DEBOUNCE_PERIOD: Duration = Duration::from_millis(1000);
 
 use super::ImmediateSaveError;
-use super::diff_viewer::DiffViewer;
 use super::editor::scroll::{ScrollPosition, ScrollTrigger};
 use super::editor::view::{CodeEditorEvent, CodeEditorView};
 use super::find_references_view::{FindReferencesView, FindReferencesViewEvent};
@@ -169,8 +168,6 @@ struct LoadedFileMetadata {
 }
 
 use warp_errors::report_error;
-
-pub use super::diff_viewer::DisplayMode;
 
 type TerminalTargetFn = dyn Fn(WindowId, &AppContext) -> Option<ViewHandle<TerminalView>>;
 
@@ -316,7 +313,6 @@ impl LocalCodeEditorView {
         editor: ViewHandle<CodeEditorView>,
         diff_type: Option<DiffType>,
         enable_diff_nav_by_default: bool,
-        display_mode: Option<DisplayMode>,
         ctx: &mut ViewContext<Self>,
     ) -> Self {
         let context_menu = ctx.add_typed_action_view(|_| {
@@ -532,9 +528,6 @@ impl LocalCodeEditorView {
             find_references_view: None,
         };
 
-        if let Some(display_mode) = display_mode {
-            model.set_display_mode(display_mode, ctx);
-        }
         model
     }
 
@@ -1300,7 +1293,6 @@ impl LocalCodeEditorView {
         location: BufferFileLocation,
         editor_constructor: T,
         enable_diff_nav_by_default: bool,
-        display_mode: Option<DisplayMode>,
         ctx: &mut ViewContext<Self>,
     ) -> Self
     where
@@ -1330,8 +1322,7 @@ impl LocalCodeEditorView {
             }
         }
 
-        let mut local_editor =
-            Self::new(editor, None, enable_diff_nav_by_default, display_mode, ctx);
+        let mut local_editor = Self::new(editor, None, enable_diff_nav_by_default, ctx);
 
         local_editor.metadata = Some(LoadedFileMetadata {
             id: file_id,
@@ -2159,16 +2150,6 @@ impl LocalCodeEditorView {
         } else {
             false
         }
-    }
-}
-
-impl DiffViewer for LocalCodeEditorView {
-    fn editor(&self) -> &ViewHandle<CodeEditorView> {
-        &self.editor
-    }
-
-    fn diff(&self) -> Option<&DiffType> {
-        self.diff_type.as_ref()
     }
 }
 

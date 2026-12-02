@@ -1,4 +1,4 @@
-use ai::skills::{ParsedSkill, SkillPathOrigin, SkillProvider, SkillReference};
+use ai::skills::{ParsedSkill, SkillPathOrigin, SkillReference};
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
@@ -61,22 +61,6 @@ impl SkillManager {
             reference,
             path_origin,
         ))
-    }
-
-    pub fn skill_exists_for_any_provider(
-        &self,
-        _skill: &SkillDescriptor,
-        _providers: &[SkillProvider],
-    ) -> bool {
-        false
-    }
-
-    pub fn best_supported_provider(
-        &self,
-        skill: &SkillDescriptor,
-        _supported_providers: &[SkillProvider],
-    ) -> SkillProvider {
-        skill.provider
     }
 }
 

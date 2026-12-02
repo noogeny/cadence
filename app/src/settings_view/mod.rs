@@ -7,7 +7,6 @@ use features_page::{FeaturesPageView, FeaturesSettingsPageEvent};
 use itertools::Itertools as _;
 use keybindings::KeybindingsView;
 
-use nav::SettingsNavItem;
 use pathfinder_geometry::vector::Vector2F;
 use scripting_page::ScriptingSettingsPageView;
 use settings_file_footer::{SettingsFooterKind, SettingsFooterMouseStates, render_footer};
@@ -63,7 +62,6 @@ mod directory_color_add_picker;
 mod features;
 mod features_page;
 pub mod keybindings;
-mod nav;
 pub mod pane_manager;
 mod scripting_page;
 mod settings_file_footer;
@@ -121,16 +119,6 @@ pub const SEARCH_EDITOR_POSITION_ID: &str = "settings_search_editor";
 /// actually drawn instead of re-deriving the filter rules.
 pub fn nav_page_position_id(section: SettingsSection) -> String {
     format!("settings_nav_page:{section:?}")
-}
-
-/// Saved-position id for a collapsible umbrella header row.
-pub fn nav_umbrella_position_id(label: &str) -> String {
-    format!("settings_nav_umbrella:{label}")
-}
-
-/// Saved-position id for a subpage row nested under an umbrella.
-pub fn nav_subpage_position_id(section: SettingsSection) -> String {
-    format!("settings_nav_subpage:{section:?}")
 }
 
 /// Small inline pill rendered next to a settings label to mark a feature as beta.
@@ -477,7 +465,6 @@ pub mod flags {
     pub const LOCKED_INPUT: &str = "LockedInput";
     pub const OPEN_INLINE_CONVERSATION_MENU: &str = "OpenInlineConversationMenu";
     pub const EMPTY_INPUT_BUFFER: &str = "EmptyInputBuffer";
-    pub const CLI_AGENT_RICH_INPUT_OPEN: &str = "CLIAgentRichInputOpen";
     pub const CLI_AGENT_FOOTER_ENABLED: &str = "CLIAgentFooterEnabled";
     pub const CLI_AGENT_RICH_INPUT_CHIP_ENABLED: &str = "CLIAgentRichInputChipEnabled";
     pub const AUTO_TOGGLE_RICH_INPUT_FLAG: &str = "AutoToggleRichInput";
@@ -797,7 +784,6 @@ pub enum DebugSettingsAction {
 #[derive(Debug, Clone)]
 pub enum SettingsAction {
     SelectAndRefresh(SettingsSection),
-    ToggleUmbrella(usize),
     AppearancePageToggle(AppearancePageAction),
     FeaturesPageToggle(FeaturesPageAction),
     EditorAndCodeReview(EditorAndCodeReviewPageAction),
@@ -818,102 +804,6 @@ pub enum SettingsAction {
 enum CycleDirection {
     Up,
     Down,
-}
-
-/// A stop in the arrow-key navigation order over the sidebar.
-///
-/// A collapsed umbrella occupies a single stop rather than being skipped,
-/// so arrow-key navigation auto-expands it and selects one of its visible
-/// subpages instead of jumping over it. Which subpage is chosen depends
-/// on the direction of cycling: navigating Down enters the umbrella at
-/// its first visible subpage, while navigating Up enters at its last
-/// visible subpage, matching the natural reading order the user was
-/// moving through.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum NavStop {
-    /// A concrete page, or a subpage of an already-expanded umbrella.
-    /// Arrow-key nav lands directly on this section.
-    Section(SettingsSection),
-    /// A collapsed umbrella. Activating this stop navigates to either
-    /// `first_subpage` (when arriving from above via Down) or
-    /// `last_subpage` (when arriving from below via Up), which
-    /// auto-expands the umbrella via
-    /// [`SettingsView::set_and_refresh_current_page_internal`].
-    CollapsedUmbrella {
-        /// Index into `nav_items`. Used to detect when the currently active
-        /// page belongs to this collapsed umbrella (e.g. the user manually
-        /// collapsed it while on one of its subpages), so cycling still
-        /// moves relative to the umbrella's position in the nav order.
-        nav_index: usize,
-        first_subpage: SettingsSection,
-        last_subpage: SettingsSection,
-    },
-}
-
-/// Builds the ordered list of arrow-key nav stops from `nav_items`.
-///
-/// `is_visible` decides which sections are currently shown in the sidebar;
-/// callers pass a predicate that ignores the search filter when no search
-/// is active and applies it otherwise. Umbrellas with no visible subpages
-/// are skipped entirely.
-fn build_nav_stops<F>(nav_items: &[SettingsNavItem], is_visible: F) -> Vec<NavStop>
-where
-    F: Fn(SettingsSection) -> bool,
-{
-    nav_items
-        .iter()
-        .enumerate()
-        .flat_map(|(nav_index, item)| match item {
-            SettingsNavItem::Page(section) => {
-                if is_visible(*section) {
-                    vec![NavStop::Section(*section)]
-                } else {
-                    vec![]
-                }
-            }
-            SettingsNavItem::Umbrella(umbrella) => {
-                let visible: Vec<SettingsSection> = umbrella
-                    .subpages
-                    .iter()
-                    .copied()
-                    .filter(|s| is_visible(*s))
-                    .collect();
-                if visible.is_empty() {
-                    vec![]
-                } else if umbrella.expanded {
-                    visible.into_iter().map(NavStop::Section).collect()
-                } else {
-                    let first_subpage = visible[0];
-                    let last_subpage = *visible.last().unwrap_or(&first_subpage);
-                    vec![NavStop::CollapsedUmbrella {
-                        nav_index,
-                        first_subpage,
-                        last_subpage,
-                    }]
-                }
-            }
-        })
-        .collect()
-}
-
-/// Returns the index in `stops` that corresponds to `section`.
-///
-/// A collapsed-umbrella stop also matches when `section` is one of the
-/// umbrella's subpages — this covers the edge case where the user manually
-/// collapsed the umbrella while still on a subpage, so arrow-key cycling
-/// continues to move relative to the umbrella's position in the nav order.
-fn current_stop_index(
-    stops: &[NavStop],
-    nav_items: &[SettingsNavItem],
-    section: SettingsSection,
-) -> Option<usize> {
-    stops.iter().position(|stop| match stop {
-        NavStop::Section(s) => *s == section,
-        NavStop::CollapsedUmbrella { nav_index, .. } => matches!(
-            nav_items.get(*nav_index),
-            Some(SettingsNavItem::Umbrella(u)) if u.contains(section)
-        ),
-    })
 }
 
 /// Returns the next index after applying `direction`, wrapping around the
@@ -964,9 +854,8 @@ pub struct SettingsView {
     clipped_scroll_state: ClippedScrollStateHandle,
     context_menu: ViewHandle<Menu<SettingsAction>>,
     context_menu_state: Option<Vector2F>,
-    /// Sidebar navigation items (pages + umbrellas). This is the single source
-    /// of truth for which sections sit under which umbrella.
-    nav_items: Vec<SettingsNavItem>,
+    /// Sidebar sections in display order.
+    nav_sections: Vec<SettingsSection>,
     /// Current settings.toml error, mirrored from `Workspace` via
     /// [`set_settings_error_state`]. Used by the sidebar footer to decide
     /// whether to show the inline error alert.
@@ -1065,19 +954,19 @@ impl SettingsView {
         settings_pages.extend(vec![SettingsPage::new(about_page_handle)]);
 
         // Build local-only sidebar nav items (no cloud account, billing, teams, Drive, or telemetry).
-        let mut nav_items = vec![
-            SettingsNavItem::Page(SettingsSection::EditorAndCodeReview),
-            SettingsNavItem::Page(SettingsSection::Appearance),
-            SettingsNavItem::Page(SettingsSection::Features),
-            SettingsNavItem::Page(SettingsSection::Keybindings),
-            SettingsNavItem::Page(SettingsSection::Warpify),
-            SettingsNavItem::Page(SettingsSection::About),
+        let mut nav_sections = vec![
+            SettingsSection::EditorAndCodeReview,
+            SettingsSection::Appearance,
+            SettingsSection::Features,
+            SettingsSection::Keybindings,
+            SettingsSection::Warpify,
+            SettingsSection::About,
         ];
 
         if FeatureFlag::WarpControlCli.is_enabled() {
-            nav_items.insert(
-                nav_items.len().saturating_sub(1),
-                SettingsNavItem::Page(SettingsSection::Scripting),
+            nav_sections.insert(
+                nav_sections.len().saturating_sub(1),
+                SettingsSection::Scripting,
             );
         }
 
@@ -1097,15 +986,6 @@ impl SettingsView {
             other => other.unwrap_or_default(),
         };
 
-        // Auto-expand the umbrella if the initial page is one of its subpages.
-        for item in &mut nav_items {
-            if let SettingsNavItem::Umbrella(umbrella) = item
-                && umbrella.contains(initial_page)
-            {
-                umbrella.expanded = true;
-            }
-        }
-
         Self {
             pages_filter: settings_pages
                 .iter()
@@ -1119,7 +999,7 @@ impl SettingsView {
             clipped_scroll_state: Default::default(),
             context_menu,
             context_menu_state: Default::default(),
-            nav_items,
+            nav_sections,
             settings_file_error: None,
             settings_error_banner_dismissed: false,
             footer_mouse_states: SettingsFooterMouseStates::default(),
@@ -1179,28 +1059,6 @@ impl SettingsView {
                 let search_query = editor.as_ref(ctx).buffer_text(ctx);
                 let is_search_active = !search_query.is_empty();
 
-                if is_search_active {
-                    // Save umbrella expanded state before search modifies it.
-                    for item in &mut self.nav_items {
-                        if let SettingsNavItem::Umbrella(umbrella) = item
-                            && umbrella.pre_search_expanded.is_none()
-                        {
-                            umbrella.pre_search_expanded = Some(umbrella.expanded);
-                        }
-                    }
-                } else {
-                    // Search cleared: restore umbrella expanded state.
-                    for item in &mut self.nav_items {
-                        if let SettingsNavItem::Umbrella(umbrella) = item
-                            && let Some(saved) = umbrella.pre_search_expanded.take()
-                        {
-                            umbrella.expanded = saved;
-                        }
-                    }
-                }
-
-                // Every page owns its whole widget list, so one filter pass
-                // covers all of them, subpages included.
                 for (i, page) in self.settings_pages.iter().enumerate() {
                     self.pages_filter[i] = update_page!(
                         &page.view_handle,
@@ -1213,48 +1071,18 @@ impl SettingsView {
                     );
                 }
 
-                // Auto-expand umbrellas that have matching subpages during
-                // search. Collected first so the read of the page filter does
-                // not overlap the mutable borrow of `nav_items`.
-                if is_search_active {
-                    let matching_umbrellas: Vec<usize> = self
-                        .nav_items
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(nav_index, item)| match item {
-                            SettingsNavItem::Umbrella(umbrella) => umbrella
-                                .subpages
-                                .iter()
-                                .any(|subpage| self.section_passes_search_filter(*subpage))
-                                .then_some(nav_index),
-                            SettingsNavItem::Page(_) => None,
-                        })
-                        .collect();
-                    for nav_index in matching_umbrellas {
-                        if let Some(SettingsNavItem::Umbrella(umbrella)) =
-                            self.nav_items.get_mut(nav_index)
-                        {
-                            umbrella.expanded = true;
-                        }
-                    }
-                }
-
                 // Auto-select: if the current page is no longer visible, jump
-                // to the first visible subpage or page.
+                // to the first visible page.
                 let current_still_visible = self
                     .filtered_pages(ctx)
                     .any(|(page, _)| page.section == self.current_settings_page);
 
                 if !current_still_visible {
-                    // While searching, walk the sidebar order so a matching
-                    // subpage is preferred over a later top-level page.
+                    // While searching, follow the sidebar order.
                     let first_visible = if is_search_active {
-                        self.nav_items
+                        self.nav_sections
                             .iter()
-                            .flat_map(|item| match item {
-                                SettingsNavItem::Page(section) => vec![*section],
-                                SettingsNavItem::Umbrella(umbrella) => umbrella.subpages.clone(),
-                            })
+                            .copied()
                             .find(|section| self.section_passes_search_filter(*section))
                     } else {
                         self.filtered_pages(ctx)
@@ -1462,16 +1290,6 @@ impl SettingsView {
         }
         self.current_settings_page = section;
 
-        // Every subpage renders its own backing page directly, so navigating
-        // to one only needs to auto-expand the umbrella containing it.
-        for item in &mut self.nav_items {
-            if let SettingsNavItem::Umbrella(umbrella) = item
-                && umbrella.contains(section)
-            {
-                umbrella.expanded = true;
-            }
-        }
-
         if let Some(settings_page) = self.current_settings_page() {
             update_page!(
                 &settings_page.view_handle,
@@ -1578,43 +1396,27 @@ impl SettingsView {
         let search_query = self.search_editor.as_ref(ctx).buffer_text(ctx);
         let is_search_active = !search_query.is_empty();
 
-        // Build nav stops from the current sidebar state. A collapsed umbrella
-        // is represented as a single stop (rather than being skipped) so that
-        // arrow-key navigation auto-expands it and selects its first visible
-        // subpage instead of silently jumping over it.
-        let stops = build_nav_stops(&self.nav_items, |section| {
-            !is_search_active || self.section_passes_search_filter(section)
-        });
+        let stops: Vec<SettingsSection> = self
+            .nav_sections
+            .iter()
+            .copied()
+            .filter(|section| !is_search_active || self.section_passes_search_filter(*section))
+            .collect();
 
         if stops.is_empty() {
             return;
         }
 
-        let next_index =
-            match current_stop_index(&stops, &self.nav_items, self.current_settings_page) {
-                Some(idx) => next_stop_index(idx, stops.len(), direction),
-                // Current page isn't in the visible nav order (e.g. it was
-                // just filtered out); jump to the first visible stop.
-                None => 0,
-            };
-
-        // Selecting a subpage auto-expands its umbrella in
-        // set_and_refresh_current_page_internal, which is exactly the behavior
-        // we want when landing on a `CollapsedUmbrella` stop. We pick the
-        // entry subpage based on `direction` so that Up into a collapsed
-        // umbrella lands on its last visible subpage (matching the reading
-        // order the user was moving through) and Down lands on the first.
-        let target_section = match stops[next_index] {
-            NavStop::Section(section) => section,
-            NavStop::CollapsedUmbrella {
-                first_subpage,
-                last_subpage,
-                ..
-            } => match direction {
-                CycleDirection::Up => last_subpage,
-                CycleDirection::Down => first_subpage,
-            },
+        let next_index = match stops
+            .iter()
+            .position(|section| *section == self.current_settings_page)
+        {
+            Some(idx) => next_stop_index(idx, stops.len(), direction),
+            // Current page isn't in the visible nav order (e.g. it was
+            // just filtered out); jump to the first visible stop.
+            None => 0,
         };
+        let target_section = stops[next_index];
 
         self.set_and_refresh_current_page_internal(target_section, false, false, ctx);
     }
@@ -1745,15 +1547,6 @@ impl SettingsView {
 
 #[cfg(feature = "integration_tests")]
 impl SettingsView {
-    pub fn is_umbrella_expanded(&self, label: &str) -> Option<bool> {
-        self.nav_items.iter().find_map(|nav_item| match nav_item {
-            SettingsNavItem::Umbrella(umbrella) if umbrella.label == label => {
-                Some(umbrella.expanded)
-            }
-            SettingsNavItem::Umbrella(_) | SettingsNavItem::Page(_) => None,
-        })
-    }
-
     pub fn search_query(&self, app: &AppContext) -> String {
         self.search_editor.as_ref(app).buffer_text(app)
     }
@@ -1790,102 +1583,25 @@ impl View for SettingsView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_child(self.render_search_editor(appearance));
 
-        // Render sidebar using nav_items (pages + umbrellas).
-        for (nav_index, nav_item) in self.nav_items.iter().enumerate() {
-            match nav_item {
-                SettingsNavItem::Page(section) => {
-                    let section = *section;
-                    // Find the page in settings_pages for render/visibility check.
-                    if let Some((page, match_data)) =
-                        settings_pages.iter().find(|(p, _)| p.section == section)
-                    {
-                        let page_active = section == self.current_settings_page;
-                        buttons.add_child(
-                            SavePosition::new(
-                                page.render_page_button(appearance, *match_data, page_active)
-                                    .on_click(move |ctx, _, _| {
-                                        ctx.dispatch_typed_action(
-                                            SettingsAction::SelectAndRefresh(section),
-                                        );
-                                    })
-                                    .finish(),
-                                &nav_page_position_id(section),
-                            )
-                            .for_single_frame()
+        for &section in &self.nav_sections {
+            if let Some((page, match_data)) =
+                settings_pages.iter().find(|(p, _)| p.section == section)
+            {
+                let page_active = section == self.current_settings_page;
+                buttons.add_child(
+                    SavePosition::new(
+                        page.render_page_button(appearance, *match_data, page_active)
+                            .on_click(move |ctx, _, _| {
+                                ctx.dispatch_typed_action(SettingsAction::SelectAndRefresh(
+                                    section,
+                                ));
+                            })
                             .finish(),
-                        );
-                    }
-                }
-                SettingsNavItem::Umbrella(umbrella) => {
-                    let is_subpage_visible = |section: &SettingsSection| -> bool {
-                        settings_pages
-                            .iter()
-                            .any(|(page, _)| page.section == *section)
-                    };
-
-                    let any_subpage_visible = umbrella.subpages.iter().any(is_subpage_visible);
-
-                    // Only show the umbrella if at least one subpage is visible.
-                    if !any_subpage_visible {
-                        continue;
-                    }
-
-                    // Render umbrella header row. The whole row is a single
-                    // Hoverable so hover styling + pointing-hand cursor apply
-                    // across the full clickable area, not just the text.
-                    buttons.add_child(
-                        SavePosition::new(
-                            umbrella
-                                .render_umbrella_row(appearance)
-                                .on_click(move |ctx, _, _| {
-                                    ctx.dispatch_typed_action(SettingsAction::ToggleUmbrella(
-                                        nav_index,
-                                    ));
-                                })
-                                .finish(),
-                            &nav_umbrella_position_id(umbrella.label),
-                        )
-                        .for_single_frame()
-                        .finish(),
-                    );
-                    // Render subpage items when expanded.
-                    if umbrella.expanded {
-                        for (sub_idx, subpage_section) in umbrella.subpages.iter().enumerate() {
-                            let subpage_section = *subpage_section;
-                            let match_data = settings_pages
-                                .iter()
-                                .find(|(page, _)| page.section == subpage_section)
-                                .map(|(_, match_data)| *match_data)
-                                .unwrap_or(MatchData::Uncounted(false));
-
-                            if !match_data.is_truthy() {
-                                continue;
-                            }
-
-                            let is_active = subpage_section == self.current_settings_page;
-                            if let Some(hoverable) = umbrella
-                                .render_subpage_button(sub_idx, appearance, match_data, is_active)
-                            {
-                                buttons.add_child(
-                                    SavePosition::new(
-                                        hoverable
-                                            .on_click(move |ctx, _, _| {
-                                                ctx.dispatch_typed_action(
-                                                    SettingsAction::SelectAndRefresh(
-                                                        subpage_section,
-                                                    ),
-                                                );
-                                            })
-                                            .finish(),
-                                        &nav_subpage_position_id(subpage_section),
-                                    )
-                                    .for_single_frame()
-                                    .finish(),
-                                );
-                            }
-                        }
-                    }
-                }
+                        &nav_page_position_id(section),
+                    )
+                    .for_single_frame()
+                    .finish(),
+                );
             }
         }
         // Footer: "Open settings file" button, or an inline error alert if
@@ -1982,14 +1698,6 @@ impl TypedActionView for SettingsView {
         match action {
             SettingsAction::SelectAndRefresh(section) => {
                 self.set_and_refresh_current_page_internal(*section, false, true, ctx);
-            }
-            SettingsAction::ToggleUmbrella(nav_index) => {
-                if let Some(SettingsNavItem::Umbrella(umbrella)) =
-                    self.nav_items.get_mut(*nav_index)
-                {
-                    umbrella.toggle();
-                    ctx.notify();
-                }
             }
             SettingsAction::AppearancePageToggle(appearance_action) => {
                 if let Some(appearance_page) = self.settings_page(SettingsSection::Appearance)

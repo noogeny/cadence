@@ -3,7 +3,6 @@
 mod agent_notifications;
 mod agent_status;
 mod alloc;
-mod antivirus;
 #[cfg(target_os = "macos")]
 mod app_menus;
 mod app_services;
@@ -191,7 +190,6 @@ use crate::agent_notifications::AgentNotificationsModel;
 use crate::persisted_workspace::PersistedWorkspace;
 use crate::skills::SkillManager;
 
-use crate::antivirus::AntivirusInfo;
 use crate::app_state::AppState;
 use crate::changelog_model::ChangelogModel;
 use crate::code::global_buffer_model::GlobalBufferModel;
@@ -1430,8 +1428,6 @@ pub(crate) fn initialize_app(
     }
 
     ctx.add_singleton_model(|_| UserWorkspaces::new(cached_workspaces, current_workspace_uid));
-
-    ctx.add_singleton_model(AntivirusInfo::new);
 
     ctx.set_fallback_font_source_provider(|url| ::asset_cache::url_source(url));
 

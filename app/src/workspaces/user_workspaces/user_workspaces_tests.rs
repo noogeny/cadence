@@ -1,6 +1,3 @@
-use std::cell::Cell;
-use std::rc::Rc;
-
 use warpui::{AddSingletonModel, App, WindowId};
 
 use super::*;
@@ -96,27 +93,16 @@ fn platform_and_security() -> (Team, Team, Workspace) {
 }
 
 #[test]
-fn switching_a_window_to_a_team_overwrites_and_announces_it() {
+fn switching_a_window_to_a_team_overwrites_it() {
     let (platform, security, workspace) = platform_and_security();
 
     App::test((), |mut app| async move {
         initialize_window_team_test_app(&mut app, vec![workspace]);
 
         let window_id = WindowId::new();
-        let changes = Rc::new(Cell::new(0));
-        let changes_for_subscription = changes.clone();
-        app.update(|ctx| {
-            ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), move |_, event, _| {
-                if matches!(event, UserWorkspacesEvent::WindowTeamChanged { .. }) {
-                    changes_for_subscription.set(changes_for_subscription.get() + 1);
-                }
-            });
-        });
-
         UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
             user_workspaces.register_window(window_id, Some(platform.uid), ctx);
         });
-        let changes_after_register = changes.get();
 
         UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
             user_workspaces.switch_window_to_team(window_id, security.uid, ctx);
@@ -129,42 +115,6 @@ fn switching_a_window_to_a_team_overwrites_and_announces_it() {
                 "switching must overwrite, unlike the insert-only registration paths"
             );
         });
-        assert_eq!(
-            changes.get(),
-            changes_after_register + 1,
-            "the switch must announce itself so scoped consumers resync"
-        );
-    })
-}
-
-#[test]
-fn switching_a_window_to_its_current_team_announces_nothing() {
-    let team = team_for_test();
-    let workspace = workspace_for_test(&team);
-
-    App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![workspace]);
-
-        let window_id = WindowId::new();
-        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
-            user_workspaces.register_window(window_id, Some(team.uid), ctx);
-        });
-
-        let changes = Rc::new(Cell::new(0));
-        let changes_for_subscription = changes.clone();
-        app.update(|ctx| {
-            ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), move |_, event, _| {
-                if matches!(event, UserWorkspacesEvent::WindowTeamChanged { .. }) {
-                    changes_for_subscription.set(changes_for_subscription.get() + 1);
-                }
-            });
-        });
-
-        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
-            user_workspaces.switch_window_to_team(window_id, team.uid, ctx);
-        });
-
-        assert_eq!(changes.get(), 0);
     })
 }
 

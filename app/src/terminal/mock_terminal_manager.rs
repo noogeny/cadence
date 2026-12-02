@@ -17,9 +17,10 @@ use crate::terminal::model::block::SerializedBlockListItem;
 
 pub struct MockTerminalManager {
     model: Arc<FairMutex<TerminalModel>>,
-    view: ViewHandle<TerminalView>,
 }
 pub struct MockTerminalManagerInit {
+    // Only read by the tty-less pane construction path; tests use just the view.
+    #[cfg_attr(test, allow(dead_code))]
     pub(crate) manager: ModelHandle<Box<dyn TerminalManager>>,
     pub(crate) view: ViewHandle<TerminalView>,
 }
@@ -89,15 +90,14 @@ impl MockTerminalManager {
             });
         });
 
-        let terminal_view = view.clone();
-        let terminal_manager = Self { model, view };
+        let terminal_manager = Self { model };
         let manager_model = ctx.add_model(|_ctx| {
             let manager: Box<dyn TerminalManager> = Box::new(terminal_manager);
             manager
         });
         MockTerminalManagerInit {
             manager: manager_model,
-            view: terminal_view,
+            view,
         }
     }
 }

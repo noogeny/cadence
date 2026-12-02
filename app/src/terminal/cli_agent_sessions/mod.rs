@@ -85,32 +85,6 @@ pub struct CLIAgentSessionContext {
     pub subagents: Vec<CLIAgentSubagent>,
 }
 
-/// State of the rich input editor for composing a prompt to send to a CLI agent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CLIAgentInputState {
-    /// The rich input editor is not open.
-    Closed,
-    /// The rich input editor is open.
-    Open {
-        /// How this session was opened (for telemetry).
-        entrypoint: CLIAgentInputEntrypoint,
-    },
-}
-
-/// How a [`CLIAgentInputState`] was opened.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-pub enum CLIAgentInputEntrypoint {
-    /// User pressed Ctrl-G while a CLI agent was active.
-    CtrlG,
-    /// User clicked the rich input button in the CLI agent footer.
-    FooterButton,
-    /// Automatically opened when the CLI agent resumed work (left a blocked state)
-    /// and the auto-show setting is enabled.
-    AutoShow,
-    /// Rich input was opened to mirror a shared-session participant's state.
-    SharedSessionSync,
-}
-
 impl CLIAgentSessionContext {
     pub(crate) fn display_title(&self) -> Option<String> {
         self.title_like_text().or_else(|| self.latest_user_prompt())
@@ -146,10 +120,6 @@ pub struct CLIAgentSession {
     pub agent: CLIAgent,
     pub status: CLIAgentSessionStatus,
     pub session_context: CLIAgentSessionContext,
-    /// Rich input editor state.
-    pub input_state: CLIAgentInputState,
-    /// Whether status-driven auto-toggle is enabled for this session.
-    pub should_auto_toggle_input: bool,
     /// Event listener for plugin-backed sessions or Codex OSC9 fallback.
     /// `None` for non-Codex sessions created by command detection alone.
     /// Dropping this handle cleans up the listener's PTY event subscription.
@@ -305,7 +275,7 @@ impl CLIAgentSession {
 }
 
 /// Events emitted by `CLIAgentSessionsModel` for subscribers (e.g., `AgentNotificationsModel`).
-#[allow(dead_code)] // `agent` fields on Started/InputSessionChanged/Ended are used for logging and future subscribers.
+#[allow(dead_code)] // `agent` fields on Started/Ended are used for logging and future subscribers.
 #[derive(Debug, Clone)]
 pub enum CLIAgentSessionsModelEvent {
     Started {
@@ -318,15 +288,6 @@ pub enum CLIAgentSessionsModelEvent {
         status: CLIAgentSessionStatus,
         is_prompt_submit: bool,
         session_context: Box<CLIAgentSessionContext>,
-    },
-    InputSessionChanged {
-        terminal_view_id: EntityId,
-        agent: CLIAgent,
-        /// The input state BEFORE this change. When transitioning from
-        /// `Open` → `Closed`, contains the saved input config to restore.
-        previous_input_state: CLIAgentInputState,
-        /// The input state AFTER this change.
-        new_input_state: CLIAgentInputState,
     },
     Ended {
         terminal_view_id: EntityId,
@@ -347,9 +308,6 @@ impl CLIAgentSessionsModelEvent {
                 terminal_view_id, ..
             }
             | CLIAgentSessionsModelEvent::StatusChanged {
-                terminal_view_id, ..
-            }
-            | CLIAgentSessionsModelEvent::InputSessionChanged {
                 terminal_view_id, ..
             }
             | CLIAgentSessionsModelEvent::Ended {
@@ -389,13 +347,6 @@ impl CLIAgentSessionsModel {
         self.sessions.iter().map(|(id, session)| (*id, session))
     }
 
-    /// Returns `true` if the rich input editor is currently open for this terminal.
-    pub fn is_input_open(&self, terminal_view_id: EntityId) -> bool {
-        self.sessions
-            .get(&terminal_view_id)
-            .is_some_and(|s| matches!(s.input_state, CLIAgentInputState::Open { .. }))
-    }
-
     /// Registers a plugin-backed listener on the session for this terminal.
     ///
     /// If a session for the same agent already exists (e.g. created earlier by
@@ -416,7 +367,6 @@ impl CLIAgentSessionsModel {
         session_id: Option<String>,
         plugin_version: Option<String>,
         remote_host: Option<String>,
-        should_auto_toggle_input: bool,
         listener: ModelHandle<CLIAgentSessionListener>,
         ctx: &mut ModelContext<Self>,
     ) {
@@ -430,7 +380,6 @@ impl CLIAgentSessionsModel {
             session.listener = Some(listener);
             session.plugin_version = plugin_version;
             session.remote_host = remote_host;
-            session.should_auto_toggle_input = should_auto_toggle_input;
             session.session_context.cwd = cwd.or(session.session_context.cwd.take());
             session.session_context.project = project.or(session.session_context.project.take());
             session.session_context.session_id =
@@ -449,8 +398,6 @@ impl CLIAgentSessionsModel {
                     session_id,
                     ..Default::default()
                 },
-                input_state: CLIAgentInputState::Closed,
-                should_auto_toggle_input,
                 listener: Some(listener),
                 plugin_version,
                 remote_host,
@@ -734,30 +681,6 @@ impl CLIAgentSessionsModel {
         }
     }
 
-    pub fn close_input(
-        &mut self,
-        terminal_view_id: EntityId,
-        should_auto_toggle_input: bool,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let Some(session) = self.sessions.get_mut(&terminal_view_id) else {
-            return;
-        };
-        if session.input_state == CLIAgentInputState::Closed {
-            return;
-        }
-
-        let previous_input_state = session.input_state;
-        session.input_state = CLIAgentInputState::Closed;
-        session.should_auto_toggle_input = should_auto_toggle_input;
-        ctx.emit(CLIAgentSessionsModelEvent::InputSessionChanged {
-            terminal_view_id,
-            agent: session.agent,
-            previous_input_state,
-            new_input_state: CLIAgentInputState::Closed,
-        });
-    }
-
     pub fn set_session(
         &mut self,
         terminal_view_id: EntityId,
@@ -765,9 +688,6 @@ impl CLIAgentSessionsModel {
         ctx: &mut ModelContext<Self>,
     ) {
         let agent = session.agent;
-        // Close any open rich input before replacing, so subscribers can
-        // restore input config before the session ends.
-        self.close_input(terminal_view_id, false, ctx);
         if let Some(old) = self.sessions.insert(terminal_view_id, session) {
             ctx.emit(CLIAgentSessionsModelEvent::Ended {
                 terminal_view_id,

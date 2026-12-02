@@ -2,7 +2,6 @@ use crate::terminal::cli_agent::AgentReviewCommentBatch;
 use crate::terminal::cli_agent::DiffSetHunk;
 use std::collections::HashMap;
 
-use ai::skills::SkillProvider;
 use chrono::Local;
 use smol_str::SmolStr;
 use warp_editor::render::model::LineCount;
@@ -428,14 +427,6 @@ fn test_muse_public_configuration() {
     assert!(CLIAgent::Muse.supports_bash_mode());
     assert_eq!(CLIAgent::Muse.skill_command_prefix(), "/");
     assert_eq!(CLIAgent::Muse.icon(), Some(Icon::MuseLogo));
-    assert_eq!(
-        CLIAgent::Muse.supported_skill_providers(),
-        &[
-            SkillProvider::Agents,
-            SkillProvider::Claude,
-            SkillProvider::Codex,
-        ]
-    );
 }
 
 #[test]

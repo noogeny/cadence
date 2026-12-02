@@ -11,9 +11,7 @@ use warpui::fonts::{Properties, Weight};
 use warpui::keymap::Keystroke;
 use warpui::scene::{CornerRadius, Radius};
 use warpui::text_layout::ClipConfig;
-use warpui::{
-    AppContext, Element, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity as _,
-};
+use warpui::{AppContext, Element, Entity, ModelContext, ModelHandle, SingletonEntity as _};
 
 use crate::appearance::Appearance;
 use crate::search::data_source::{Query, QueryResult};
@@ -63,18 +61,13 @@ pub struct UpdatedAvailableSkills;
 
 pub struct SkillSelectorDataSource {
     active_session: ModelHandle<ActiveSession>,
-    terminal_view_id: EntityId,
     /// Whether bundled skills should be included in results.
     /// False for `/open-skill` (bundled skills can't be edited), true for `/skills` (they can be invoked).
     include_bundled: bool,
 }
 
 impl SkillSelectorDataSource {
-    pub fn new(
-        active_session: ModelHandle<ActiveSession>,
-        terminal_view_id: EntityId,
-        ctx: &mut ModelContext<Self>,
-    ) -> Self {
+    pub fn new(active_session: ModelHandle<ActiveSession>, ctx: &mut ModelContext<Self>) -> Self {
         ctx.subscribe_to_model(&active_session, |_, _, event, ctx| match event {
             // Emit event so the mixer can re-run its query with the new pwd
             ActiveSessionEvent::UpdatedPwd | ActiveSessionEvent::Bootstrapped => {
@@ -84,7 +77,6 @@ impl SkillSelectorDataSource {
 
         Self {
             active_session,
-            terminal_view_id,
             include_bundled: false,
         }
     }
@@ -116,17 +108,13 @@ impl SyncDataSource for SkillSelectorDataSource {
         // TODO: support skills over shared sessions and for handing off based on oz environment
 
         let cwd = self.get_current_working_directory(app);
-        Ok(query_selectable_skills(
-            cwd.as_ref(),
-            self.terminal_view_id,
-            self.include_bundled,
-            &query.text,
-            app,
+        Ok(
+            query_selectable_skills(cwd.as_ref(), self.include_bundled, &query.text, app)
+                .into_iter()
+                .map(SkillSearchItem::from)
+                .map(QueryResult::from)
+                .collect(),
         )
-        .into_iter()
-        .map(SkillSearchItem::from)
-        .map(QueryResult::from)
-        .collect())
     }
 }
 

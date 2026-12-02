@@ -18,16 +18,10 @@ const STRIPE_SUBSCRIPTION_INTERVAL_PAGE_PREFIX: &str = "/upgrade";
 
 #[derive(Debug)]
 pub enum UserWorkspacesEvent {
-    FetchDiscoverableTeamsSuccess(Vec<DiscoverableTeam>),
     /// Fired whenever the set of teams the user is on changes.
     TeamsChanged,
     /// Fired when the selected workspace actually changes to a different one.
     CurrentWorkspaceChanged,
-    /// Fired when a single window's team assignment changes. Windows are independent, so
-    /// subscribers that hold per-window state must only react to their own window.
-    WindowTeamChanged {
-        window_id: WindowId,
-    },
     /// Fired when a service agreement's sunsetted_to_build_ts field is updated.
     SunsettedToBuildDataUpdated,
 }
@@ -130,11 +124,7 @@ impl UserWorkspaces {
         team_uid: Option<ServerId>,
         ctx: &mut ModelContext<Self>,
     ) {
-        let previous_team_uid = self.team_uid_for_window(window_id);
         self.window_team_uids.entry(window_id).or_insert(team_uid);
-        if self.team_uid_for_window(window_id) != previous_team_uid {
-            ctx.emit(UserWorkspacesEvent::WindowTeamChanged { window_id });
-        }
         ctx.notify();
     }
 
@@ -166,7 +156,6 @@ impl UserWorkspaces {
             return;
         }
         self.window_team_uids.insert(window_id, Some(team_uid));
-        ctx.emit(UserWorkspacesEvent::WindowTeamChanged { window_id });
         ctx.notify();
     }
 
@@ -183,9 +172,7 @@ impl UserWorkspaces {
             .and_then(|team_uid| self.team_from_uid(team_uid))
     }
 
-    /// Returns the windows whose team assignment changed.
-    #[must_use]
-    fn reconcile_window_team_assignments(&mut self) -> Vec<WindowId> {
+    fn reconcile_window_team_assignments(&mut self) {
         let team_uids = self
             .current_workspace()
             .map(|workspace| {
@@ -198,21 +185,10 @@ impl UserWorkspaces {
             .unwrap_or_default();
         let fallback_team_uid = team_uids.first().copied();
 
-        let mut reassigned_windows = Vec::new();
-        for (window_id, window_team_uid) in self.window_team_uids.iter_mut() {
-            if window_team_uid.is_none_or(|team_uid| !team_uids.contains(&team_uid))
-                && *window_team_uid != fallback_team_uid
-            {
+        for window_team_uid in self.window_team_uids.values_mut() {
+            if window_team_uid.is_none_or(|team_uid| !team_uids.contains(&team_uid)) {
                 *window_team_uid = fallback_team_uid;
-                reassigned_windows.push(*window_id);
             }
-        }
-        reassigned_windows
-    }
-
-    fn emit_window_team_changed(windows: Vec<WindowId>, ctx: &mut ModelContext<Self>) {
-        for window_id in windows {
-            ctx.emit(UserWorkspacesEvent::WindowTeamChanged { window_id });
         }
     }
 
@@ -254,9 +230,8 @@ impl UserWorkspaces {
     ) {
         let changed = *self.current_workspace_uid != Some(workspace_uid);
         *self.current_workspace_uid = Some(workspace_uid);
-        let reassigned_windows = self.reconcile_window_team_assignments();
+        self.reconcile_window_team_assignments();
         self.notify_and_emit_teams_changed(ctx);
-        Self::emit_window_team_changed(reassigned_windows, ctx);
         if changed {
             ctx.emit(UserWorkspacesEvent::CurrentWorkspaceChanged);
         }
@@ -275,9 +250,8 @@ impl UserWorkspaces {
         let sunsetted_to_build_changed = self.has_sunsetted_to_build_data_changed(&workspaces);
 
         *self.workspaces = workspaces;
-        let reassigned_windows = self.reconcile_window_team_assignments();
+        self.reconcile_window_team_assignments();
         self.notify_and_emit_teams_changed(ctx);
-        Self::emit_window_team_changed(reassigned_windows, ctx);
 
         if sunsetted_to_build_changed {
             ctx.emit(UserWorkspacesEvent::SunsettedToBuildDataUpdated);
@@ -345,10 +319,7 @@ impl UserWorkspaces {
         joinable_teams: Vec<DiscoverableTeam>,
         ctx: &mut ModelContext<Self>,
     ) {
-        self.joinable_teams.clone_from(&joinable_teams);
-        ctx.emit(UserWorkspacesEvent::FetchDiscoverableTeamsSuccess(
-            joinable_teams,
-        ));
+        self.joinable_teams = joinable_teams;
         ctx.notify();
     }
 

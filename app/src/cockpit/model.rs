@@ -413,8 +413,7 @@ impl LocalCockpitModel {
             }
             CLIAgentSessionsModelEvent::Started { .. }
             | CLIAgentSessionsModelEvent::StatusChanged { .. }
-            | CLIAgentSessionsModelEvent::SessionUpdated { .. }
-            | CLIAgentSessionsModelEvent::InputSessionChanged { .. } => {
+            | CLIAgentSessionsModelEvent::SessionUpdated { .. } => {
                 if let Some(session) = CLIAgentSessionsModel::as_ref(ctx)
                     .session(terminal_view_id)
                     .cloned()

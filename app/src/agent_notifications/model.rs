@@ -88,7 +88,6 @@ impl AgentNotificationsModel {
                 );
             }
             CLIAgentSessionsModelEvent::Started { .. }
-            | CLIAgentSessionsModelEvent::InputSessionChanged { .. }
             | CLIAgentSessionsModelEvent::SessionUpdated { .. } => {}
             CLIAgentSessionsModelEvent::StatusChanged {
                 terminal_view_id,

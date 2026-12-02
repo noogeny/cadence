@@ -33,12 +33,7 @@ impl GuiSlashCommandDataSource {
             terminal_view_id,
         } = args;
 
-        subscribe_to_shared_dependencies(
-            &active_session,
-            terminal_view_id,
-            Self::recompute_active_commands,
-            ctx,
-        );
+        subscribe_to_shared_dependencies(&active_session, Self::recompute_active_commands, ctx);
         ctx.subscribe_to_model(&InputSettings::handle(ctx), |me, _, event, ctx| {
             if matches!(
                 event,

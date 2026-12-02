@@ -46,6 +46,7 @@ pub mod local_shell;
 #[cfg(feature = "local_tty")]
 pub mod local_tty;
 mod meta_shortcuts;
+#[cfg(any(test, not(any(feature = "local_tty", feature = "remote_tty"))))]
 pub mod mock_terminal_manager;
 pub mod model;
 pub mod model_events;
@@ -80,6 +81,7 @@ pub use cli_agent::CLIAgent;
 pub(crate) mod cli_agent_sessions;
 
 pub use block_list_settings::*;
+#[cfg(any(test, not(any(feature = "local_tty", feature = "remote_tty"))))]
 pub use mock_terminal_manager::MockTerminalManager;
 use model_events::{ModelEvent, ModelEventDispatcher};
 pub use secret_regex_updater::CustomSecretRegexUpdater;
