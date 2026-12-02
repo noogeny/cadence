@@ -9,7 +9,6 @@ mod app_services;
 mod app_state;
 mod auth;
 mod banner;
-mod changelog_model;
 mod chip_configurator;
 mod cockpit;
 mod code;
@@ -191,7 +190,6 @@ use crate::persisted_workspace::PersistedWorkspace;
 use crate::skills::SkillManager;
 
 use crate::app_state::AppState;
-use crate::changelog_model::ChangelogModel;
 use crate::code::global_buffer_model::GlobalBufferModel;
 #[cfg(feature = "local_fs")]
 use crate::code::language_server_shutdown_manager::LanguageServerShutdownManager;
@@ -1678,7 +1676,6 @@ pub(crate) fn initialize_app(
     let display_count = ctx.windows().display_count();
     ctx.add_singleton_model(|_| DisplayCount(display_count));
 
-    ctx.add_singleton_model(|_| ChangelogModel::new(server_api.clone()));
     ctx.add_singleton_model(|_| NetworkStatus::new());
     ctx.add_singleton_model(|_| SystemStats::new());
     ctx.add_singleton_model(|_| KeybindingChangedNotifier::new());

@@ -1,13 +1,9 @@
 use warpui::elements::{Element, Empty};
-use warpui::{
-    AppContext, Entity, EntityId, ModelHandle, TypedActionView, View, ViewContext, WindowId,
-};
+use warpui::{AppContext, Entity, EntityId, TypedActionView, View, ViewContext, WindowId};
 
-use super::TipsCompleted;
-use crate::changelog_model::ChangelogModel;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ResourceCenterPage {
+    #[default]
     Main,
     Keybindings,
 }
@@ -17,6 +13,7 @@ pub enum ResourceCenterEvent {
     Escape,
 }
 
+#[derive(Default)]
 pub struct ResourceCenterView {
     current_page: ResourceCenterPage,
 }
@@ -27,16 +24,6 @@ pub enum ResourceCenterAction {
 }
 
 impl ResourceCenterView {
-    pub fn new(
-        _ctx: &mut ViewContext<Self>,
-        _tips_completed: ModelHandle<TipsCompleted>,
-        _changelog_model_handle: ModelHandle<ChangelogModel>,
-    ) -> Self {
-        Self {
-            current_page: ResourceCenterPage::Main,
-        }
-    }
-
     pub fn get_current_page(&self) -> ResourceCenterPage {
         self.current_page
     }
