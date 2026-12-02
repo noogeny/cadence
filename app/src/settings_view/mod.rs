@@ -144,7 +144,6 @@ pub enum SettingsViewEvent {
     Pane(PaneEvent),
     StartResize,
     CheckForUpdate,
-    LaunchNetworkLogging,
     OpenWarpDrive,
     ShowToast {
         message: String,

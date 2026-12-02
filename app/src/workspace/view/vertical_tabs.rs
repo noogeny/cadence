@@ -4426,7 +4426,7 @@ impl PaneGroup {
             ),
             IPaneType::File => TypedPane::File,
             IPaneType::Settings => TypedPane::Settings,
-            IPaneType::GetStarted | IPaneType::NetworkLog => TypedPane::Other,
+            IPaneType::GetStarted => TypedPane::Other,
             #[cfg(test)]
             IPaneType::Dummy => TypedPane::Other,
         }

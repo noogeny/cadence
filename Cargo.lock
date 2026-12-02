@@ -1929,7 +1929,6 @@ dependencies = [
  "warp_ripgrep",
  "warp_search_core",
  "warp_server_auth",
- "warp_server_client",
  "warp_terminal",
  "warp_util",
  "warpui",
@@ -9853,7 +9852,6 @@ dependencies = [
  "regex_dfas",
  "string-offset",
  "warp_core",
- "warp_errors",
 ]
 
 [[package]]

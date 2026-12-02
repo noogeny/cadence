@@ -165,7 +165,6 @@ warp_editor.workspace = true
 warp_graphql.workspace = true
 warp_search_core.workspace = true
 warp_server_auth.workspace = true
-warp_server_client.workspace = true
 warp_util.workspace = true
 warpui = { workspace = true, features = ["schema_gen", "settings_value"] }
 warpui_core.workspace = true
@@ -338,7 +337,6 @@ virtual-fs.workspace = true
 warp_completer = { workspace = true, features = ["test-util"] }
 warp_core = { workspace = true, features = ["test-util"] }
 warp_editor = { workspace = true, features = ["test-util"] }
-warp_server_client = { workspace = true, features = ["test-util"] }
 warp_server_auth = { workspace = true, features = ["test-util"] }
 warp_terminal = { workspace = true, features = ["test-util"] }
 warpui = { workspace = true, features = ["test-util"] }
@@ -490,7 +488,6 @@ agent_mode_evals = [
     "rust-embed/debug-embed",
     "warpui/log_named_telemetry_events",
     "warp_logging/agent_mode_evals",
-    "warp_server_client/agent_mode_evals",
 ]
 ambient_agents_command_line = []
 scheduled_ambient_agents = []
@@ -557,7 +554,7 @@ runtime_feature_flags = []
 selectable_prompt = []
 settings_file = []
 sequential_storage = []
-skip_login = ["warp_server_client/skip_login"]
+skip_login = ["warp_server_auth/skip_login"]
 # This feature should only be enabled when building a self-contained binary with the bundle script.
 standalone = ["warp_assets/standalone", "warp_core/standalone"]
 tab_close_button_on_left = []
@@ -567,7 +564,6 @@ test-util = [
     "warp_core/test-util",
     "warp_terminal/test-util",
     "ai/test-util",
-    "warp_server_client/test-util",
 ]
 terminal_lifecycle_recovery = []
 # Feature enabled only when app is compiled for integration tests.
@@ -577,7 +573,7 @@ integration_tests = [
     "warpui/test-util",
     "warp_core/integration_tests",
     "warp_terminal/integration_tests",
-    "warp_server_client/integration_tests",
+    "warp_server_auth/integration_tests",
 ]
 traces = []
 rect_selection = []

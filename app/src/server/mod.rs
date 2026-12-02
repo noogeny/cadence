@@ -1,6 +1,4 @@
 pub mod block;
 pub mod graphql;
 pub mod ids;
-pub mod network_log_pane_manager;
-pub mod network_log_view;
 pub mod telemetry;
