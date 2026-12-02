@@ -3,8 +3,6 @@ pub mod editor;
 pub mod file;
 pub mod link;
 mod styles;
-pub mod telemetry;
-
 use warpui::AppContext;
 
 /// Initialize notebooks-related keybindings.

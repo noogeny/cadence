@@ -4,15 +4,12 @@ use warpui::platform::OperatingSystem;
 use warpui::units::IntoLines;
 
 use super::TerminalAction;
-
 use crate::channel::{Channel, ChannelState};
 use crate::features::FeatureFlag;
-use crate::server::telemetry::ToggleBlockFilterSource;
 use crate::settings_view::flags;
 use crate::terminal::TerminalView;
 use crate::terminal::model::escape_sequences::{self, EscCodes};
 use crate::terminal::model::selection::SelectionDirection;
-
 use crate::util::bindings::{CustomAction, cmd_or_ctrl_shift, is_binding_pty_compliant};
 
 pub const TOGGLE_BLOCK_FILTER_KEYBINDING: &str =
@@ -603,7 +600,7 @@ pub fn init(app: &mut AppContext) {
     app.register_editable_bindings([EditableBinding::new(
         TOGGLE_BLOCK_FILTER_KEYBINDING,
         "Toggle block filter on selected or last block",
-        TerminalAction::ToggleBlockFilterOnSelectedOrLastBlock(ToggleBlockFilterSource::Binding),
+        TerminalAction::ToggleBlockFilterOnSelectedOrLastBlock,
     )
     .with_mac_key_binding("shift-alt-F")
     .with_context_predicate(id!("Terminal") & !id!("IMEOpen") & !id!("AltScreen"))]);

@@ -21,9 +21,7 @@ use super::{
     NotificationsDiscoveryBannerAction, NotificationsErrorBannerAction, RichContentLink,
     TerminalEditor,
 };
-
-use crate::code_review::telemetry_event::CodeReviewPaneEntrypoint;
-use crate::server::telemetry::{PaletteSource, ToggleBlockFilterSource};
+use crate::palette::PaletteSource;
 use crate::terminal::available_shells::AvailableShell;
 use crate::terminal::block_list_element::{
     BlockHoverAction, BlockListMenuSource, BlockSelectAction, BlockTextSelectAction,
@@ -217,7 +215,7 @@ pub enum TerminalAction {
     OpenBlockFilterEditor(BlockIndex),
     ImportSettings,
 
-    ToggleBlockFilterOnSelectedOrLastBlock(ToggleBlockFilterSource),
+    ToggleBlockFilterOnSelectedOrLastBlock,
     VimModeBanner(VimModeBannerAction),
     ToggleSnackbarInActivePane,
     DragAndDropFiles(Vec<String>),
@@ -232,9 +230,7 @@ pub enum TerminalAction {
     ClearMarkedText,
     ShowInitializationBlock,
     ShowWarpifySettings,
-    ToggleCodeReviewPane {
-        entrypoint: CodeReviewPaneEntrypoint,
-    },
+    ToggleCodeReviewPane,
     AddProjectAtCurrentDirectory,
     OpenEditSkillPane {
         skill_reference: SkillReference,
@@ -391,7 +387,7 @@ impl fmt::Debug for TerminalAction {
                 write!(f, "OpenBlockFilterEditor({block_index:?})")
             }
             ImportSettings => write!(f, "ImportSettings"),
-            ToggleBlockFilterOnSelectedOrLastBlock(_) => {
+            ToggleBlockFilterOnSelectedOrLastBlock => {
                 f.write_str("ToggleBlockFilterOnSelectedOrLastBlock")
             }
             VimModeBanner(action) => write!(f, "VimModeBanner({action:?})"),
@@ -414,7 +410,7 @@ impl fmt::Debug for TerminalAction {
             ClearMarkedText => write!(f, "ClearMarkedText"),
             ShowInitializationBlock => write!(f, "ShowInitializationBlock"),
             ShowWarpifySettings => write!(f, "ShowWarpifySettings"),
-            ToggleCodeReviewPane { .. } => write!(f, "ToggleCodeReviewPane"),
+            ToggleCodeReviewPane => write!(f, "ToggleCodeReviewPane"),
             AddProjectAtCurrentDirectory => write!(f, "AddProjectAtCurrentDirectory"),
             OpenEditSkillPane { .. } => write!(f, "OpenEditSkillPane"),
             PickRepoToOpen => write!(f, "PickRepoToOpen"),

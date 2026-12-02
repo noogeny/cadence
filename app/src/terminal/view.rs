@@ -79,9 +79,7 @@ use repo_metadata::repositories::DetectedRepositories;
 use repo_metadata::repositories::RepoDetectionSource;
 use serde::Serialize;
 use settings::{Setting, ToggleableSetting};
-
 use ssh_file_upload::{FileUpload, FileUploadEvent};
-
 use uuid::Uuid;
 use vec1::vec1;
 use warp_completer::meta::Span;
@@ -150,10 +148,6 @@ use super::warpify::WarpificationSource;
 use super::warpify::success_block::{WarpifySuccessBlock, WarpifySuccessBlockEvent};
 use super::warpify::trigger_state::{SshBlockState, WarpifyState};
 use super::{CLIAgent, GridType, cli_agent, should_right_click_paste};
-
-#[cfg(feature = "local_fs")]
-use crate::persisted_workspace::PersistedWorkspace;
-
 use crate::appearance::{Appearance, AppearanceEvent};
 use crate::banner::{
     Banner, BannerAction, BannerEvent, BannerState, BannerTextButton, BannerTextContent,
@@ -169,25 +163,26 @@ use crate::code_review::context::DiffSetHunk;
 use crate::code_review::diff_state::{DiffMode, GitDeltaPreference};
 use crate::code_review::git_repo_model::{GitRepoModels, GitRepoStatusModel, GitStatusMetadata};
 use crate::code_review::github_repo_model::GitHubRepoModel;
-use crate::code_review::telemetry_event::CodeReviewPaneEntrypoint;
 use crate::context_chips::ContextChipKind;
 use crate::context_chips::prompt::{Prompt, PromptSelection};
 use crate::context_chips::prompt_type::PromptType;
 use crate::editor::{AutosuggestionType, CrdtOperation, EditorAction};
 use crate::features::FeatureFlag;
 use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuItemFields};
+use crate::palette::PaletteSource;
 use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::{
     CodeReviewPanelArg, PaneConfiguration, PaneEvent, PaneGroupAction, SplitPaneState,
     TerminalViewResources,
 };
+#[cfg(feature = "local_fs")]
+use crate::persisted_workspace::PersistedWorkspace;
 use crate::persistence::{self, FinishedCommandMetadata};
 use crate::projects::ProjectManagementModel;
 use crate::remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
 use crate::resource_center::{
     Tip, TipHint, TipsCompleted, mark_feature_used_and_write_to_user_defaults,
 };
-use crate::server::telemetry::{PaletteSource, ToggleBlockFilterSource};
 use crate::session_management::{CommandContext, SessionNavigationPromptElements};
 #[cfg(feature = "local_fs")]
 use crate::settings::import::model::ImportedConfigModel;
@@ -200,7 +195,6 @@ use crate::settings::{
     SelectionSettings, VimBannerSettings,
 };
 use crate::settings_view::keybindings::KeybindingChangedNotifier;
-
 use crate::settings_view::{SettingsSection, flags};
 use crate::shell_indicator::ShellIndicatorType;
 use crate::terminal::alias::{AliasedCommand, check_for_alias_async};
@@ -278,7 +272,6 @@ use crate::terminal::session_settings::{
     SessionSettings, SessionSettingsChangedEvent,
 };
 use crate::terminal::settings::{TerminalSettings, TerminalSettingsChangedEvent};
-
 use crate::terminal::shell_recovery::ShellReplacementRequest;
 use crate::terminal::view::block_onboarding::onboarding_prompt_block::OnboardingPromptBlock;
 use crate::terminal::view::inline_banner::{
@@ -2714,7 +2707,6 @@ impl TerminalView {
         if let Some(deferred) = self.deferred_code_review_open.take() {
             self.toggle_code_review_pane(
                 deferred.git_delta_preference,
-                CodeReviewPaneEntrypoint::Other,
                 None,
                 deferred.focus_new_pane,
                 ctx,
@@ -2950,7 +2942,6 @@ impl TerminalView {
     fn toggle_or_open_code_review_pane(
         &mut self,
         delta_pref: GitDeltaPreference,
-        entrypoint: CodeReviewPaneEntrypoint,
         cli_agent: Option<super::CLIAgent>,
         focus_new_pane: bool,
         event_constructor: impl Fn(CodeReviewPanelArg) -> Event,
@@ -2959,7 +2950,6 @@ impl TerminalView {
         let arg = CodeReviewPanelArg {
             repo_path: self.current_repo_path.clone(),
             terminal_view: self.view_handle.clone(),
-            entrypoint,
             focus_new_pane,
             cli_agent,
         };
@@ -3007,14 +2997,12 @@ impl TerminalView {
     pub fn toggle_code_review_pane(
         &mut self,
         delta_pref: GitDeltaPreference,
-        entrypoint: CodeReviewPaneEntrypoint,
         cli_agent: Option<super::CLIAgent>,
         focus_new_pane: bool,
         ctx: &mut ViewContext<Self>,
     ) {
         self.toggle_or_open_code_review_pane(
             delta_pref,
-            entrypoint,
             cli_agent,
             focus_new_pane,
             Event::ToggleCodeReviewPane,
@@ -3025,14 +3013,12 @@ impl TerminalView {
     pub fn open_code_review_pane(
         &mut self,
         delta_pref: GitDeltaPreference,
-        entrypoint: CodeReviewPaneEntrypoint,
         cli_agent: Option<super::CLIAgent>,
         focus_new_pane: bool,
         ctx: &mut ViewContext<Self>,
     ) {
         self.toggle_or_open_code_review_pane(
             delta_pref,
-            entrypoint,
             cli_agent,
             focus_new_pane,
             Event::OpenCodeReviewPane,
@@ -8047,9 +8033,7 @@ impl TerminalView {
                 items.append(&mut vec![
                     MenuItemFields::new("Toggle block filter")
                         .with_on_select_action(
-                            TerminalAction::ToggleBlockFilterOnSelectedOrLastBlock(
-                                ToggleBlockFilterSource::ContextMenu,
-                            ),
+                            TerminalAction::ToggleBlockFilterOnSelectedOrLastBlock,
                         )
                         .with_key_shortcut_label(keybinding_name_to_display_string(
                             TOGGLE_BLOCK_FILTER_KEYBINDING,
@@ -10481,7 +10465,6 @@ impl TerminalView {
                 ctx.emit(Event::OpenCodeReviewPane(CodeReviewPanelArg {
                     repo_path: self.current_repo_path.clone(),
                     terminal_view: self.view_handle.clone(),
-                    entrypoint: CodeReviewPaneEntrypoint::GitDiffChip,
                     focus_new_pane: true,
                     cli_agent: None,
                 }));
@@ -13431,7 +13414,7 @@ impl TypedActionView for TerminalView {
             | InsertMostRecentCommandCorrection
             | ImportSettings
             | DragAndDropFiles(_)
-            | ToggleBlockFilterOnSelectedOrLastBlock(_)
+            | ToggleBlockFilterOnSelectedOrLastBlock
             | SetMarkedText { .. }
             | ClearMarkedText
             | StartLspServer => ActionAccessibilityContent::from_debug(),
@@ -13463,7 +13446,7 @@ impl TypedActionView for TerminalView {
             | StartFileDropTarget
             | StopFileDropTarget
             | RunNativeShellCompletions { .. }
-            | ToggleCodeReviewPane { .. }
+            | ToggleCodeReviewPane
             | OpenEditSkillPane { .. }
             | AddProjectAtCurrentDirectory
             | DismissCodeToolbeltTooltip
@@ -13720,7 +13703,7 @@ impl TypedActionView for TerminalView {
                     self.add_settings_import_block(ctx);
                 }
             }
-            ToggleBlockFilterOnSelectedOrLastBlock(_) => {
+            ToggleBlockFilterOnSelectedOrLastBlock => {
                 self.toggle_block_filter_on_selected_or_last_block(ctx);
             }
             ToggleSnackbarInActivePane => self.toggle_snackbar_in_active_pane(ctx),
@@ -13767,11 +13750,10 @@ impl TypedActionView for TerminalView {
             ClearMarkedText => self.clear_marked_text_on_terminal(ctx),
             ShowInitializationBlock => self.show_initialization_block(),
             ShowWarpifySettings => ctx.emit(Event::OpenSettings(SettingsSection::Warpify)),
-            ToggleCodeReviewPane { entrypoint } => {
+            ToggleCodeReviewPane => {
                 ctx.emit(Event::ToggleCodeReviewPane(CodeReviewPanelArg {
                     repo_path: self.current_repo_path.clone(),
                     terminal_view: self.view_handle.clone(),
-                    entrypoint: *entrypoint,
                     focus_new_pane: true,
                     cli_agent: None,
                 }));
@@ -13798,7 +13780,6 @@ impl TypedActionView for TerminalView {
                                 source: CodeSource::Skill {
                                     reference: skill_reference.clone(),
                                     location: path.clone(),
-                                    origin: crate::skills::SkillOpenOrigin::OpenSkillCommand,
                                 },
                                 layout:
                                     *crate::util::file::external_editor::EditorSettings::as_ref(ctx)

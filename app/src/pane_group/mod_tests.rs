@@ -1,4 +1,3 @@
-use crate::pane_group::launch_config::PaneMode;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -19,10 +18,10 @@ use super::*;
 use crate::context_chips::prompt::Prompt;
 use crate::network::NetworkStatus;
 use crate::notebooks::editor::keys::NotebookKeybindings;
+use crate::pane_group::launch_config::PaneMode;
 use crate::persisted_workspace::PersistedWorkspace;
 use crate::resource_center::TipsCompleted;
 use crate::search::files::model::FileSearchModel;
-use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
 use crate::settings::PrivacySettings;
 use crate::settings_view::keybindings::KeybindingChangedNotifier;
 use crate::skills::SkillManager;
@@ -45,7 +44,6 @@ use crate::{AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandle
 fn initialize_app(app: &mut App) {
     initialize_settings_for_tests(app);
 
-    app.add_singleton_model(AppTelemetryContextProvider::new_context_provider);
     app.add_singleton_model(|_ctx| PtySpawner::new_for_test());
     app.add_singleton_model(|_| NetworkStatus::new());
     app.add_singleton_model(|_| SystemStats::new());

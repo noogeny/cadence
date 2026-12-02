@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use instant::Instant;
 pub use remote_server::setup::RemoteServerSetupState;
+use warp_terminal::ImageProtocol;
 pub use warp_terminal::event::{
     ExecutedExecutorCommandEvent, ObservedExitStatus, ParseGeneratorOutputError,
 };
@@ -16,7 +17,6 @@ use super::model::block::BlockId;
 use super::model::lifecycle::LifecycleRecoveryRecord;
 use super::model::session::{SessionId, SessionInfo};
 use super::model::terminal_model::{BlockIndex, ExitReason};
-use crate::server::telemetry::ImageProtocol;
 use crate::terminal::ClipboardType;
 use crate::terminal::model::block::{BlockMetadata, SerializedBlock};
 use crate::terminal::model::blocks::BlockList;
@@ -107,7 +107,7 @@ pub enum Event {
     /// buffer, and re-echoes them after Precmd.
     Typeahead,
     Handler(HandlerEvent),
-    /// Carries non-UGC lifecycle diagnostics to the model dispatcher for telemetry.
+    /// Carries structured lifecycle recovery evidence to local event consumers.
     LifecycleRecovery(LifecycleRecoveryRecord),
     /// Emitted when the remote server binary has been successfully checked or
     /// installed and is ready. The session is initialized independently on

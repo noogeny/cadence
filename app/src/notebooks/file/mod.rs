@@ -770,16 +770,8 @@ impl FileNotebookView {
             EditorViewEvent::RunWorkflow(workflow) => ctx.emit(FileNotebookEvent::RunCommand {
                 command: workflow.command.clone(),
             }),
-            EditorViewEvent::OpenedBlockInsertionMenu(_)
-            | EditorViewEvent::OpenedEmbeddedObjectSearch
-            | EditorViewEvent::OpenedFindBar
-            | EditorViewEvent::InsertedEmbeddedObject(_)
-            | EditorViewEvent::CopiedBlock { .. }
-            | EditorViewEvent::NavigatedCommands
-            | EditorViewEvent::ChangedSelectionMode(_)
-            | EditorViewEvent::Navigate(_)
+            EditorViewEvent::Navigate(_)
             | EditorViewEvent::Edited
-            | EditorViewEvent::EditWorkflow(_)
             | EditorViewEvent::CmdEnter
             | EditorViewEvent::EscapePressed
             | EditorViewEvent::TextSelectionChanged => (),

@@ -1,7 +1,7 @@
 use instant::Instant;
 use warp_core::features::FeatureFlag;
 
-use super::telemetry::{LifecycleRecoveryRecord, LifecycleTelemetryLimiter};
+use super::diagnostics::{LifecycleDiagnosticsLimiter, LifecycleRecoveryRecord};
 use super::transition::{
     IgnoreReason, LifecycleAction, LifecycleInput, LifecycleInputKind, LifecyclePhase,
     LifecycleSnapshot, NextBlockIdDisposition, plan, reconcile_phase,
@@ -508,8 +508,8 @@ fn lifecycle_coordinator_accepts_novel_completion_recovery_when_enabled() {
 }
 
 #[test]
-fn lifecycle_telemetry_is_rate_limited_per_transition_key() {
-    let mut limiter = LifecycleTelemetryLimiter::default();
+fn lifecycle_diagnostics_are_rate_limited_per_transition_key() {
+    let mut limiter = LifecycleDiagnosticsLimiter::default();
     let now = Instant::now();
     let record = LifecycleRecoveryRecord::new(
         LifecyclePhase::Executing,

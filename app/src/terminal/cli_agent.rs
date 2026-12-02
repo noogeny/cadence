@@ -177,8 +177,8 @@ pub enum CLIAgent {
 }
 
 impl CLIAgent {
-    /// Stable analytics values, independent of display names and session-sharing serialization.
-    pub fn telemetry_name(&self) -> &'static str {
+    /// The short agent name used in cockpit session records.
+    pub fn short_name(&self) -> &'static str {
         match self {
             CLIAgent::Claude => "Claude",
             CLIAgent::Gemini => "Gemini",

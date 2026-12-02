@@ -593,10 +593,7 @@ impl LocalCockpitModel {
         if let Some(spec) = self.registry.find_by_id(id) {
             return (spec.id.clone(), spec.display_name.clone());
         }
-        (
-            id.to_string(),
-            cli_session.agent.telemetry_name().to_string(),
-        )
+        (id.to_string(), cli_session.agent.short_name().to_string())
     }
 
     fn enrich_sessions_from_worktrees(&mut self) {

@@ -39,7 +39,6 @@ use warp_errors::report_error;
 use warpui::{Entity, SingletonEntity};
 
 use self::model::Project;
-
 use crate::app_state::AppState;
 use crate::persisted_workspace::EnablementState;
 use crate::suggestions::ignored_suggestions_model::SuggestionType;
@@ -117,7 +116,6 @@ impl PersistedDataScope {
 /// Returns the previously-persisted data, if any, and handles for
 /// writing updated data to persist, if the persistence subsystem is
 /// available.
-#[tracing::instrument(name = "persistence::initialize", skip_all, fields(tags.cloud_agent = true))]
 #[cfg_attr(not(feature = "local_fs"), allow(unused_variables))]
 pub fn initialize(
     scope: PersistenceScope,

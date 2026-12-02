@@ -1,6 +1,3 @@
-mod telemetry;
-pub use telemetry::SkillOpenOrigin;
-
 cfg_if::cfg_if! {
     if #[cfg(not(feature = "local_fs"))] {
         mod dummy_skill_manager;

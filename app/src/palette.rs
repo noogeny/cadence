@@ -8,3 +8,13 @@ pub enum PaletteMode {
 
     Files,
 }
+
+#[derive(Clone, Copy, Serialize, Deserialize, Debug)]
+pub enum PaletteSource {
+    Keybinding,
+    CtrlTab { shift_pressed_initially: bool },
+    QuitModal,
+    IntegrationTest,
+    ContextChip,
+    TitleBarSearchBar,
+}

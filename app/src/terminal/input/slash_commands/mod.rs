@@ -7,7 +7,6 @@ pub(super) mod view;
 use std::path::PathBuf;
 
 use ai::skills::SkillReference;
-
 pub use data_source::*;
 pub use mixer::{SlashCommandMixer, build_slash_command_mixer, slash_command_query};
 pub use view::{CloseReason, InlineSlashCommandView, SlashCommandsEvent};
@@ -17,7 +16,6 @@ use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_util::path::{CleanPathResult, LineAndColumnArg, expand_session_home};
 use warpui::{AppContext, SingletonEntity, ViewContext};
 
-use crate::code_review::telemetry_event::CodeReviewPaneEntrypoint;
 use crate::search::slash_command_menu::static_commands::SlashCommandKind;
 use crate::search::slash_command_menu::static_commands::commands::COMMAND_REGISTRY;
 use crate::search::slash_command_menu::{SlashCommandId, StaticCommand};
@@ -412,7 +410,7 @@ impl Input {
                         }
                     }
                     _ => {
-                        use crate::server::telemetry::PaletteSource;
+                        use crate::palette::PaletteSource;
 
                         ctx.emit(Event::OpenFilesPalette {
                             source: PaletteSource::Keybinding,
@@ -432,9 +430,7 @@ impl Input {
                 ctx.dispatch_typed_action(&WorkspaceAction::SendFeedback);
             }
             SlashCommandKind::OpenCodeReview => {
-                ctx.dispatch_typed_action(&TerminalAction::ToggleCodeReviewPane {
-                    entrypoint: CodeReviewPaneEntrypoint::SlashCommand,
-                });
+                ctx.dispatch_typed_action(&TerminalAction::ToggleCodeReviewPane);
             }
             SlashCommandKind::OpenSettingsFile => {
                 if !FeatureFlag::SettingsFile.is_enabled() || !cfg!(feature = "local_fs") {

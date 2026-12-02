@@ -13,9 +13,9 @@ use chrono::{DateTime, Duration, FixedOffset, Local};
 use enum_iterator::all;
 use hex;
 use instant::Instant;
-
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::Vector2F;
+use serde::{Deserialize, Serialize};
 pub use serialized_block::*;
 use warp_core::command::ExitCode;
 use warp_errors::report_error;
@@ -38,9 +38,7 @@ use super::kitty::{KittyAction, KittyResponse};
 use super::secrets::RespectObfuscatedSecrets;
 use super::selection::ScrollDelta;
 use super::session::{Sessions, command_executor};
-
 use crate::context_chips::prompt_snapshot::PromptSnapshot;
-use crate::server::block::DisplaySetting;
 use crate::terminal::block_filter::BlockFilterQuery;
 use crate::terminal::block_list_element::GridType;
 use crate::terminal::event::{
@@ -78,6 +76,14 @@ pub(super) fn has_block_failed(exit_code: ExitCode, block_state: BlockState) -> 
 }
 
 pub(super) const MAX_SERIALIZED_STYLIZED_OUTPUT_LINES: usize = 5000;
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub enum DisplaySetting {
+    Command,
+    Output,
+    CommandAndOutput,
+    Other(String),
+}
 
 /// Number of max lines to store that aren't stylized. We only store 50 lines as we only need
 /// non-stylized lines for command corrections and notifications whereas we need more lines for the

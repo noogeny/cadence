@@ -158,7 +158,6 @@ pub enum FeatureFlag {
     TabbedEditorView,
 
     /// Enables sending telemetry data to a file in addition to the server
-    SendTelemetryToFile,
 
     /// A new first-time user experience which prioritizes choosing a coding repository.
     GetStartedTab,

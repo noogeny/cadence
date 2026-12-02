@@ -42,8 +42,6 @@ cfg-if.workspace = true
 channel_versions.workspace = true
 chrono.workspace = true
 clap.workspace = true
-cloud_object_models.workspace = true
-cloud_objects.workspace = true
 command = { workspace = true }
 command-corrections.workspace = true
 computer_use.workspace = true
@@ -143,7 +141,6 @@ tikv-jemallocator = { version = "0.6", optional = true, features = [
     "override_allocator_on_supported_platforms",
 ] }
 toml = "0.8.13"
-tracing.workspace = true
 ui_components.workspace = true
 unicode-general-category.workspace = true
 unicode-width.workspace = true
@@ -162,7 +159,6 @@ warp_completer.workspace = true
 warp_core.workspace = true
 warp_errors = { workspace = true, features = ["reqwest-errors"] }
 warp_editor.workspace = true
-warp_graphql.workspace = true
 warp_search_core.workspace = true
 warp_util.workspace = true
 warpui = { workspace = true, features = ["schema_gen", "settings_value"] }
@@ -242,7 +238,6 @@ warp_errors = { workspace = true, features = ["tokio-errors", "websocket-errors"
 notify-debouncer-full.workspace = true
 rustls.workspace = true
 syntect = "5.0"
-sysinfo.workspace = true
 warp-command-signatures = { workspace = true, features = ["embed-signatures"] }
 is_executable = "1.0.1"
 watcher.workspace = true
@@ -297,6 +292,7 @@ x11rb.workspace = true
 zbus.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
+sysinfo.workspace = true
 bytemuck.workspace = true
 windows = { workspace = true, features = [
     "Wdk_Foundation",
@@ -481,9 +477,7 @@ github_pr_prompt_chip = []
 agent_mode_evals = [
     "integration_tests",
     "warpui/defer_scene_build",
-    "cloud_object_models/agent_mode_evals",
     "rust-embed/debug-embed",
-    "warpui/log_named_telemetry_events",
     "warp_logging/agent_mode_evals",
 ]
 ambient_agents_command_line = []
@@ -591,7 +585,6 @@ preview_channel = []
 ai_context_menu_code = []
 tabbed_editor_view = []
 selection_as_context = []
-send_telemetry_to_file = []
 conversation_api = []
 sync_ambient_plans = []
 projects = []

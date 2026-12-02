@@ -5,11 +5,11 @@
 //! policy for an action, and attaches rate-limited diagnostics when the action is conservative or
 //! corrective. Callers apply the planned action before committing its next phase.
 
-mod telemetry;
+mod diagnostics;
 mod transition;
 
-pub use telemetry::LifecycleRecoveryRecord;
-use telemetry::LifecycleTelemetryLimiter;
+use diagnostics::LifecycleDiagnosticsLimiter;
+pub use diagnostics::LifecycleRecoveryRecord;
 pub(in crate::terminal) use transition::{
     CommandStartKind, IgnoreReason, LifecycleAction, LifecycleInput, LifecyclePhase,
     LifecycleSnapshot, LifecycleTransition, NextBlockIdDisposition, PreexecObservation,
@@ -49,7 +49,7 @@ impl StartCommandOutcome {
 pub(super) struct BlockLifecycleCoordinator {
     phase: LifecyclePhase,
     epoch: u64,
-    telemetry_limiter: LifecycleTelemetryLimiter,
+    diagnostics_limiter: LifecycleDiagnosticsLimiter,
 }
 
 impl Default for BlockLifecycleCoordinator {
@@ -57,7 +57,7 @@ impl Default for BlockLifecycleCoordinator {
         Self {
             phase: LifecyclePhase::Unknown,
             epoch: 0,
-            telemetry_limiter: LifecycleTelemetryLimiter::default(),
+            diagnostics_limiter: LifecycleDiagnosticsLimiter::default(),
         }
     }
 }
@@ -132,7 +132,7 @@ impl BlockLifecycleCoordinator {
                     snapshot,
                 )
             })
-            .and_then(|record| self.telemetry_limiter.record(record));
+            .and_then(|record| self.diagnostics_limiter.record(record));
 
         LifecycleTransition {
             previous_phase,
