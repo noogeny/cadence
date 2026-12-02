@@ -162,18 +162,11 @@ pub enum SettingsViewEvent {
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SettingsSection {
     About,
-    Account,
-    BillingAndUsage,
     #[default]
     Appearance,
     Features,
     Keybindings,
-    Privacy,
-    Referrals,
     Scripting,
-    SharedBlocks,
-    Teams,
-    WarpDrive,
     Warpify,
     EditorAndCodeReview,
 }
@@ -185,11 +178,8 @@ use crate::util::bindings::custom_tag_to_keystroke;
 impl Display for SettingsSection {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SettingsSection::BillingAndUsage => write!(f, "Billing and usage"),
             SettingsSection::Keybindings => write!(f, "Keyboard shortcuts"),
-            SettingsSection::SharedBlocks => write!(f, "Shared blocks"),
             SettingsSection::Scripting => write!(f, "Scripting"),
-            SettingsSection::WarpDrive => write!(f, "Cadence Drive"),
             SettingsSection::EditorAndCodeReview => write!(f, "Editor and Code Review"),
             _ => write!(f, "{self:?}"),
         }
@@ -213,17 +203,10 @@ impl SettingsSection {
     pub fn slug(self) -> &'static str {
         match self {
             Self::About => "About",
-            Self::Account => "Account",
-            Self::BillingAndUsage => "Billing and usage",
             Self::Appearance => "Appearance",
             Self::Features => "Features",
             Self::Keybindings => "Keyboard shortcuts",
-            Self::Privacy => "Privacy",
-            Self::Referrals => "Referrals",
             Self::Scripting => "Scripting",
-            Self::SharedBlocks => "Shared blocks",
-            Self::Teams => "Teams",
-            Self::WarpDrive => "Cadence Drive",
             Self::Warpify => "Cadencify",
             Self::EditorAndCodeReview => "Editor and Code Review",
             // Keeps the "Oz" spelling the slug was seeded from; only the
@@ -241,17 +224,10 @@ impl SettingsSection {
     pub fn from_slug(slug: &str) -> Option<Self> {
         let section = match slug {
             "About" => Self::About,
-            "Account" => Self::Account,
-            "Billing and usage" => Self::BillingAndUsage,
             "Appearance" => Self::Appearance,
             "Features" => Self::Features,
             "Keyboard shortcuts" => Self::Keybindings,
-            "Privacy" => Self::Privacy,
-            "Referrals" => Self::Referrals,
             "Scripting" => Self::Scripting,
-            "Shared blocks" => Self::SharedBlocks,
-            "Teams" => Self::Teams,
-            "Cadence Drive" | "WarpDrive" => Self::WarpDrive,
             "Cadencify" => Self::Warpify,
             "Editor and Code Review" | "EditorAndCodeReview" => Self::EditorAndCodeReview,
             _ => return None,
@@ -966,15 +942,6 @@ impl SettingsView {
             Some(SettingsSection::Scripting) if !FeatureFlag::WarpControlCli.is_enabled() => {
                 SettingsSection::default()
             }
-            Some(
-                SettingsSection::Account
-                | SettingsSection::BillingAndUsage
-                | SettingsSection::Teams
-                | SettingsSection::Referrals
-                | SettingsSection::WarpDrive
-                | SettingsSection::SharedBlocks
-                | SettingsSection::Privacy,
-            ) => SettingsSection::default(),
             other => other.unwrap_or_default(),
         };
 
