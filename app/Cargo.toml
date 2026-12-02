@@ -409,31 +409,15 @@ embed-resource = "3.0"
 # Note that we support channel-specific enables for these features
 [features]
 tui = ["warp_terminal/tui"]
-ai_resume_button = []
 autoupdate = []
-figma_detection = []
-bundled_skills = []
-supergrok = []
-chatgpt_subscription = []
-gemini_enterprise = []
 agent_mode = []
-agent_mode_computer_use = []
-background_computer_use = []
 agent_mode_debug = []
-agent_mode_primary_xml = []
-agent_mode_pre_plan_xml = []
 agent_onboarding = []
-account_first_onboarding = []
-agent_shared_sessions = []
-ask_user_question = []
 async_find = []
 clear_autosuggestion_on_escape = []
 context_line_review_comments = []
 creating_shared_sessions = []
 well_known_mcp_ids = []
-managed_mcp_credential_refresh = []
-factory_mcp = []
-preview_urls_mcp = []
 default = [
     "skip_login",
     "skip_firebase_anonymous_user",
@@ -444,111 +428,59 @@ default = [
     "shell_selector",
     "minimalist_ui",
     "full_screen_zen_mode",
-    "workflow_aliases",
     "ligatures",
-    "dynamic_workflow_enums",
     "rect_selection",
-    "reload_stale_conversation_files",
     "ai_rules",
-    "suggested_rules",
-    "default_waterfall_mode",
-    "am_workflows",
     "render_agent_mode_output_markdown",
-    "agent_mode_primary_xml",
-    "agent_mode_pre_plan_xml",
     "command_correction_key",
     "kitty_images",
-    "grep_tool",
     "validate_autosuggestions",
     "clear_autosuggestion_on_escape",
-    "file_retrieval_tools",
-    "mcp_server",
-    "fast_forward_autoexecute_button",
-    "image_as_context",
     "command_palette_file_search",
-    "ai_context_menu",
-    "at_menu_outside_of_ai_mode",
     "agent_management_view",
     "agent_management_details_view",
     "interactive_conversation_management_view",
     "tab_close_button_on_left",
-    "ai_resume_button",
     "code_find_replace",
     "ai_context_menu_code",
-    "agent_decides_command_execution",
-    "linked_code_blocks",
-    "search_codebase_ui",
-    "profiles_design_revamp",
-    "multi_profile",
     "tabbed_editor_view",
     "allow_opening_file_links_using_editor_env",
-    "read_image_files",
     "selection_as_context",
     "undo_closed_panes",
     "revert_diff_hunk",
     "code_review_save_changes",
-    "file_tree",
     "vim_code_editor",
     "allow_ignoring_input_suggestions",
-    "expand_edit_to_pane",
-    "fallback_model_load_output_messaging",
     "api_key_management",
-    "summarization_cancellation_confirmation",
     "ui_zoom",
     "discard_per_file_and_all_changes",
-    "auto_open_code_review_pane",
     "diff_set_as_context",
-    "summarize_conversation_command",
     "inline_code_review",
     "code_review_find",
     "async_find",
     "mcp_grouped_server_context",
-    "fork_from_command",
     "context_window_usage_v2",
-    "context_window_usage_breakdown",
-    "v4a_file_diffs",
     "classic_completions",
     "force_classic_completions",
-    "named_agents",
-    "agent_tips",
     "pluggable_notifications",
     "global_search",
     "list_skills",
-    "ask_user_question",
-    "bundled_skills",
-    "conversation_artifacts",
     "agent_view",
-    "agent_view_block_context",
     "agent_view_conversation_list_view",
     "inline_slash_commands",
     "inline_history_menu",
     "inline_model_selector",
-    "restore_prompt_on_inline_model_selector_search",
     "new_tab_styling",
     "richtext_multiselect",
-    "inline_profile_selector",
-    "skill_arguments",
     "incremental_auto_reload",
-    "active_conversation_requires_interaction",
-    "file_based_mcp",
-    "inline_repo_menu",
     "kitty_keyboard_protocol",
     "inline_menu_headers",
-    "conversations_as_context",
     "markdown_tables",
-    "blocklist_markdown_table_rendering",
     "markdown_mermaid",
-    "blocklist_markdown_images",
-    "revert_to_checkpoints",
-    "rewind_slash_command",
     "hoa_code_review",
-    "warpify_footer",
-    "agent_toolbar_editor",
     "configurable_toolbar",
-    "transfer_control_tool",
     "hoa_notifications",
     "open_code_notifications",
-    "cli_agent_rich_input",
     "vertical_tabs",
     "vertical_tabs_summary_mode",
     "tab_configs",
@@ -560,24 +492,16 @@ default = [
     "trim_trailing_blank_lines",
     "settings_file",
     "directory_tab_colors",
-    "pending_user_query_indicator",
-    "queue_slash_command",
-    "queued_prompts_v2",
-    "solo_user_byok",
     "git_operations_in_code_review",
     "terminal_lifecycle_recovery",
-    "file_backed_execution_profiles",
     "ime_marked_text",
-    "ctrl_c_cancels_third_party_harness",
     "shell_widget_handoff",
     "native_shell_completions",
     "history_search_ranking_v2",
-    "acp_harness",
 ]
 # Enable this feature to automatically perform heap profiling.  NOTE: This will
 # substantially slow down program execution.
 dhat_heap_profiling = ["dep:dhat"]
-dynamic_workflow_enums = []
 editable_markdown_mermaid = []
 default_adeberry_theme = []
 drag_tabs_to_windows = []
@@ -585,14 +509,9 @@ embedded_code_review_comments = []
 agent_management_view = []
 agent_management_details_view = []
 interactive_conversation_management_view = []
-default_waterfall_mode = []
-suggested_agent_mode_workflows = []
 extern_plist = []
 fast_dev = ["skip_login"]
 full_screen_zen_mode = []
-global_ai_analytics_banner = []
-global_ai_analytics_collection = []
-grep_tool = []
 # This feature is enabled in graphical builds of Warp, and groups together other features
 # that are not needed in headless builds. Because Cargo features are additive, the default
 # feature set is for a minimal build of Warp, and we add on GUI-specific features here.
@@ -604,12 +523,8 @@ nld_classifier_v2 = ["input_classifier/nld_classifier_v2"]
 nld_classifier_v3 = ["input_classifier/nld_classifier_v3"]
 nld_heuristic_v1 = ["input_classifier/nld_heuristic_v1"]
 nld_heuristic_v2 = ["input_classifier/nld_heuristic_v2"]
-nld_prompt_history_match = []
 msys2_shells = []
-file_backed_execution_profiles = []
-file_retrieval_tools = []
 get_started_tab = []
-code_mode_chip = []
 github_pr_prompt_chip = []
 agent_mode_evals = [
     "integration_tests",
@@ -621,7 +536,6 @@ agent_mode_evals = [
     "warp_server_client/agent_mode_evals",
 ]
 ambient_agents_command_line = []
-ambient_agents_image_upload = []
 scheduled_ambient_agents = []
 allow_ignoring_input_suggestions = []
 inline_slash_commands = ["agent_view"]
@@ -631,7 +545,6 @@ inline_slash_commands = ["agent_view"]
 #
 # Enabled on WarpDev by default.
 heap_usage_tracking = ["jemalloc_pprof"]
-image_as_context = []
 in_band_generators_ssh = []
 jemalloc = ["dep:tikv-jemallocator", "ai/jemalloc"]
 jemalloc_with_profiling = ["jemalloc", "tikv-jemallocator/profiling"]
@@ -642,14 +555,12 @@ kitty_images = []
 kitty_keyboard_protocol = []
 ligatures = []
 trim_trailing_blank_lines = []
-cli_agent_rich_input = []
 list_skills = []
 # This feature is enabled in build.rs when compiling for platforms which
 # support having a local tty/shell session.  It can be used to conditionally
 # include dependencies that should only exist in such environments.
 local_tty = ["warp_terminal/local_tty"]
 local_computer_use = []
-computer_use_mcp = []
 local_claude_codex_child_harnesses = []
 # This feature is enabled in build.rs when compiling for platforms which
 # have APIs for interacting with a local filesystem.  It can be used to
@@ -663,26 +574,19 @@ local_fs = [
     "warp_core/local_fs",
     "warp_terminal/local_fs",
 ]
-log_expensive_frames_in_sentry = []
 jupyter_notebook_rendering = []
 markdown_tables = []
 markdown_mermaid = []
-mcp_server = []
-mcp_oauth = []
-mcp_debugging_ids = []
 # Remote-backed tty that connects to a PTY-like interface via a server.
 remote_tty = ["warp_terminal/remote_tty"]
 # Fix for cursor reflow bug during window resize, from Alacritty resizing logic.
 resize_fix = []
 pluggable_notifications = []
 # This enables `read_files` to support images.
-read_image_files = []
 # Enable this feature to automatically perform CPU profiling via pprof.  The
 # generated profile will be written to profile.pb in the current directory.
 # NOTE: This may slow down program execution.
 pprof_cpu_profiling = ["dep:pprof"]
-predict_am_queries = []
-record_app_active_events = []
 recording_mode = []
 
 # This feature should only be enabled when building a release bundle with
@@ -696,11 +600,9 @@ runtime_feature_flags = []
 selectable_prompt = []
 settings_file = []
 sequential_storage = []
-session_sharing_acls = []
 skip_login = ["warp_server_client/skip_login"]
 # This feature should only be enabled when building a self-contained binary with the bundle script.
 standalone = ["warp_assets/standalone", "warp_core/standalone"]
-prompt_suggestions_via_maa = []
 tab_close_button_on_left = []
 test-util = [
     "warp_server_auth/test-util",
@@ -721,62 +623,28 @@ integration_tests = [
     "warp_server_client/integration_tests",
 ]
 traces = []
-viewing_shared_sessions = []
-workflow_aliases = []
 rect_selection = []
 alacritty_settings_import = []
 shared_with_me = []
 ai_rules = []
-am_workflows = []
 shell_selector = []
-shared_session_long_running_commands = []
-blocklist_markdown_table_rendering = []
-blocklist_markdown_images = []
 minimalist_ui = []
 loginless_conversion = []
 external_agent_mode_context = []
 avatar_in_tab_bar = []
 ssh_drag_and_drop = []
-cycle_next_command_suggestion = []
-multi_workspace = []
 ime_marked_text = []
-partial_next_command_suggestions = []
-drive_objects_as_context = []
 iterm_images = []
 validate_autosuggestions = []
-autoupdate_ui_revamp = []
-warp_packs = []
-suggested_rules = []
 command_correction_key = []
 use_tantivy_search = []
-simulate_github_unauthed = []
-reload_stale_conversation_files = []
-shared_block_title_generation = []
-retry_truncated_code_responses = []
-usage_based_pricing = []
-ai_context_menu = []
-at_menu_outside_of_ai_mode = []
-agent_decides_command_execution = []
-fast_forward_autoexecute_button = []
 code_find_replace = []
 command_palette_file_search = []
-ai_context_menu_commands = []
 preview_channel = []
 ai_context_menu_code = []
-expand_edit_to_pane = []
-fallback_model_load_output_messaging = []
-warping_model_name = []
-profiles_design_revamp = []
-search_codebase_ui = []
-linked_code_blocks = []
 tabbed_editor_view = []
 selection_as_context = []
 send_telemetry_to_file = []
-multi_profile = []
-pr_comments_v2 = []
-pr_comments_skill = []
-conversation_artifacts = []
-conversations_as_context = []
 conversation_api = []
 sync_ambient_plans = []
 projects = []
@@ -786,45 +654,23 @@ undo_closed_panes = []
 revert_diff_hunk = []
 code_review_save_changes = []
 remote_code_review = []
-file_tree = []
 code_launch_modal = []
 api_key_management = []
 diff_set_as_context = []
 discard_per_file_and_all_changes = []
 ui_zoom = []
-summarization_cancellation_confirmation = []
 code_review_find = []
-auto_open_code_review_pane = []
 inline_code_review = []
 integration_command = []
 artifact_command = []
 cloud_environments = []
-cloud_runners = []
 cloud_agent_runners = []
-cloud_agent_execution_config = []
-session_agent_messages = []
-create_environment_slash_command = []
-summarize_conversation_command = []
 mcp_grouped_server_context = []
-web_search_ui = []
-web_fetch_ui = []
-fork_from_command = []
 context_window_usage_v2 = []
-context_window_usage_breakdown = []
 global_search = []
 file_and_diff_set_comments = []
-revert_to_checkpoints = []
-rewind_slash_command = []
 agent_view = []
-agent_view_block_context = ["agent_view"]
-v4a_file_diffs = []
-agent_tips = []
-agent_toolbar_editor = ["agent_view"]
 cloud_conversations = []
-agent_view_prompt_chip = ["agent_view"]
-ambient_agents_rtc = []
-team_api_keys = []
-named_agents = []
 classic_completions = []
 native_shell_completions = []
 cloud_mode = []
@@ -833,27 +679,12 @@ cloud_mode_image_context = []
 force_classic_completions = []
 agent_view_conversation_list_view = ["agent_view"]
 inline_history_menu = ["agent_view"]
-inline_repo_menu = ["agent_view"]
-summarization_via_message_replacement = []
 lsp_as_a_tool = []
 inline_model_selector = ["agent_view"]
-inline_profile_selector = ["agent_view"]
-restore_prompt_on_inline_model_selector_search = []
-oz_platform_skills = []
 oz_identity_federation = []
-oz_launch_modal = []
 open_warp_launch_modal = []
-orchestration_launch_modal = []
-agent_cli_launch_modal = []
 new_tab_styling = []
-file_based_mcp = []
-skill_arguments = []
-active_conversation_requires_interaction = []
 incremental_auto_reload = []
-pending_user_query_indicator = []
-queue_slash_command = []
-queued_prompts_v2 = ["queue_slash_command"]
-agent_prompt_steering = []
 inline_menu_headers = []
 directory_tab_colors = []
 hoa_code_review = []
@@ -864,36 +695,18 @@ grouped_tabs = []
 pinned_tabs = []
 warp_control_cli = []
 agent_harness = []
-oz_handoff = []
-restore_local_subtree = []
-handoff_local_cloud = []
 hoa_notifications = []
 open_code_notifications = []
-transfer_control_tool = []
 skip_firebase_anonymous_user = []
-solo_user_byok = []
-billing_and_usage_page_v2 = []
-gpt_configurable_context_window = []
 configurable_toolbar = []
-warpify_footer = []
-hoa_onboarding_flow = []
 git_operations_in_code_review = []
-hoa_remote_control = []
 codex_notifications = []
 codex_plugin = []
 cloud_mode_setup_v2 = ["cloud_mode"]
-cloud_mode_input_v2 = ["cloud_mode"]
 handoff_cloud_cloud = ["cloud_mode_setup_v2"]
-git_credential_refresh = []
-factory_deferred_repositories = []
-prompt_cache_expiry_warning = []
 osc_hyperlinks = []
-ctrl_c_cancels_third_party_harness = []
 shell_widget_handoff = []
 history_search_ranking_v2 = []
-stored_screenshots = []
-cloud_agent_shell_respawn = []
-acp_harness = []
 
 [package.metadata.cargo-udeps.ignore]
 normal = ["embed_plist"]
