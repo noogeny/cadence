@@ -56,7 +56,7 @@ Primary paths: `app/Cargo.toml`, `Cargo.toml`, `crates/ai/`, `crates/ai_types/`,
 - [x] Retain those requirements while deleting builtin Agent runtime, cloud model/client/schema and computer-use code that has no required caller.
 - [x] Remove obsolete manifest entries and lockfile packages; preserve generic user-selected external service support where a local caller needs it.
 - [x] Validate skills, local review, notebooks, persistence and cockpit behavior and verify the resulting GUI dependency graph.
-- [ ] Review and commit each independently verifiable slice.
+- [x] Review and commit each independently verifiable slice.
 
 ## Stage 3: Product identity and obsolete surface cleanup
 
@@ -89,16 +89,85 @@ Primary paths: `crates/warp_core/src/paths.rs`, app persistence/configuration in
 - [ ] Refresh remote state after pushing and verify a clean worktree.
 - [ ] Audit every ledger requirement against final current evidence before marking the goal complete.
 
-## Evidence recorded during execution
+## Current acceptance evidence
 
-- Baseline original Release failed on two pre-existing debug-only Action guards. The isolated baseline carries only those guard fixes; its exact patch and SHA256 are retained with the measurement.
-- Baseline valid cold build: Rust 1.94, release-cadence, GUI, jobs=3, 533.818 seconds; stripped executable 118,789,312 bytes. Evidence: `/tmp/cadence-cleanup-benchmark/baseline.json`.
-- Existing installed Cadence process 83506 has the database open under the old Warp App Group; ordinary Cadence/AgentCockpit state paths did not exist at inventory time. This requires a trusted consistent export before changing storage selection. Evidence: `/tmp/cadence-storage-before.json` and process file-descriptor inspection.
-- Stage 1 expanded suite: 2,403 passed, 9 skipped; targeted Clippy passed for cadence, warp_core, warpui_core and warp_search_core. One earlier run failed the existing real-shell pane bootstrap timeout under parallel build load; the isolated rerun passed and the subsequent full run with four test workers passed.
+Verified implementation commit: `3b4272b462d7771762fee745f851198165f47a53`.
+Verified package version: `0.1.0+git.3b4272b462d7`.
+The installed application has not been replaced and the goal is not complete.
 
-- Final native suite: 3,214 passed, 11 skipped across cadence, warp_core, warpui_core, warp_search_core, mcp, http_client, remote_server, local_agent_cockpit, persistence, warp_cli, simple_logger, isolation_platform and warp_terminal. Evidence: `/tmp/cadence-final-tests.log`.
-- Strict targeted Clippy passed for the same packages with GUI, all-targets/tests and `-D warnings`. Applied the scoped Rust formatter once to 284 changed Rust files after code/lint fixes. Evidence: `/tmp/cadence-final-clippy.log`, `/tmp/cadence-cleanup-benchmark/formatted-rust-files.txt` and `git diff --check`.
-- Standalone state importer: 25 behavior tests passed. Explicit export helper preserved committed WAL contents and original database bytes, rejected backup collisions and cleaned its staging files. Actual protected old database export remains unavailable; the installed app and its database have not been replaced.
-- Packaging: 12 script tests passed, including real codesign tamper rejection, embedded/external plist alignment, wrapper arguments and atomic replacement/rollback. Existing wrapper test and Bash/Python syntax checks passed. A compiled final Release package has not yet been built.
-- OpenSSH fixture: actual key-authenticated localhost command returned `cadence-ssh-ready` with StrictModes and host-key verification retained. Fixture-owned authorization files use a private directory under the current user's home; no existing SSH configuration changed. Daemon/proxy acceptance awaits the final binary.
-- Restored three terminal regex fixtures from the pre-branding source: commit `f4e1624a14` had changed Warp sample text to Cadence without changing regexes or cell coordinates. Only the fixture text was restored; original matcher behavior and assertions remain.
+| Check | Result | Evidence |
+| ----- | ------ | -------- |
+| Native tests | 3,242 passed, 11 skipped | `/tmp/cadence-post-runtime-tests.log` |
+| Strict targeted Clippy | Passed, GUI/all-targets/tests with `-D warnings` | `/tmp/cadence-post-runtime-clippy.log` |
+| Formatting | Scoped Rust formatting after code and lint fixes; diff check passed | Git diff and formatter read-back |
+| Cloud dependency removal | GUI graph excludes AI, GraphQL/schema, cloud models, computer-use and WebSocket packages | `/tmp/cadence-cleanup-benchmark/current-gui-deps.txt` |
+| State backup import | 25 behavior tests passed; export helper preserves committed WAL contents and refuses collisions | Native test log and export fixture |
+| Package integrity | Native/external plist, both CLI versions, strict codesign and hash checks passed | `final-package.json`, `final-package.log`; 12 packaging tests |
+| Real SSH deployment | OpenSSH/SCP uploaded the exact signed package executable; native header/version and SHA256 read back | `ssh-deployment.json` |
+| Daemon/proxy behavior | Initialize, stdout, nonzero exit, abort of running process group 63670, reconnect to the same host ID passed | `ssh-rpc-acceptance.json`, daemon log |
+| Runtime configuration preservation | All checked current GUI config bytes unchanged; no GUI database created | Runtime snapshots and `config_unchanged=true` |
+| Daemon storage | quick_check OK, 141 migrations, data directory 0700, database 0600 | `ssh-runtime-storage-network.json` |
+| Network observation | Bounded idle-daemon observation found no TCP/UDP sockets; GUI/CLI descendant observation remains pending | lsof record |
+| Test cleanup | Owned daemons stopped; localhost SSH listener and private test key directories removed | `ssh-fixture-cleanup.json` |
+
+Runtime evidence files are under `/tmp/cadence-cleanup-benchmark/`.
+Signed package: `/Users/bytedance/.codex/worktrees/8689/cadence/target/release-cadence/Cadence.app`.
+Signed executable SHA256: `d99750a472be906dd88b41c61154c9f285c0f3e19ad86ae8f0580c7a292024ae`.
+
+## Comparable build measurement
+
+| Metric | Baseline | Verified implementation | Change |
+| ------ | -------- | ----------------------- | ------ |
+| Cold build | 533.818 s | 414.327 s | 22.4% less |
+| Raw executable | 118,789,312 B | 115,945,936 B | 2.4% smaller |
+| Signed executable | Not benchmarked | 115,964,064 B | Not compared |
+
+Both builds used Rust 1.94, macOS 15.8.1 arm64, release-cadence, GUI, jobs=3, an empty
+isolated Cargo target and cached registry sources. Each timing is one observation, with no repeated
+run statistics. Baseline commit was `9abe6811eb99520e0bea1f22f352f9a73954687e` plus two pre-existing
+Release-only Action cfg fixes; the exact compatibility patch and baseline binary hashes were
+verified before reusing the managed checkout. Final metadata includes the new Git build identity.
+Signing changes the executable signature and therefore its byte size/hash; raw and signed metrics
+are recorded separately. Existing upstream Release warnings remain; the introduced redundant block
+warning was removed in the final implementation.
+
+## Data preservation incident and remediation
+
+The first cleanup Release passed transport behavior but failed the preservation gate: daemon startup
+used GUI preference backends, initialized default secret regexes, changed settings.toml and wrote the
+native HasInitializedDefaultSecretRegexes marker. The owned test daemon was terminated. GUI SQLite
+was not created and the old installation/database were not replaced.
+
+The original 352-byte settings.toml was recovered exactly and verified against its pre-test SHA256:
+`1ba1961061106e7208e514447db9526ba13670430b2c831cc1b4f25fd245db3a`.
+The test initially saved configuration hashes without original file copies. Original native plist
+bytes were not recovered; an original backup or an explicit user choice for a single-marker reset
+is still required. Other current native settings were retained. No additional reset is authorized
+while that question is pending.
+
+The daemon now creates existing in-memory public/private preferences without addressing GUI backend
+factories. Four new tests use real temporary JSON/TOML files, execute the actual PrivacySettings
+migration and check source bytes, with GUI/Test positive controls and parse-error forwarding.
+Final SSH verification uses fresh per-run directories and saves all original configuration copies;
+it passed without further GUI configuration changes.
+
+The pre-fix 421.196-second build and failed preservation evidence are retained separately under
+`pre-preference-isolation/`; they are not final acceptance evidence. Three unrelated regex fixtures
+were restored from their pre-branding text after commit f4e1624a14 had changed Warp samples to
+Cadence without adjusting regexes or cell coordinates. Matcher behavior and original assertions
+were retained.
+
+## Required remaining work
+
+| Remaining gate | Current blocker | Completion evidence |
+| -------------- | --------------- | ------------------- |
+| Native preference restoration | Original plist unavailable; single-marker-reset choice pending | Original backup read-back or approved exact-key reset |
+| Existing GUI state import | Protected old App Group export is not accessible | Consistent standalone backup, validated import and original row preservation |
+| Installed GUI acceptance | Waiting for safe data preservation/import | Signed installed hash, shell/tab/split/skills/review/settings and restored sessions |
+| GUI cloud connection acceptance | GUI not installed/exercised | Observations of GUI and descendants during actual workflows |
+
+Old source mapping is the Cadence warp.sqlite under the Warp App Group to
+`~/Library/Application Support/dev.local.Cadence/warp.sqlite`. The new app never probes that
+protected Group path. Export must be produced by a trusted terminal with existing access; the
+Computer Use tool rejected operating Warp and no broader system access was granted. The original
+SQLite backup question and native plist/single-marker question remain pending.
