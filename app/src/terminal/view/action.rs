@@ -10,29 +10,20 @@ pub enum OnboardingIntention {
     Terminal,
 }
 use pathfinder_geometry::vector::Vector2F;
-use session_sharing_protocol::common::Role;
-use session_sharing_protocol::sharer::RoleUpdateReason;
 use warp_util::user_input::UserInput;
-use warpui::EntityId;
 use warpui::elements::HyperlinkUrl;
 use warpui::event::ModifiersState;
 use warpui::units::Lines;
 
-use super::inline_banner::{
-    OpenInWarpBannerAction,
-    VimModeBannerAction,
-};
+use super::inline_banner::{OpenInWarpBannerAction, VimModeBannerAction};
 use super::{
     AliasExpansionBannerAction, ContextMenuAction, GridHighlightedLink, InputContextMenuAction,
     NotificationsDiscoveryBannerAction, NotificationsErrorBannerAction, RichContentLink,
     TerminalEditor,
 };
 
-
-
-
 use crate::code_review::telemetry_event::CodeReviewPaneEntrypoint;
-use crate::server::telemetry::{AgentModeRewindEntrypoint, PaletteSource, ToggleBlockFilterSource};
+use crate::server::telemetry::{PaletteSource, ToggleBlockFilterSource};
 use crate::terminal::available_shells::AvailableShell;
 use crate::terminal::block_list_element::{
     BlockHoverAction, BlockListMenuSource, BlockSelectAction, BlockTextSelectAction,
@@ -44,27 +35,6 @@ use crate::terminal::model::index::Point;
 use crate::terminal::model::mouse::MouseState;
 use crate::terminal::model::selection::{SelectAction, SelectionDirection};
 use crate::terminal::model::terminal_model::{BlockIndex, WithinModel};
-
-use crate::terminal::view::RichContentSecretTooltipInfo;
-
-use crate::terminal::view::passive_suggestions::PromptSuggestionResolution;
-
-/// Version of the agent onboarding flow (non-legacy).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AgentOnboardingVersion {
-    UniversalInput {
-        has_project: bool,
-    },
-    AgentModality {
-        has_project: bool,
-        intention: OnboardingIntention,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OnboardingVersion {
-    Agent(AgentOnboardingVersion),
-}
 
 /// This represents whether entering a subshell for a particular command should become automatic in
 /// the future, or to ask again.
@@ -106,7 +76,6 @@ pub enum TerminalAction {
         delta: i32,
         point: Point,
     },
-
     ScrollToTopOfBlock {
         topmost_block: BlockIndex,
     },
@@ -161,7 +130,6 @@ pub enum TerminalAction {
     CopyOutputs,
     CopyCommands,
     CopyGitBranch,
-
     ReinputCommands,
     ReinputCommandsWithSudo,
     ClearBuffer,
@@ -171,7 +139,6 @@ pub enum TerminalAction {
     SelectPriorBlock,
     SelectBookmarkDown,
     SelectBookmarkUp,
-
     BookmarkSelectedBlock,
     ScrollToBottomOfSelectedBlocks,
     ScrollToTopOfSelectedBlocks,
@@ -214,11 +181,6 @@ pub enum TerminalAction {
         position: Vector2F,
     },
     InputContextMenuItem(InputContextMenuAction),
-
-
-
-
-
     SelectAllBlocks,
     ExpandBlockSelectionAbove,
     ExpandBlockSelectionBelow,
@@ -233,11 +195,6 @@ pub enum TerminalAction {
         show_secret: bool,
     },
     CopyGridSecret(WithinModel<SecretHandle>),
-    ToggleRichContentSecret {
-        rich_content_tooltip_info: RichContentSecretTooltipInfo,
-        show_secret: bool,
-    },
-    CopyRichContentSecret(RichContentSecretTooltipInfo),
     ShowInFileExplorer(PathBuf),
     OpenFileInWarp(PathBuf),
     #[cfg(feature = "local_fs")]
@@ -246,7 +203,6 @@ pub enum TerminalAction {
         layout: crate::util::file::external_editor::settings::EditorLayout,
         line_col: Option<warp_util::path::LineAndColumnArg>,
     },
-
 
     /// Starts a subshell in the active session.
     TriggerSubshellBootstrap,
@@ -259,71 +215,31 @@ pub enum TerminalAction {
     AliasExpansionBanner(AliasExpansionBannerAction),
     OpenInWarpBanner(OpenInWarpBannerAction),
     OpenBlockFilterEditor(BlockIndex),
-    OnboardingFlow(OnboardingVersion),
     ImportSettings,
 
-
     ToggleBlockFilterOnSelectedOrLastBlock(ToggleBlockFilterSource),
-
-
     VimModeBanner(VimModeBannerAction),
     ToggleSnackbarInActivePane,
-
-
-
-
     DragAndDropFiles(Vec<String>),
-    /// Sets the input mode to Agent Mode
-    SetInputModeAgent,
-    /// Sets the input mode to Terminal Mode
-    SetInputModeTerminal,
-
 
     HyperlinkClick(HyperlinkUrl),
-
     StartFileDropTarget,
     StopFileDropTarget,
-
+    OpenTeamSettingsPage,
     SetMarkedText {
         marked_text: UserInput<String>,
         selected_range: Range<usize>,
     },
     ClearMarkedText,
-
     ShowInitializationBlock,
-
-
     ShowWarpifySettings,
-
-
-
-
-
-
-
-
-
-
-
-
-
     ToggleCodeReviewPane {
         entrypoint: CodeReviewPaneEntrypoint,
     },
-
-
-
     AddProjectAtCurrentDirectory,
-
-
-
-
-
     OpenEditSkillPane {
         skill_reference: SkillReference,
     },
-
-
     PickRepoToOpen,
     OpenFilesPalette {
         source: PaletteSource,
@@ -331,36 +247,9 @@ pub enum TerminalAction {
     DismissCodeToolbeltTooltip,
     /// Start a Language Server for the current working directory (if supported)
     StartLspServer,
-
-
-
-
-
-    ToggleHideCliResponses,
-
-
-
-
-
     OpenInlineHistoryMenu,
-
-
-
-
-
-
-
-
-
-
-
-
-
     /// Toggle PTY recording for this session.
     ToggleSessionRecording,
-    /// Toggle the rich input editor for composing a prompt to send to a CLI agent.
-    /// Triggered by Ctrl-G when a CLI agent is detected, or from the footer button.
-    ToggleCLIAgentRichInput,
 
     /// Allow the blocked clipboard operation by adjusting the OSC 52 clipboard access setting.
     Osc52AllowBlockedClipboardOperation,
@@ -487,11 +376,7 @@ impl fmt::Debug for TerminalAction {
             OpenGridLink(_) => f.write_str("OpenGridLink"),
             OpenRichContentLink(_) => f.write_str("OpenRichContentLink"),
             ToggleGridSecret { show_secret, .. } => write!(f, "ToggleGridSecret {show_secret:?}"),
-            ToggleRichContentSecret { show_secret, .. } => {
-                write!(f, "ToggleRichContentSecret {show_secret:?}")
-            }
             CopyGridSecret(_) => f.write_str("CopyGridSecret"),
-            CopyRichContentSecret(_) => f.write_str("CopyRichContentSecret"),
             ShowInFileExplorer(_) => f.write_str("ShowInFileExplorer"),
             OpenFileInWarp(_) => f.write_str("OpenFileInWarp"),
             #[cfg(feature = "local_fs")]
@@ -506,7 +391,6 @@ impl fmt::Debug for TerminalAction {
             OpenBlockFilterEditor(block_index) => {
                 write!(f, "OpenBlockFilterEditor({block_index:?})")
             }
-            OnboardingFlow(version) => write!(f, "OnboardingFlow({version:?})"),
             ImportSettings => write!(f, "ImportSettings"),
             ToggleBlockFilterOnSelectedOrLastBlock(_) => {
                 f.write_str("ToggleBlockFilterOnSelectedOrLastBlock")
@@ -518,14 +402,13 @@ impl fmt::Debug for TerminalAction {
             }
             MiddleClickOnInput => write!(f, "MiddleClickOnInput"),
             DragAndDropFiles(_) => write!(f, "DragAndDropFiles"),
-            SetInputModeAgent => write!(f, "SetInputModeAgent"),
-            SetInputModeTerminal => write!(f, "SetInputModeTerminal"),
             HyperlinkClick(hyperlink_url) => write!(f, "HyperlinkClick({hyperlink_url:?})"),
             StartFileDropTarget => write!(f, "StartFileDropTarget"),
             StopFileDropTarget => write!(f, "StopFileDropTarget"),
             RunNativeShellCompletions { buffer_text, .. } => {
                 write!(f, "RunNativeShellCompletions({buffer_text:?})")
             }
+            OpenTeamSettingsPage => write!(f, "OpenTeamSettingsPage"),
             SetMarkedText {
                 marked_text,
                 selected_range,
@@ -533,8 +416,6 @@ impl fmt::Debug for TerminalAction {
             ClearMarkedText => write!(f, "ClearMarkedText"),
             ShowInitializationBlock => write!(f, "ShowInitializationBlock"),
             ShowWarpifySettings => write!(f, "ShowWarpifySettings"),
-            
-            
             ToggleCodeReviewPane { .. } => write!(f, "ToggleCodeReviewPane"),
             AddProjectAtCurrentDirectory => write!(f, "AddProjectAtCurrentDirectory"),
             OpenEditSkillPane { .. } => write!(f, "OpenEditSkillPane"),
@@ -542,10 +423,8 @@ impl fmt::Debug for TerminalAction {
             OpenFilesPalette { .. } => write!(f, "OpenFilesPalette"),
             DismissCodeToolbeltTooltip => write!(f, "DismissCodeToolbeltTooltip"),
             StartLspServer => write!(f, "StartLspServer"),
-            ToggleHideCliResponses => write!(f, "ToggleHideCliResponses"),
             OpenInlineHistoryMenu => write!(f, "OpenInlineHistoryMenu"),
             ToggleSessionRecording => write!(f, "ToggleSessionRecording"),
-            ToggleCLIAgentRichInput => write!(f, "ToggleCLIAgentRichInput"),
             Osc52AllowBlockedClipboardOperation => {
                 write!(f, "Osc52AllowBlockedClipboardOperation")
             }

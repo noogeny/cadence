@@ -28,7 +28,6 @@ use crate::terminal::input::message_bar::{Message, MessageItem};
 use crate::terminal::input::skills::{SelectableSkill, query_selectable_skills};
 use crate::terminal::model::session::active_session::{ActiveSession, ActiveSessionEvent};
 
-
 #[derive(Clone, Debug)]
 pub struct AcceptSkill {
     pub skill_name: String,
@@ -68,17 +67,12 @@ pub struct SkillSelectorDataSource {
     /// Whether bundled skills should be included in results.
     /// False for `/open-skill` (bundled skills can't be edited), true for `/skills` (they can be invoked).
     include_bundled: bool,
-
 }
 
 impl SkillSelectorDataSource {
-
-
-
     pub fn new(
         active_session: ModelHandle<ActiveSession>,
         terminal_view_id: EntityId,
-        ambient_agent_view_model: Option<ModelHandle<AmbientAgentViewModel>>,
         ctx: &mut ModelContext<Self>,
     ) -> Self {
         ctx.subscribe_to_model(&active_session, |_, _, event, ctx| match event {
@@ -92,14 +86,7 @@ impl SkillSelectorDataSource {
             active_session,
             terminal_view_id,
             include_bundled: false,
-            ambient_agent_view_model,
         }
-    }
-    /// True when the pane is a cloud agent pane (viewer, disconnected follow-up, or read-only
-    /// tombstone). Skills invoke locally and must be hidden for any cloud pane since running a
-    /// skill locally is disconnected from the remote session.
-    fn is_cloud_pane(&self) -> bool {
-        self.ambient_agent_view_model.is_some()
     }
 
     pub fn set_include_bundled(&mut self, include_bundled: bool) {
@@ -127,9 +114,6 @@ impl SyncDataSource for SkillSelectorDataSource {
         // session. The execute-time guard in `execute_skill_command` provides a safety net for
         // keybinding-triggered invocations.
         // TODO: support skills over shared sessions and for handing off based on oz environment
-        if self.is_cloud_pane() {
-            return Ok(vec![]);
-        }
 
         let cwd = self.get_current_working_directory(app);
         Ok(query_selectable_skills(

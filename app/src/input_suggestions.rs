@@ -13,7 +13,6 @@ use warp_completer::completer::{
     MatchType, PathSeparators, PreparedSuggestion, Suggestion, SuggestionResults, SuggestionType,
 };
 use warp_core::features::FeatureFlag;
-use warp_core::ui::theme::AnsiColorIdentifier;
 use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
 use warpui::elements::{
     Align, AnchorPair, Border, ChildAnchor, ConstrainedBox, Container, CornerRadius,
@@ -30,12 +29,10 @@ use warpui::{
     AppContext, Entity, SingletonEntity, TypedActionView, View, ViewContext, WeakViewHandle,
 };
 
-
 use crate::appearance::Appearance;
 use crate::terminal::HistoryEntry;
 use crate::terminal::model::session::SessionId;
 use crate::terminal::rich_history::render_rich_history;
-use crate::ui_components::icons::Icon as UIComponentsIcon;
 use crate::util::time_format::format_approx_duration_from_now;
 
 /// This enum allows the parent view to indicate which type of details panel is shown.
@@ -46,7 +43,6 @@ pub enum DetailContent {
     RichHistory(Box<HistoryEntry>),
     /// A details panel for a simple string.
     Description(String),
-
 }
 
 impl From<HistoryEntry> for DetailContent {
@@ -75,8 +71,6 @@ pub struct Item {
     icon_type: Option<ItemIconType>,
     /// How precisely this items matches the search term.
     match_type: MatchType,
-    /// True if this Item represents a query sent to an AI model.
-    is_ai_query: bool,
     /// True if this Item represents a history item.
     is_history_item: bool,
 }
@@ -93,7 +87,6 @@ impl Item {
             match_type: MatchType::Prefix {
                 is_case_sensitive: true,
             },
-            is_ai_query: false,
             is_history_item: false,
         }
     }
@@ -110,10 +103,6 @@ impl Item {
     pub fn match_type(&self) -> MatchType {
         self.match_type
     }
-
-    pub fn is_ai_query(&self) -> bool {
-        self.is_ai_query
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -124,7 +113,6 @@ pub enum ItemIconType {
     File,
     Folder,
     GitBranch,
-
 }
 
 impl ItemIconType {
@@ -283,7 +271,6 @@ fn items_from_prepared_suggestions(
             matches: Some(suggestion.matching_indices),
             icon_type: Some(icon_type(&suggestion.suggestion)),
             match_type: suggestion.match_type,
-            is_ai_query: false,
             is_history_item: false,
         })
         .collect::<Vec<_>>()
@@ -421,7 +408,6 @@ impl InputSuggestions {
                                 matches: Some(result.matched_indices),
                                 icon_type: None,
                                 match_type: MatchType::Fuzzy,
-                                is_ai_query: false,
                                 is_history_item: false,
                             },
                         )
@@ -448,7 +434,6 @@ impl InputSuggestions {
                 matches: None,
                 icon_type: None,
                 match_type: MatchType::Other,
-                is_ai_query: false,
                 is_history_item: false,
             })
             .collect();
@@ -482,7 +467,6 @@ impl InputSuggestions {
                         match_type: MatchType::Prefix {
                             is_case_sensitive: true,
                         },
-                        is_ai_query: entry.is_ai_query(),
                         is_history_item: true,
                     })
                 } else {
@@ -729,7 +713,6 @@ impl InputSuggestions {
             .finish();
         }
         let handle = self.handle.clone();
-        let em_width = self.em_width(ctx.font_cache(), appearance);
 
         let list = UniformList::new(
             self.list_state.clone(),
@@ -770,23 +753,23 @@ impl InputSuggestions {
 
                             if let Some(icon_type) = item.icon_type.as_ref() {
                                 let icon_container = {
-                                let icon_width = font_size
-                                    * icon_type.width_font_size_multiplication_factor();
-                                Container::new(
-                                    ConstrainedBox::new(
-                                        Icon::new(
-                                            icon_type.icon_path(),
-                                            theme.main_text_color(background_color),
+                                    let icon_width = font_size
+                                        * icon_type.width_font_size_multiplication_factor();
+                                    Container::new(
+                                        ConstrainedBox::new(
+                                            Icon::new(
+                                                icon_type.icon_path(),
+                                                theme.main_text_color(background_color),
+                                            )
+                                            .finish(),
                                         )
+                                        .with_width(icon_width)
+                                        .with_height(icon_width)
                                         .finish(),
                                     )
-                                    .with_width(icon_width)
-                                    .with_height(icon_width)
-                                    .finish(),
-                                )
-                                .with_padding_left(icon_type.left_padding())
-                                .with_padding_right(icon_type.right_padding())
-                                .finish()
+                                    .with_padding_left(icon_type.left_padding())
+                                    .with_padding_right(icon_type.right_padding())
+                                    .finish()
                                 };
 
                                 row.add_child(icon_container);
@@ -1120,7 +1103,6 @@ impl PartialOrd for HistoryOrder {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum HistoryInputSuggestion<'a> {
     Command { entry: &'a HistoryEntry },
-
 }
 
 impl HistoryInputSuggestion<'_> {
@@ -1157,13 +1139,6 @@ impl HistoryInputSuggestion<'_> {
     fn icon_type(&self) -> Option<ItemIconType> {
         match self {
             HistoryInputSuggestion::Command { .. } => None,
-        }
-    }
-
-    /// True if this history item is for an AI query.
-    pub(crate) fn is_ai_query(&self) -> bool {
-        match self {
-            HistoryInputSuggestion::Command { .. } => false,
         }
     }
 
@@ -1207,8 +1182,6 @@ impl HistoryInputSuggestion<'_> {
         }
     }
 }
-
-
 
 #[cfg(test)]
 #[path = "input_suggestions_tests.rs"]

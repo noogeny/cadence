@@ -4,8 +4,6 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::time::Duration;
 
-use base64::Engine as _;
-use base64::prelude::BASE64_STANDARD;
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use markdown_parser::FormattedText;
@@ -126,13 +124,6 @@ enum InlineStyleAction {
         url: String,
     },
     None,
-}
-
-fn mermaid_image_html(svg: &[u8]) -> String {
-    format!(
-        "<img src=\"data:image/svg+xml;base64,{}\" alt=\"Mermaid diagram\" />",
-        BASE64_STANDARD.encode(svg)
-    )
 }
 
 fn render_mermaid_clipboard_html(_source: &str) -> Option<String> {
@@ -2221,7 +2212,7 @@ impl ChildModels {
             self.models.insert(outline.start, Box::new(new_model));
         }
 
-        for (hashed_id, start_offset) in new_embedded_item {
+        for (_, start_offset) in new_embedded_item {
             log::debug!("Adding EmbeddedItem model at {start_offset}");
         }
     }

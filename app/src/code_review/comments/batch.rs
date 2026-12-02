@@ -8,7 +8,16 @@ use super::{
 };
 use crate::code::buffer_location::LocalOrRemotePath;
 use crate::code::editor::EditorReviewComment;
+use crate::code_review::context::DiffSetHunk;
 use crate::code_review::diff_state::DiffMode;
+
+/// Review comments submitted to a CLI agent, with the diff hunks they are attached to.
+#[derive(Clone, Debug)]
+pub struct AgentReviewCommentBatch {
+    pub comments: Vec<AttachedReviewComment>,
+    /// Commented diff hunks grouped by repo-relative file path.
+    pub diff_set: HashMap<String, Vec<DiffSetHunk>>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReviewCommentBatchEvent {

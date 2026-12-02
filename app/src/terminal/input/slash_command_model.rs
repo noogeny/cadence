@@ -1,10 +1,7 @@
 use ai::skills::SkillReference;
-use input_classifier::InputType;
 use settings::Setting as _;
-use warp_core::features::FeatureFlag;
 use warp_search_core::inline_menu::InputDrivenInlineMenuLifecycle;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity};
-
 
 use crate::search::slash_command_menu::StaticCommand;
 use crate::settings::InputSettings;
@@ -136,7 +133,6 @@ pub fn slash_command_composition_filter(input: &str) -> Option<&str> {
 
 pub struct SlashCommandModel {
     input_buffer_model: ModelHandle<InputBufferModel>,
-
     state: SlashCommandEntryState,
     lifecycle: InputDrivenInlineMenuLifecycle,
     data_source: ModelHandle<GuiSlashCommandDataSource>,
@@ -159,6 +155,7 @@ impl SlashCommandModel {
             lifecycle: InputDrivenInlineMenuLifecycle::default(),
         }
     }
+
     /// Called by SlashCommandsMenu when menu is dismissed.
     /// Only `UserEscape` blocks future execution; `NoResults` allows it.
     pub fn disable(&mut self, ctx: &mut ModelContext<Self>) {
@@ -173,7 +170,6 @@ impl SlashCommandModel {
         if input_is_empty {
             return;
         }
-
 
         self.disable_until_empty_buffer(input_is_empty, ctx);
     }
@@ -227,9 +223,6 @@ impl SlashCommandModel {
         } = event;
         self.lifecycle
             .input_changed(new.is_empty(), new.starts_with('/'));
-        // AI-off is no longer a blanket disable: AI-dependent commands are filtered out
-        // of `active_commands` via `Availability::AI_ENABLED`, so parsing still works for
-        // non-AI commands like `/open-file`.
         if !self.data_source.as_ref(ctx).is_cli_agent_input_open(ctx)
             && !*InputSettings::as_ref(ctx)
                 .enable_slash_commands_in_terminal
@@ -267,6 +260,7 @@ impl SlashCommandModel {
                 {
                     return;
                 }
+
                 self.state = SlashCommandEntryState::SkillCommand(detected_skill);
             }
             ParsedSlashCommandInput::Composing {

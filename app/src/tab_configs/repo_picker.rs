@@ -1,5 +1,3 @@
-use crate::persisted_workspace::PersistedWorkspace;
-use crate::persisted_workspace::PersistedWorkspaceEvent;
 use std::path::PathBuf;
 
 use warp_util::path::user_friendly_path;
@@ -11,8 +9,8 @@ use warpui::{
     AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
 };
 
-
 use crate::appearance::Appearance;
+use crate::persisted_workspace::{PersistedWorkspace, PersistedWorkspaceEvent};
 use crate::tab_configs::PickerStyle;
 use crate::view_components::{DropdownItem, FilterableDropdown};
 

@@ -33,7 +33,6 @@ pub struct NodeVersionPopupView {
 #[derive(Debug, Clone)]
 pub enum NodeVersionPopupAction {
     ClosePopup,
-
     InstallLatestNodeVersion,
     SelectVersion { version: String },
 }
@@ -41,7 +40,6 @@ pub enum NodeVersionPopupAction {
 #[derive(Debug, Clone)]
 pub enum NodeVersionPopupEvent {
     Close,
-
     InstallLatestNodeVersion,
     SelectVersion { version: String },
 }

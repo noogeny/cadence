@@ -1,47 +1,33 @@
 use std::cmp;
-use std::collections::HashMap;
 use std::fmt::Debug;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use fuzzy_match::{FuzzyMatchResult, match_indices_case_insensitive};
-use instant::Instant;
-use pathfinder_geometry::vector::vec2f;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::builder::MIN_FONT_SIZE;
 use warp_core::ui::theme::Fill;
-use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
-use warpui::r#async::Timer;
-use warpui::clipboard::ClipboardContent;
 use warpui::color::ColorU;
 use warpui::elements::{
-    Border, ChildAnchor, ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox,
-    Container, CornerRadius, CrossAxisAlignment, Dismiss, DispatchEventResult, DropShadow, Empty,
-    EventHandler, Flex, Highlight, Hoverable, MainAxisAlignment, MainAxisSize, MouseInBehavior,
-    MouseStateHandle, OffsetPositioning, ParentElement, PositionedElementAnchor,
-    PositionedElementOffsetBounds, Radius, SavePosition, ScrollStateHandle, Scrollable,
-    ScrollableElement, ScrollbarWidth, Shrinkable, Stack, Text, UniformList, UniformListState,
+    Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Dismiss,
+    DispatchEventResult, DropShadow, Empty, EventHandler, Flex, Highlight, Hoverable,
+    MainAxisAlignment, MainAxisSize, MouseInBehavior, MouseStateHandle, ParentElement, Radius,
+    SavePosition, ScrollStateHandle, Scrollable, ScrollableElement, ScrollbarWidth, Stack, Text,
+    UniformList, UniformListState,
 };
 use warpui::fonts::{Properties, Weight};
 use warpui::keymap::FixedBinding;
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
-use warpui::units::Pixels;
 use warpui::{
     AppContext, Element, Entity, FocusContext, SingletonEntity as _, TypedActionView, View,
-    ViewContext, ViewHandle, WindowId,
+    ViewContext, ViewHandle,
 };
-
 
 use crate::editor::{
     EditorOptions, EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, TextOptions,
 };
-use crate::server::ids::{ClientId, HashableId, ServerId, SyncId};
 use crate::ui_components::icons::Icon;
-use crate::view_components::copyable_text_field::{
-    COPY_FEEDBACK_DURATION, CopyButtonPlacement, CopyableTextFieldConfig,
-    render_copyable_text_field,
-};
 
 /// Trait for items that can be displayed in a generic menu
 pub trait GenericMenuItem: Debug + 'static {
@@ -83,7 +69,6 @@ pub enum ChipMenuType {
     Directories,
     Branches,
     CodeReview,
-
 }
 
 const LABEL_HORIZONTAL_PADDING: f32 = 14.;
@@ -91,36 +76,6 @@ const SEARCH_INPUT_HORIZONTAL_PADDING: f32 = 8.;
 const LABEL_VERTICAL_PADDING: f32 = 5.;
 const MENU_VERTICAL_PADDING: f32 = 9.;
 const MENU_WIDTH: f32 = 360.;
-
-// Environments menu sizing from Figma mock.
-const ENV_MENU_WIDTH: f32 = 321.;
-const ENV_MENU_MAX_HEIGHT: f32 = 200.;
-const ENV_MENU_VERTICAL_PADDING: f32 = 4.;
-const ENV_MENU_ITEM_HORIZONTAL_PADDING: f32 = 16.;
-const ENV_MENU_ITEM_VERTICAL_PADDING: f32 = 4.;
-const ENV_MENU_ICON_SIZE: f32 = 16.;
-const ENV_MENU_ICON_SLOT_SIZE: f32 = 16.;
-const ENV_MENU_ITEM_FONT_SIZE: f32 = 14.;
-const ENV_MENU_SEARCH_VERTICAL_PADDING: f32 = 4.;
-// Bottom padding under the search field. The model selector's bottom padding
-// is effectively `SEARCH_VERTICAL_PADDING (4) + MENU_CONTENT_VERTICAL_PADDING
-// (4) = 8` because its `Menu` wraps the pinned footer in another 4px of
-// content padding. We don't have that wrapper, so we bake the same 8px
-// directly into the footer container.
-const ENV_MENU_SEARCH_BOTTOM_PADDING: f32 = 8.;
-const ENV_MENU_SEARCH_FOOTER_TOP_MARGIN: f32 = 4.;
-
-// Environments sidecar sizing from Figma mock.
-const ENV_SIDE_CAR_WIDTH: f32 = 320.;
-const ENV_SIDE_CAR_HEIGHT: f32 = 108.;
-const ENV_SIDE_CAR_HORIZONTAL_GAP: f32 = 1.;
-const ENV_SIDE_CAR_PADDING: f32 = 12.;
-const ENV_SIDE_CAR_ROW_GAP: f32 = 8.;
-const ENV_SIDE_CAR_ICON_LABEL_GAP: f32 = 4.;
-const ENV_SIDE_CAR_ICON_SIZE: f32 = 12.;
-const ENV_SIDE_CAR_COPY_BUTTON_SIZE: f32 = 16.;
-const ENV_SIDE_CAR_OUTER_RADIUS: f32 = 6.;
-const ENV_SIDE_CAR_INNER_RADIUS: f32 = 4.;
 
 pub fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;
@@ -154,8 +109,6 @@ struct FilteredMenuItem {
     item: Arc<dyn GenericMenuItem>,
     match_result: Option<FuzzyMatchResult>,
 }
-
-
 
 /// Builds an optional synthetic menu item from the current search query.
 ///
@@ -204,13 +157,6 @@ pub struct DisplayChipMenu {
     /// the user's query doesn't exactly match an existing item. See
     /// [`CreateItemFromQueryFn`].
     create_item_from_query: Option<Arc<CreateItemFromQueryFn>>,
-
-    // Environment sidecar state
-    window_id: WindowId,
-    env_sidecar_copy_id_mouse_state: MouseStateHandle,
-    env_sidecar_copy_image_mouse_state: MouseStateHandle,
-    env_sidecar_copy_feedback_times: HashMap<String, Instant>,
-    env_sidecar_scroll_state: ClippedScrollStateHandle,
 }
 
 #[derive(Debug, Clone)]
@@ -221,41 +167,24 @@ pub enum DisplayChipMenuAction {
     SelectDown,
     SelectEnter,
     SelectFixedFooterOption,
-
     Close,
 }
 
 impl DisplayChipMenu {
     fn menu_width(&self) -> f32 {
-        match self.chip_menu_type {
-            ChipMenuType::Directories | ChipMenuType::Branches | ChipMenuType::CodeReview => {
-                MENU_WIDTH
-            }
-        }
+        MENU_WIDTH
     }
 
     fn menu_item_horizontal_padding(&self) -> f32 {
-        match self.chip_menu_type {
-            ChipMenuType::Directories | ChipMenuType::Branches | ChipMenuType::CodeReview => {
-                LABEL_HORIZONTAL_PADDING
-            }
-        }
+        LABEL_HORIZONTAL_PADDING
     }
 
     fn menu_item_vertical_padding(&self) -> f32 {
-        match self.chip_menu_type {
-            ChipMenuType::Directories | ChipMenuType::Branches | ChipMenuType::CodeReview => {
-                LABEL_VERTICAL_PADDING
-            }
-        }
+        LABEL_VERTICAL_PADDING
     }
 
     fn menu_vertical_padding(&self) -> f32 {
-        match self.chip_menu_type {
-            ChipMenuType::Directories | ChipMenuType::Branches | ChipMenuType::CodeReview => {
-                MENU_VERTICAL_PADDING
-            }
-        }
+        MENU_VERTICAL_PADDING
     }
 
     fn figma_menu_drop_shadow() -> DropShadow {
@@ -273,15 +202,11 @@ impl DisplayChipMenu {
                 Some(ctx.add_typed_action_view(|ctx| {
                     let appearance = Appearance::handle(ctx).as_ref(ctx);
 
-                    let text_options = match chip_menu_type {
-                        ChipMenuType::Directories
-                        | ChipMenuType::Branches
-                        | ChipMenuType::CodeReview => {
-                            let ui_font_family = appearance.ui_font_family();
-                            let mut options = TextOptions::ui_font_size(appearance);
-                            options.font_family_override = Some(ui_font_family);
-                            options
-                        }
+                    let text_options = {
+                        let ui_font_family = appearance.ui_font_family();
+                        let mut options = TextOptions::ui_font_size(appearance);
+                        options.font_family_override = Some(ui_font_family);
+                        options
                     };
 
                     let options = EditorOptions {
@@ -372,12 +297,6 @@ impl DisplayChipMenu {
             search_query: String::new(),
             chip_menu_type,
             create_item_from_query: None,
-
-            window_id: ctx.window_id(),
-            env_sidecar_copy_id_mouse_state: Default::default(),
-            env_sidecar_copy_image_mouse_state: Default::default(),
-            env_sidecar_copy_feedback_times: HashMap::new(),
-            env_sidecar_scroll_state: Default::default(),
         }
     }
 
@@ -395,7 +314,6 @@ impl DisplayChipMenu {
         }
         self.selected_index = 0;
         self.is_footer_selected = false;
-        self.env_sidecar_scroll_state.scroll_to(Pixels::zero());
     }
 
     /// Update the menu items and reset the selected index
@@ -506,7 +424,6 @@ impl DisplayChipMenu {
     fn select(&mut self, index: usize, ctx: &mut ViewContext<Self>) {
         if self.selected_index != index {
             self.selected_index = index;
-            self.env_sidecar_scroll_state.scroll_to(Pixels::zero());
         }
         ctx.notify();
     }
@@ -540,12 +457,10 @@ impl DisplayChipMenu {
             } else {
                 self.is_footer_selected = false;
                 self.selected_index = self.filtered_items.len() - 1;
-                self.env_sidecar_scroll_state.scroll_to(Pixels::zero());
             }
         } else {
             self.is_footer_selected = false;
             self.selected_index -= 1;
-            self.env_sidecar_scroll_state.scroll_to(Pixels::zero());
         }
         self.list_state.scroll_to(self.selected_index);
         ctx.notify();
@@ -561,15 +476,12 @@ impl DisplayChipMenu {
         if self.is_footer_selected() {
             self.is_footer_selected = false;
             self.selected_index = 0;
-            self.env_sidecar_scroll_state.scroll_to(Pixels::zero());
         } else if self.selected_index >= self.filtered_items.len() {
             self.selected_index = 0;
-            self.env_sidecar_scroll_state.scroll_to(Pixels::zero());
             if has_footer && !self.is_footer_selected() {
                 self.is_footer_selected = true;
             }
         } else {
-            self.env_sidecar_scroll_state.scroll_to(Pixels::zero());
         }
         self.list_state.scroll_to(self.selected_index);
         ctx.notify();
@@ -601,14 +513,6 @@ impl DisplayChipMenu {
         ctx.notify();
     }
 
-
-
-
-
-
-
-
-
     fn render_fixed_footer_option(
         &self,
         app: &AppContext,
@@ -617,12 +521,9 @@ impl DisplayChipMenu {
         let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
 
-        let chip_menu_type = self.chip_menu_type;
-        let (font_size, icon_size) = match chip_menu_type {
-            ChipMenuType::Directories | ChipMenuType::Branches | ChipMenuType::CodeReview => {
-                let font_size = appearance.ui_font_size();
-                (font_size, font_size * 0.8)
-            }
+        let (font_size, icon_size) = {
+            let font_size = appearance.ui_font_size();
+            (font_size, font_size * 0.8)
         };
 
         let item_horizontal_padding = self.menu_item_horizontal_padding();
@@ -634,23 +535,13 @@ impl DisplayChipMenu {
                 let is_active = mouse_state.is_hovered() || is_footer_selected;
 
                 let background_color = if is_active {
-                    match chip_menu_type {
-                        ChipMenuType::Directories
-                        | ChipMenuType::Branches
-                        | ChipMenuType::CodeReview => Some(theme.accent()),
-                    }
+                    Some(theme.accent())
                 } else {
                     None
                 };
 
                 let text_color = if is_active {
-                    match chip_menu_type {
-                        ChipMenuType::Directories
-                        | ChipMenuType::Branches
-                        | ChipMenuType::CodeReview => {
-                            theme.main_text_color(theme.accent()).into_solid()
-                        }
-                    }
+                    theme.main_text_color(theme.accent()).into_solid()
                 } else {
                     theme.sub_text_color(theme.surface_2()).into_solid()
                 };
@@ -714,44 +605,19 @@ impl DisplayChipMenu {
         .finish()
     }
 
-    fn render_env_search_footer(
-        &self,
-        search_input: &ViewHandle<EditorView>,
-        app: &AppContext,
-    ) -> Box<dyn Element> {
-        let theme = Appearance::as_ref(app).theme();
-        let divider_color = internal_colors::fg_overlay_2(theme);
-
-        Container::new(ChildView::new(search_input).finish())
-            .with_margin_top(ENV_MENU_SEARCH_FOOTER_TOP_MARGIN)
-            .with_horizontal_padding(ENV_MENU_ITEM_HORIZONTAL_PADDING)
-            .with_padding_top(ENV_MENU_SEARCH_VERTICAL_PADDING)
-            .with_padding_bottom(ENV_MENU_SEARCH_BOTTOM_PADDING)
-            .with_border(Border::top(1.).with_border_fill(divider_color))
-            .finish()
-    }
-
     fn render_items(&self, ctx: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(ctx);
         let theme = appearance.theme();
         if self.filtered_items.is_empty() {
             // Show "No results" if search is active but no matches.
             if !self.search_query.is_empty() {
-                // Match the model selector dropdown's no-results row exactly
-                // for the environments menu (label, font size, paddings, and
-                // text color); other chip menus keep their existing styling.
-                let (label, font_size, horizontal_padding, vertical_padding, text_color) =
-                    match self.chip_menu_type {
-                        ChipMenuType::Directories
-                        | ChipMenuType::Branches
-                        | ChipMenuType::CodeReview => (
-                            "No results found",
-                            appearance.ui_font_size(),
-                            LABEL_HORIZONTAL_PADDING,
-                            LABEL_VERTICAL_PADDING * 2.0,
-                            theme.sub_text_color(theme.surface_2()).into_solid(),
-                        ),
-                    };
+                let (label, font_size, horizontal_padding, vertical_padding, text_color) = (
+                    "No results found",
+                    appearance.ui_font_size(),
+                    LABEL_HORIZONTAL_PADDING,
+                    LABEL_VERTICAL_PADDING * 2.0,
+                    theme.sub_text_color(theme.surface_2()).into_solid(),
+                );
                 return Container::new(
                     Text::new(label, appearance.ui_font_family(), font_size)
                         .with_color(text_color)
@@ -771,7 +637,6 @@ impl DisplayChipMenu {
         let menu_width = self.menu_width();
         let item_horizontal_padding = self.menu_item_horizontal_padding();
         let item_vertical_padding = self.menu_item_vertical_padding();
-        let chip_menu_type = self.chip_menu_type;
         let list = UniformList::new(
             self.list_state.clone(),
             filtered_items.len(),
@@ -788,20 +653,15 @@ impl DisplayChipMenu {
 
                         let is_selected = index == selected_index && !is_footer_hovered;
 
-                        let font_size = {
-                            appearance.ui_font_size()
-                        };
+                        let font_size = appearance.ui_font_size();
                         let icon_size = font_size * 0.8; // Icon slightly smaller than text
 
-                        let (main_text, selected_background) = match chip_menu_type {                            ChipMenuType::Directories
-                            | ChipMenuType::Branches
-                            | ChipMenuType::CodeReview => {
-                                if is_selected {
-                                    let bg = theme.accent();
-                                    (theme.main_text_color(bg).into_solid(), Some(bg))
-                                } else {
-                                    (theme.main_text_color(theme.surface_2()).into_solid(), None)
-                                }
+                        let (main_text, selected_background) = {
+                            if is_selected {
+                                let bg = theme.accent();
+                                (theme.main_text_color(bg).into_solid(), Some(bg))
+                            } else {
+                                (theme.main_text_color(theme.surface_2()).into_solid(), None)
                             }
                         };
 
@@ -878,8 +738,7 @@ impl DisplayChipMenu {
                             .with_horizontal_padding(item_horizontal_padding)
                             .with_vertical_padding(item_vertical_padding);
 
-                        if (is_selected || index < filtered_items_length - 1)
-                        {
+                        if is_selected || index < filtered_items_length - 1 {
                             container = container.with_border(Border::bottom(1.0));
                         }
 
@@ -918,11 +777,8 @@ impl DisplayChipMenu {
             },
         );
 
-        let (scrollbar_width, max_height, overlayed_scrollbar) = match self.chip_menu_type {
-            ChipMenuType::Directories | ChipMenuType::Branches | ChipMenuType::CodeReview => {
-                (ScrollbarWidth::None, 200., false)
-            }
-        };
+        let (scrollbar_width, max_height, overlayed_scrollbar) =
+            (ScrollbarWidth::None, 200., false);
 
         let mut scrollable = Scrollable::vertical(
             self.scroll_state.clone(),
@@ -969,44 +825,42 @@ impl View for DisplayChipMenu {
 
         let border_radius = Radius::Pixels(6.);
 
-        match self.chip_menu_type {
-            ChipMenuType::Directories | ChipMenuType::Branches | ChipMenuType::CodeReview => {
-                if let Some(ref search_input_handle) = self.search_input {
-                    let search_input = appearance
-                        .ui_builder()
-                        .text_input(search_input_handle.clone())
-                        .with_style(UiComponentStyles {
-                            background: Some(Fill::Solid(ColorU::new(0, 0, 0, 0)).into()),
-                            border_color: None,
-                            border_width: Some(0.),
-                            border_radius: None,
-                            width: Some(self.menu_width() - (SEARCH_INPUT_HORIZONTAL_PADDING * 2.)),
-                            padding: Some(Coords::uniform(4.)),
-                            ..Default::default()
-                        })
-                        .build()
-                        .finish();
+        {
+            if let Some(ref search_input_handle) = self.search_input {
+                let search_input = appearance
+                    .ui_builder()
+                    .text_input(search_input_handle.clone())
+                    .with_style(UiComponentStyles {
+                        background: Some(Fill::Solid(ColorU::new(0, 0, 0, 0)).into()),
+                        border_color: None,
+                        border_width: Some(0.),
+                        border_radius: None,
+                        width: Some(self.menu_width() - (SEARCH_INPUT_HORIZONTAL_PADDING * 2.)),
+                        padding: Some(Coords::uniform(4.)),
+                        ..Default::default()
+                    })
+                    .build()
+                    .finish();
 
-                    let search_input_container = Container::new(search_input)
-                        .with_horizontal_padding(SEARCH_INPUT_HORIZONTAL_PADDING)
-                        .with_vertical_padding(2.)
-                        .with_background(theme.surface_1())
-                        .with_border(Border::all(1.0).with_border_color(theme.surface_2().into()))
-                        .with_corner_radius(CornerRadius::with_top(border_radius))
-                        .finish();
+                let search_input_container = Container::new(search_input)
+                    .with_horizontal_padding(SEARCH_INPUT_HORIZONTAL_PADDING)
+                    .with_vertical_padding(2.)
+                    .with_background(theme.surface_1())
+                    .with_border(Border::all(1.0).with_border_color(theme.surface_2().into()))
+                    .with_corner_radius(CornerRadius::with_top(border_radius))
+                    .finish();
 
-                    main_container.add_child(search_input_container);
-                }
-                if let Some(ref footer_option) = self.fixed_footer {
-                    main_container.add_child(self.render_fixed_footer_option(app, footer_option));
-                }
-                if !self.menu_items.is_empty() {
-                    main_container.add_child(
-                        Container::new(self.render_items(app))
-                            .with_padding_bottom(self.menu_vertical_padding())
-                            .finish(),
-                    );
-                }
+                main_container.add_child(search_input_container);
+            }
+            if let Some(ref footer_option) = self.fixed_footer {
+                main_container.add_child(self.render_fixed_footer_option(app, footer_option));
+            }
+            if !self.menu_items.is_empty() {
+                main_container.add_child(
+                    Container::new(self.render_items(app))
+                        .with_padding_bottom(self.menu_vertical_padding())
+                        .finish(),
+                );
             }
         }
 
@@ -1015,18 +869,17 @@ impl View for DisplayChipMenu {
                 .with_background(theme.surface_2())
                 .with_corner_radius(CornerRadius::with_all(border_radius));
 
-            let menu_container = match self.chip_menu_type {
-                ChipMenuType::Directories | ChipMenuType::Branches | ChipMenuType::CodeReview => {
-                    menu_container.with_drop_shadow(DropShadow::default())
-                }
-            };
+            let menu_container = menu_container.with_drop_shadow(DropShadow::default());
 
             ConstrainedBox::new(menu_container.finish())
                 .with_width(self.menu_width())
                 .finish()
         };
 
-        Dismiss::new(menu_card)
+        let mut stack = Stack::new();
+        stack.add_child(menu_card);
+
+        Dismiss::new(stack.finish())
             .on_dismiss(|ctx, _app| ctx.dispatch_typed_action(DisplayChipMenuAction::Close))
             .prevent_interaction_with_other_elements()
             .finish()

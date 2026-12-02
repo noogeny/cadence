@@ -6,8 +6,8 @@ use warpui::{AddSingletonModel, App};
 use warpui_extras::user_preferences;
 
 use super::*;
-
-
+use crate::ai::credit_availability::{AICreditAvailability, AICreditDenialReason};
+use crate::ai::llms::{AvailableLLMs, LLMId, LLMInfo, LLMPreferences, ModelsByFeature};
 use crate::auth::AuthManager;
 use crate::server::ids::SyncId;
 use crate::server::server_api::team::MockTeamClient;
@@ -96,7 +96,6 @@ fn out_of_band_metadata_refresh_applies_metadata_without_waiting_for_the_receive
                         workspaces: vec![],
                         joinable_teams: vec![],
                         experiments: None,
-                        ai_credit_availability: None,
                         user_tier: UserTier {
                             charge_unit: ChargeUnit::Cents,
                             ..Default::default()
@@ -153,7 +152,6 @@ fn test_leaving_team_removes_objects() {
                     workspaces: vec![],
                     joinable_teams: vec![],
                     experiments: None,
-                    ai_credit_availability: None,
                     user_tier: Default::default(),
                 },
                 pricing_info: None,
@@ -219,13 +217,11 @@ fn test_leaving_team_removes_objects() {
         // Simulate leaving the team.
         team_update_manager.update(&mut app, |team_manager, ctx| {
             team_manager.on_team_left(
-                team_uid,
                 Ok(WorkspacesMetadataWithPricing {
                     metadata: WorkspacesMetadataResponse {
                         workspaces: vec![],
                         joinable_teams: vec![],
                         experiments: None,
-                        ai_credit_availability: None,
                         user_tier: Default::default(),
                     },
                     pricing_info: None,
@@ -271,48 +267,6 @@ fn test_leaving_team_removes_objects() {
 }
 
 #[test]
-fn test_workspace_metadata_piggyback_feeds_ai_credit_availability() {
-    App::test((), |mut app| async move {
-        let team_client = Arc::new(MockTeamClient::new());
-        initialize_app(
-            team_client.clone(),
-            Arc::new(MockWorkspaceClient::new()),
-            vec![],
-            &mut app,
-        );
-        if app
-            .models_of_type::<settings::PrivatePreferences>()
-            .is_empty()
-        {
-            app.update(crate::settings::init_and_register_user_preferences);
-        }
-        app.add_singleton_model(|ctx| {
-            AIRequestUsageModel::new_for_test(ServerApiProvider::as_ref(ctx).get_ai_client(), ctx)
-        });
-        let team_update_manager =
-            app.add_singleton_model(|ctx| TeamUpdateManager::new(team_client, None, ctx));
-
-        let availability = AICreditAvailability::unavailable(AICreditDenialReason::OutOfCredits);
-        team_update_manager.update(&mut app, |manager, ctx| {
-            manager.on_workspaces_updated(
-                Ok(WorkspacesMetadataResponse {
-                    workspaces: vec![],
-                    joinable_teams: vec![],
-                    experiments: None,
-                    ai_credit_availability: Some(availability),
-                    user_tier: Default::default(),
-                }),
-                ctx,
-            );
-        });
-
-        AIRequestUsageModel::handle(&app).read(&app, |model, _| {
-            assert_eq!(model.server_availability(), Some(availability));
-        });
-    });
-}
-
-#[test]
 fn test_poll_path_apply_refreshes_user_tier() {
     App::test((), |mut app| async move {
         let team_client = Arc::new(MockTeamClient::new());
@@ -329,7 +283,6 @@ fn test_poll_path_apply_refreshes_user_tier() {
             workspaces: vec![],
             joinable_teams: vec![],
             experiments: None,
-            ai_credit_availability: None,
             user_tier: UserTier {
                 purchase_policy: Some(PurchaseAddOnCreditsPolicy {
                     enabled: false,
@@ -363,7 +316,6 @@ fn test_poll_path_apply_refreshes_user_tier() {
             workspaces: vec![],
             joinable_teams: vec![],
             experiments: None,
-            ai_credit_availability: None,
             user_tier: Default::default(),
         };
         team_update_manager.update(&mut app, |manager, ctx| {
@@ -408,7 +360,6 @@ fn initialize_llm_preferences_dependencies(app: &mut App) {
     app.update(|ctx| {
         warpui_extras::secure_storage::register_noop("test", ctx);
     });
-    app.add_singleton_model(ai::api_keys::ApiKeyManager::new);
     app.add_singleton_model(|_| crate::ai::mcp::TemplatableMCPServerManager::default());
     app.add_singleton_model(|ctx| {
         crate::ai::execution_profiles::profiles::AIExecutionProfilesModel::new(
@@ -467,7 +418,6 @@ fn on_workspaces_updated_keeps_teams_distinct_and_prunes_a_team_the_response_omi
                     ])],
                     joinable_teams: vec![],
                     experiments: None,
-                    ai_credit_availability: None,
                     user_tier: Default::default(),
                 }),
                 ctx,
@@ -511,7 +461,6 @@ fn on_workspaces_updated_keeps_teams_distinct_and_prunes_a_team_the_response_omi
                     )])],
                     joinable_teams: vec![],
                     experiments: None,
-                    ai_credit_availability: None,
                     user_tier: Default::default(),
                 }),
                 ctx,
@@ -539,7 +488,6 @@ fn on_workspaces_updated_keeps_teams_distinct_and_prunes_a_team_the_response_omi
                     workspaces: vec![workspace_with_teams(vec![])],
                     joinable_teams: vec![],
                     experiments: None,
-                    ai_credit_availability: None,
                     user_tier: Default::default(),
                 }),
                 ctx,

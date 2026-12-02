@@ -2,9 +2,7 @@ use std::cmp::Ordering;
 
 use serde::{Deserialize, Serialize};
 
-use super::workspace::{
-    BillingMetadata, EmailInvite, InviteLinkDomainRestriction, TeamSettings, WorkspaceUid,
-};
+use super::workspace::{BillingMetadata, EmailInvite, InviteLinkDomainRestriction, TeamSettings};
 
 use crate::auth::UserUid;
 use crate::server::ids::ServerId;
@@ -71,20 +69,6 @@ pub struct DiscoverableTeam {
     pub team_accepting_invites: bool,
 }
 
-#[derive(Clone, Debug)]
-pub struct DiscoverableWorkspace {
-    pub workspace_uid: WorkspaceUid,
-    pub name: String,
-    pub open_teams: Vec<DiscoverableTeam>,
-    pub member_count: i64,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct DiscoveryOptions {
-    pub workspaces: Vec<DiscoverableWorkspace>,
-    pub legacy_teams: Vec<DiscoverableTeam>,
-}
-
 #[derive(PartialEq, Eq, Clone)]
 pub enum TeamDeleteDisabledReason {
     ActivePaidSubscription,
@@ -122,7 +106,6 @@ pub struct Team {
     pub stripe_customer_id: Option<String>,
     /// The team's effective settings, sourced from the server's `Team.settings`.
     pub settings: TeamSettings,
-
     /// If the team is eligible for discovery, then show toggle for setting discoverability to the team's admin
     pub is_eligible_for_discovery: bool,
     pub has_billing_history: bool,
@@ -130,6 +113,29 @@ pub struct Team {
 }
 
 impl Team {
+    pub fn from_local_cache(
+        uid: ServerId,
+        name: String,
+        settings: Option<TeamSettings>,
+        billing_metadata: Option<BillingMetadata>,
+        members: Option<Vec<TeamMember>>,
+    ) -> Self {
+        Self {
+            uid,
+            name,
+            color: None,
+            invite_link: Default::default(),
+            members: members.unwrap_or_default(),
+            pending_email_invites: Default::default(),
+            invite_link_domain_restrictions: Default::default(),
+            billing_metadata: billing_metadata.unwrap_or_default(),
+            stripe_customer_id: Default::default(),
+            settings: settings.unwrap_or_default(),
+            is_eligible_for_discovery: false,
+            has_billing_history: false,
+            visibility: TeamVisibility::default(),
+        }
+    }
 
     fn get_member_by_email(&self, email: &str) -> Option<&TeamMember> {
         self.members.iter().find(|member| member.email == email)
@@ -174,9 +180,5 @@ impl Team {
             return Some(TeamDeleteDisabledReason::RemainingBonusCredits);
         }
         None // No reason found, team can be deleted
-    }
-
-    pub fn is_custom_llm_enabled(&self) -> bool {
-        self.settings.llm_settings.enabled
     }
 }

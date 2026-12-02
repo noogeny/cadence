@@ -9,6 +9,9 @@ pub mod alt_screen_element;
 
 /// Determines if mouse event is intercepted based on SGR_MOUSE mode and mouse reporting setting.
 pub fn should_intercept_mouse(model: &TerminalModel, shift: bool, ctx: &AppContext) -> bool {
+    if shift {
+        return true;
+    }
     // Require some level of mouse tracking to be enabled when the block list is active.
     let mouse_tracking = model.is_alt_screen_active()
         || model.is_term_mode_set(TermMode::MOUSE_REPORT_CLICK)

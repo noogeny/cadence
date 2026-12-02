@@ -3,8 +3,6 @@ mod figma_utils;
 mod model;
 mod movement;
 mod snapshot;
-#[cfg(feature = "voice_input")]
-mod voice;
 
 use core::f32;
 use std::borrow::Cow;
@@ -12,19 +10,13 @@ use std::cmp::{self, Ordering};
 use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
-use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
-use async_fs;
-use base64::Engine as _;
-use base64::engine::general_purpose;
 use element::CommandXRayMouseStateHandle;
-use figma_utils::is_figma_png;
 use itertools::{Either, Itertools};
-use mime_guess::from_path;
 use model::{
     Anchor, AnchorBias, Bias, DisplayMap, DrawableSelection, EditorModel, EditorModelEvent, Edits,
     LocalPendingSelection, LocalSelection, MarkedTextState, MovementResult, SelectionMode,
@@ -50,33 +42,29 @@ use vim::{
     vim_word_iterator_from_offset,
 };
 use warp_completer::completer::Description;
-use warp_core::safe_error;
 use warp_core::semantic_selection::SemanticSelection;
 use warp_editor::editor::NavigationKey;
 use warp_util::path::ShellFamily;
 use warp_util::user_input::UserInput;
 use warpui::accessibility::{AccessibilityContent, ActionAccessibilityContent, WarpA11yRole};
 use warpui::actions::StandardAction;
-use warpui::r#async::{SpawnedFutureHandle, Timer};
+use warpui::r#async::Timer;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
-    ChildView, Container, CornerRadius, CrossAxisAlignment, DEFAULT_UI_LINE_HEIGHT_RATIO, Flex,
-    Hoverable, MainAxisSize, MouseStateHandle, ParentElement, Radius, Shrinkable,
+    CornerRadius, DEFAULT_UI_LINE_HEIGHT_RATIO, Hoverable, MouseStateHandle, Radius,
 };
 use warpui::fonts::{Cache as FontCache, FamilyId, Properties, Weight};
 use warpui::keymap::{EditableBinding, FixedBinding, Keystroke, PerPlatformKeystroke};
-use warpui::platform::keyboard::KeyCode;
-use warpui::platform::{Cursor, FilePickerConfiguration, OperatingSystem};
+use warpui::platform::{Cursor, OperatingSystem};
 use warpui::text::TextBuffer;
 use warpui::text::word_boundaries::WordBoundariesPolicy;
 use warpui::text_layout::TextStyle;
-use warpui::ui_components::button::ButtonTooltipPosition;
-use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
+use warpui::ui_components::components::UiComponentStyles;
 use warpui::windowing::WindowManager;
 use warpui::{
     AppContext, BlurContext, CursorInfo, Element, Entity, EntityId, FocusContext, ModelAsRef,
     ModelContext, ModelHandle, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
-    WindowId, elements, windowing,
+    WindowId, windowing,
 };
 /// The editor interfaces that we publicly expose to consumers.
 /// This should be a very limited set; if you need to add something here,
@@ -94,9 +82,6 @@ use self::model::{LocalSelections, Selection, UpdateBufferOption};
 use super::Point;
 use super::soft_wrap::{ClampDirection, DisplayPointAndClampDirection};
 
-
-
-
 use crate::appearance::Appearance;
 use crate::channel::{Channel, ChannelState};
 use crate::editor::RangeExt;
@@ -104,42 +89,25 @@ use crate::editor::accept_autosuggestion_keybinding_view::AcceptAutosuggestionKe
 use crate::editor::autosuggestion_ignore_view::{AutosuggestionIgnore, AutosuggestionIgnoreEvent};
 use crate::features::FeatureFlag;
 
-
-#[cfg(feature = "voice_input")]
-use crate::settings::AISettingsChangedEvent;
 use crate::settings::{
-    AISettings, AppEditorSettings, AppEditorSettingsChangedEvent, CursorBlink, CursorDisplayType,
-    InputSettings, SelectionSettings,
+    AppEditorSettings, AppEditorSettingsChangedEvent, CursorBlink, CursorDisplayType,
+    SelectionSettings,
 };
 use crate::settings_view::flags;
-use crate::suggestions::ignored_suggestions_model::{IgnoredSuggestionsModel, SuggestionType};
 use crate::terminal::grid_size_util::grid_cell_dimensions;
-use crate::terminal::model::block::BlockId;
 use crate::themes::theme::Fill;
 use crate::ui_components::avatar::{Avatar, AvatarContent};
-use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons;
 use crate::util::bindings::{CustomAction, cmd_or_ctrl_shift, keybinding_name_to_keystroke};
 use crate::util::clipboard::clipboard_content_with_escaped_paths;
 use crate::util::color::{ContrastingColor, MinimumAllowedContrast};
-use crate::util::image::{MAX_IMAGE_COUNT_FOR_QUERY, MAX_IMAGE_SIZE_BYTES, resize_image};
 use crate::util::merge_ranges;
-use crate::view_components::DismissibleToast;
-#[cfg(feature = "voice_input")]
-use crate::view_components::FeaturePopup;
 use crate::vim_registers::{RegisterContent, VimRegisters};
-use crate::workspace::{ToastStack, Workspace};
 
 const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(500);
 const DEFAULT_TAB_SIZE: usize = 4;
 
 pub const ACCEPT_AUTOSUGGESTION_KEYBINDING_NAME: &str = "editor_view:insert_autosuggestion";
 pub const VOICE_LIMIT_HIT_TOAST_TEXT: &str = "You have hit the limit for Voice requests. Your limit will be refreshed as a part of your next cycle.";
-pub const VOICE_ERROR_TOAST_TEXT: &str = "An error occurred while processing your voice input.";
-
-pub const MAX_IMAGES_PER_CONVERSATION: usize = 200;
-
-use warpui::clipboard_utils::CLIPBOARD_IMAGE_MIME_TYPES;
 
 #[derive(Clone, Copy)]
 pub enum AutosuggestionLocation {
@@ -152,13 +120,6 @@ pub enum AutosuggestionType {
     Command {
         was_intelligent_autosuggestion: bool,
     },
-    AgentModeQuery {
-        context_block_ids: Vec<BlockId>,
-        was_intelligent_autosuggestion: bool,
-    },
-}
-
-impl AutosuggestionType {
 }
 
 impl fmt::Display for AutosuggestionLocation {
@@ -1082,12 +1043,6 @@ pub enum EditorAction {
     ShowCharacterPalette,
     InsertAutosuggestion,
     EmacsBinding,
-    #[cfg(feature = "voice_input")]
-    ToggleVoiceInput(voice_input::VoiceInputToggledFrom),
-
-
-
-
 }
 
 impl EditorAction {
@@ -1395,30 +1350,7 @@ pub enum BaselinePositionComputationMethod {
     Default,
 }
 
-// Re-export voice transcription types for backwards compatibility
 use warp_errors::report_error;
-
-pub use crate::voice::transcriber::{Transcriber, VoiceTranscriber};
-
-/// Similar to [`ImageContext`], but contains un-processed and un-resized image data.
-#[derive(Clone)]
-pub struct AttachedImage {
-    pub data: Vec<u8>,
-    pub mime_type: String,
-    pub file_name: String,
-}
-
-impl fmt::Debug for AttachedImage {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // We log dispatching typed actions (with `AttachedImage` as an argument) and we don't want
-        // to log any UGC in prod.
-        f.debug_struct("AttachedImage")
-            .field("data", &"REDACTED_B64_IMAGE_DATA_UGC")
-            .field("mime_type", &self.mime_type)
-            .field("file_name", &"REDACTED_FILE_NAME_UGC")
-            .finish()
-    }
-}
 
 /// Interface for picking different options for the editor's behavior.
 pub struct EditorOptions {
@@ -1454,9 +1386,7 @@ pub struct EditorOptions {
     /// inserting clipboard contents directly.
     pub delegate_paste_handling: bool,
     /// Optional hook that transforms each dropped path before it's escaped and inserted into
-    /// the buffer. Invoked for non-image paths only; image paths are forwarded via
-    /// [`Event::DroppedImageFiles`] unchanged so the host can still read them from the
-    /// filesystem.
+    /// the buffer.
     pub drag_drop_path_transformer: Option<PathTransformerFn>,
     /// If true, this is treated as a password field:
     /// * Text is rendered as dots instead of the actual characters
@@ -1604,31 +1534,6 @@ pub fn default_cursor_colors(ctx: &AppContext) -> CursorColors {
     }
 }
 
-#[derive(Debug)]
-pub enum VoiceTranscriptionOptions {
-    /// Voice transcription is enabled, possibly showing a microphone button.
-    Enabled { show_button: bool },
-
-    /// Voice transcription is disabled.
-    Disabled,
-}
-
-impl VoiceTranscriptionOptions {
-    pub fn is_enabled(&self) -> bool {
-        matches!(self, VoiceTranscriptionOptions::Enabled { .. })
-    }
-
-    pub fn should_show_button(&self) -> bool {
-        matches!(
-            self,
-            VoiceTranscriptionOptions::Enabled { show_button: true }
-        )
-    }
-}
-
-
-
-
 pub struct EditorView {
     view_id: EntityId,
     editor_model: ModelHandle<EditorModel>,
@@ -1664,7 +1569,6 @@ pub struct EditorView {
     cursor_display_override: Option<CursorDisplayType>,
     window_id: WindowId,
     autosuggestion_state: Option<Arc<AutosuggestionState>>,
-
 
     /// The height of the editor at the last render.
     /// This is needed because autosuggestions soft wrap and can increase the height of the editor.
@@ -1736,41 +1640,12 @@ pub struct EditorView {
     show_autosuggestion_keybinding_hint: bool,
     show_autosuggestion_ignore_button: bool,
 
-    /// The state of voice input for this editor.
-    /// Must only be mutated through [`Self::set_voice_input_state`], which keeps
-    /// the editor's [`InteractionState`] in sync (locking input during voice).
-    #[cfg(feature = "voice_input")]
-    voice_input_state: voice::VoiceInputState,
-
-    /// The interaction state before voice input was activated, to restore when voice input ends.
-    #[cfg(feature = "voice_input")]
-    interaction_state_before_voice: Option<InteractionState>,
-
-    /// Options for voice transcription.
-    #[cfg(feature = "voice_input")]
-    voice_transcription_options: VoiceTranscriptionOptions,
-
-    /// The mouse handle for the voice transcription icon.
-    #[cfg(feature = "voice_input")]
-    voice_transcription_button_mouse_handle: MouseStateHandle,
-
-    /// The new feature popup for voice transcription.
-    #[cfg(feature = "voice_input")]
-    voice_new_feature_popup: ViewHandle<FeaturePopup>,
-
-
-
-
-
-
-
     /// Whether this editor should delegate handling of paste events to its parent.
     delegate_paste_handling: bool,
 
     /// Optional hook that transforms each dropped path before it is escaped and inserted into
     /// the buffer. See [`EditorOptions::drag_drop_path_transformer`].
     drag_drop_path_transformer: Option<PathTransformerFn>,
-
 
     is_password: bool,
 
@@ -2809,9 +2684,6 @@ impl EditorView {
 
             baseline_position_computation_method: self.baseline_position_computation_method.clone(),
 
-            #[cfg(feature = "voice_input")]
-            voice_input_state: self.voice_input_state.clone(),
-
             editor_height_shrink_delay: self.editor_height_shrink_delay.clone(),
         }
     }
@@ -2861,8 +2733,6 @@ impl EditorView {
         Self::new_internal("", options, ctx)
     }
 
-
-
     /// Creates an [`EditorView`] with the initial text
     /// equal to `base_text` and with behaviour specified by `options`.
     #[cfg(test)]
@@ -2889,28 +2759,6 @@ impl EditorView {
                 }
             },
         );
-
-        #[cfg(feature = "voice_input")]
-        {
-            use crate::workspaces::user_workspaces::UserWorkspaces;
-
-            ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |me, _handle, _event, ctx| {
-                me.update_voice_transcription_options(Self::voice_options(ctx), ctx);
-                // Re-render if teams-related data changed that may affect whether features such as voice input are enabled.
-                ctx.notify();
-            });
-
-            ctx.subscribe_to_model(
-                &AISettings::handle(ctx),
-                |editor, _, event, ctx| match event {
-                    AISettingsChangedEvent::VoiceInputEnabled { .. } => {
-                        editor.update_voice_transcription_options(Self::voice_options(ctx), ctx)
-                    }
-                    AISettingsChangedEvent::VoiceInputToggleKey { .. } => ctx.notify(),
-                    _ => {}
-                },
-            );
-        }
 
         let editor_model = ctx.add_model(|ctx| {
             EditorModel::new(
@@ -2976,7 +2824,6 @@ impl EditorView {
             autocomplete_symbols_setting: *editor_settings_handle.as_ref(ctx).autocomplete_symbols,
             cursor_display_override,
             autosuggestion_state: None,
-            next_command_model: None,
             editor_height_shrink_delay: Arc::new(Mutex::new(EditorHeightShrinkDelay {
                 editor_height_before_shrink: 0.,
                 editor_height_shrink_start: None,
@@ -3007,16 +2854,6 @@ impl EditorView {
             show_autosuggestion_ignore_button: *editor_settings_handle
                 .as_ref(ctx)
                 .show_autosuggestion_ignore_button,
-            #[cfg(feature = "voice_input")]
-            voice_transcription_button_mouse_handle: Default::default(),
-            #[cfg(feature = "voice_input")]
-            voice_input_state: Default::default(),
-            #[cfg(feature = "voice_input")]
-            interaction_state_before_voice: None,
-            #[cfg(feature = "voice_input")]
-            voice_transcription_options: Self::voice_options(ctx),
-            #[cfg(feature = "voice_input")]
-            voice_new_feature_popup: Self::create_voice_new_feature_popup(ctx),
             convert_newline_to_space: options.convert_newline_to_space,
             delegate_paste_handling: options.delegate_paste_handling,
             drag_drop_path_transformer: options.drag_drop_path_transformer,
@@ -3024,9 +2861,6 @@ impl EditorView {
             keymap_context_modifier: options.keymap_context_modifier,
         }
     }
-
-
-
 
     /// The replica ID of the collaborative buffer.
     pub fn replica_id<C: ModelAsRef>(&self, ctx: &C) -> ReplicaId {
@@ -3243,7 +3077,6 @@ impl EditorView {
         buffer.to_point(char_offset)
     }
 
-
     /// Set an autosuggestion that is rendered natively within the editor as "ghosted" text. This
     /// autosuggestion will continue to be displayed as long as the text in the editor stays the
     /// same or a user inserts a prefix of autosuggestion text.
@@ -3275,7 +3108,6 @@ impl EditorView {
             ctx.notify();
         }
     }
-
 
     /// Set placeholder text that appears when buffer matches the given prefix.
     /// Use empty string prefix "" for the default placeholder (shown when buffer is empty).
@@ -3339,11 +3171,6 @@ impl EditorView {
             view.set_current_autosuggestion(None);
         });
 
-        ctx.notify();
-    }
-
-    /// Clears any next command state. Autosuggestion (ghosted text) is not cleared.
-    fn clear_next_command_state(&mut self, ctx: &mut ViewContext<Self>) {
         ctx.notify();
     }
 
@@ -3433,14 +3260,6 @@ impl EditorView {
         interaction_state: InteractionState,
         ctx: &mut ViewContext<Self>,
     ) {
-        #[cfg(feature = "voice_input")]
-        if self.is_voice_input_active() {
-            // Voice has locked the editor to Selectable. Stash the requested
-            // state so it's restored correctly when voice ends.
-            self.interaction_state_before_voice = Some(interaction_state);
-            return;
-        }
-
         self.editor_model.update(ctx, |model, _| {
             model.set_interaction_state(interaction_state);
         });
@@ -4066,11 +3885,6 @@ impl EditorView {
     /// Clears editor buffer if the vim mode allows for it, but does not
     /// clear the undo/redo stack.
     pub fn handle_ctrl_c(&mut self, ctx: &mut ViewContext<Self>) {
-        #[cfg(feature = "voice_input")]
-        {
-            self.stop_voice_input(true, ctx);
-        }
-
         #[cfg(windows)]
         // On Windows, if there is selected text, users expect ctrl-c to copy.
         if !self.selected_text(ctx).is_empty() {
@@ -4082,57 +3896,16 @@ impl EditorView {
             return;
         }
 
-        let terminal_view = ctx
-            .windows()
-            .active_window()
-            .and_then(|active_window| {
-                ctx
-                    // Need to get the workspace info since we don't have access to the terminal view
-                    // from the ClearBuffer action.
-                    .views_of_type::<Workspace>(active_window)
-                    .and_then(|views| views.first().cloned())
-            })
-            .and_then(|workspace| {
-                workspace
-                    .as_ref(ctx)
-                    .active_tab_pane_group()
-                    .as_ref(ctx)
-                    .active_session_view(ctx)
-            });
-
-
-        // If there is a pending passive ai block, we don't want ctrl+c to clear the buffer.
-        let is_pending_passive_ai_block = terminal_view.is_some_and(|terminal_view| {
-            let terminal_model = terminal_view.as_ref(ctx).model.lock();
-            terminal_model
-                .block_list()
-                .last_non_hidden_ai_block_handle(ctx)
-                .is_some_and(|ai_block| {
-                    let block = ai_block.as_ref(ctx);
-                    // Ctrl+c should dismiss the passive ai block only if the keybindings for the block are not hidden.
-                    block.is_passive_conversation()
-                        && (block.find_undismissed_code_diff(ctx).is_some()
-                            || block.pending_unit_test_suggestion(ctx).is_some_and(
-                                |suggested_prompt| {
-                                    !suggested_prompt.as_ref(ctx).is_keybindings_hidden()
-                                },
-                            ))
-                })
-        });
-
         let mut cleared_buffer_len = 0;
-        if (!self.vim_mode_enabled(ctx)
+        if !self.vim_mode_enabled(ctx)
             || self
                 .vim_mode(ctx)
-                .is_some_and(|vim_mode| matches![vim_mode, VimMode::Normal | VimMode::Insert]))
-            && !is_pending_passive_ai_block
+                .is_some_and(|vim_mode| matches![vim_mode, VimMode::Normal | VimMode::Insert])
         {
             cleared_buffer_len = self.buffer_size(ctx).as_usize();
             self.clear_buffer(ctx);
         }
-        {
-            self.vim_interrupt(ctx);
-        }
+        self.vim_interrupt(ctx);
 
         ctx.emit(Event::CtrlC { cleared_buffer_len });
     }
@@ -4700,19 +4473,6 @@ impl EditorView {
             }),
         );
     }
-
-    fn voice_input_toggle_key_code(&self, ctx: &AppContext) -> Option<KeyCode> {
-        let ai_settings_handle = &AISettings::handle(ctx);
-        ai_settings_handle
-            .as_ref(ctx)
-            .voice_input_toggle_key
-            .value()
-            .to_key_code()
-    }
-
-
-
-
 
     /// Alternate path to Self::user_insert for when Vim mode is enabled. Forwards character
     /// commands to the VimFSA for interpretation.
@@ -5473,8 +5233,6 @@ impl EditorView {
                 });
             }
         }
-        #[cfg(feature = "voice_input")]
-        self.stop_voice_input(true, ctx);
     }
 
     fn delete_all(&mut self, direction: CutDirection, cut: bool, ctx: &mut ViewContext<Self>) {
@@ -6882,12 +6640,6 @@ impl EditorView {
     }
 
     fn should_draw_cursors(&self, ctx: &AppContext) -> bool {
-        // Always draw cursors when voice input is active.
-        #[cfg(feature = "voice_input")]
-        if self.voice_input_state.is_active() {
-            return true;
-        }
-
         self.cursors_visible && self.focused_in_active_window(ctx) && self.can_edit(ctx)
     }
 
@@ -7322,22 +7074,7 @@ impl EditorView {
     }
 
     fn drag_and_drop_files(&mut self, paths: &[UserInput<String>], ctx: &mut ViewContext<Self>) {
-        // Image paths are forwarded to the parent unchanged so the host can still read them
-        // from the filesystem (the path transformer, if any, only applies to text insertion).
         let paths_as_strings: Vec<String> = paths.iter().map(|path| path.to_string()).collect();
-        let image_filepaths =
-            warpui::clipboard_utils::get_image_filepaths_from_paths(&paths_as_strings);
-
-        // If we have image file paths, emit event for parent to handle terminal-specific processing
-        let num_image_files = image_filepaths.len();
-        if num_image_files > 0 {
-            ctx.emit(Event::DroppedImageFiles(image_filepaths));
-
-            // If dropped only image file paths, we are done
-            if num_image_files == paths.len() {
-                return; // Return early, don't insert file paths as text
-            }
-        }
 
         let transformed_paths: Vec<String> = match &self.drag_drop_path_transformer {
             Some(transformer) => paths_as_strings.iter().map(|p| transformer(p)).collect(),
@@ -7349,37 +7086,6 @@ impl EditorView {
 
         self.user_insert(&input, ctx);
     }
-
-    fn render_menu_button_tooltip(
-        &self,
-        tooltip_text: String,
-        appearance: &Appearance,
-    ) -> Box<dyn FnOnce() -> Box<dyn Element>> {
-        let tooltip_background = appearance.theme().surface_1().into_solid();
-        let tooltip_text_color = appearance
-            .theme()
-            .main_text_color(tooltip_background.into())
-            .into_solid();
-        let ui_builder = appearance.ui_builder().clone();
-
-        Box::new(move || {
-            let tool_tip_style = UiComponentStyles {
-                background: Some(elements::Fill::Solid(tooltip_background)),
-                font_color: Some(tooltip_text_color),
-                ..Default::default()
-            };
-
-            ui_builder
-                .tool_tip(tooltip_text)
-                .with_style(tool_tip_style)
-                .build()
-                .finish()
-        })
-    }
-
-
-
-
 
     /// Commits the currently composed text from the IME (if there is any) to properly handle one of the following:
     /// - a new selection
@@ -7451,91 +7157,6 @@ impl EditorView {
         self.editor_model.update(ctx, |editor_model, ctx| {
             editor_model.clear_marked_text(ctx);
         });
-    }
-
-    /// If the editor should show any controls, render them.
-    /// Otherwise, return the child element.
-    fn render_controls(&self, ctx: &AppContext) -> Option<Box<dyn Element>> {
-        cfg_if::cfg_if! {
-            if #[cfg(feature = "voice_input")] {
-                let should_show_voice = self.voice_transcription_options.should_show_button();
-            } else {
-                let should_show_voice = false;
-            }
-        }
-        let input_settings = InputSettings::as_ref(ctx);
-        let is_universal_input_enabled = input_settings.is_universal_developer_input_enabled(ctx);
-        let is_any_ai_enabled = AISettings::as_ref(ctx).is_any_ai_enabled(ctx);
-        let should_show_image = false;
-        let should_show_at_context_menu = !FeatureFlag::AgentView.is_enabled()
-            && !is_universal_input_enabled
-            && is_any_ai_enabled
-            && {
-                {
-                    // In terminal mode, check the setting
-                    if !*InputSettings::as_ref(ctx).at_context_menu_in_terminal_mode {
-                        false
-                    } else {
-                        self.ai_context_menu_state
-                            .as_ref()
-                            .map(|state| state.ai_context_menu.as_ref(ctx).should_render(ctx))
-                            .unwrap_or(false)
-                    }
-                }
-            };
-
-        if !should_show_voice && !should_show_image && !should_show_at_context_menu {
-            return None;
-        }
-
-        let appearance = Appearance::as_ref(ctx);
-        let font_cache = ctx.font_cache();
-        let icon_size = self.line_height(font_cache, appearance);
-
-        let mut controls = Flex::row().with_main_axis_size(MainAxisSize::Min);
-
-        if should_show_at_context_menu {
-            let at_context_menu_button = self.render_at_context_menu_button(icon_size, appearance);
-            if let Some(at_context_menu_button) = at_context_menu_button {
-                controls.add_child(
-                    Container::new(at_context_menu_button)
-                        .with_margin_left(4.)
-                        .finish(),
-                );
-            }
-        }
-
-        if should_show_image {
-            controls.add_child(
-                Container::new(self.render_image_context_button(
-                    !self.image_context_options.is_enabled(),
-                    self.image_context_options.tooltip_text(),
-                    icon_size,
-                    appearance,
-                ))
-                .with_margin_left(4.)
-                .finish(),
-            );
-        }
-
-        #[cfg(feature = "voice_input")]
-        if should_show_voice {
-            controls.add_child(
-                Container::new(self.render_voice_transcription_button(icon_size, appearance, ctx))
-                    .with_margin_left(4.)
-                    .finish(),
-            );
-
-            if self.should_show_voice_new_feature_popup(ctx) {
-                controls.add_child(
-                    Container::new(ChildView::new(&self.voice_new_feature_popup).finish())
-                        .with_margin_left(4.)
-                        .finish(),
-                );
-            }
-        }
-
-        Some(controls.finish())
     }
 }
 
@@ -7644,16 +7265,6 @@ pub enum Event {
     UpdatePeers {
         operations: Rc<Vec<CrdtOperation>>,
     },
-
-
-
-
-    VoiceStateUpdated {
-        is_listening: bool,
-        is_transcribing: bool,
-    },
-    /// Request parent to process image file paths from drag-and-drop
-    DroppedImageFiles(Vec<String>),
     IgnoreAutosuggestion {
         suggestion: String,
     },
@@ -7721,10 +7332,6 @@ impl TypedActionView for EditorView {
             Scroll(position) => self.scroll(*position, ctx),
             Select(action) => self.select(action, ctx),
             UserInsert(text) => self.user_insert(text.as_ref(), ctx),
-            #[cfg(feature = "voice_input")]
-            ToggleVoiceInput(source) => {
-                self.toggle_voice_input(source, ctx);
-            }
             Tab => self.tab(ctx),
             ShiftTab => self.shift_tab(ctx),
             Copy => self.copy(ctx),
@@ -7917,35 +7524,19 @@ impl View for EditorView {
             local_selection_data,
             remote_selections_data,
             self.cursor_display_override,
-            self.voice_input_toggle_key_code(ctx),
         )
         .with_input_editor_icons(
             &self.accept_autosuggestion_keybinding_view,
             &self.autosuggestion_ignore_view,
             self.show_autosuggestion_keybinding_hint,
             self.show_autosuggestion_ignore_button,
-            self.next_command_state(ctx).is_cycling(),
-            ctx,
         );
-
-        #[cfg(feature = "voice_input")]
-        let editor_element = self.configure_editor_element_voice(editor_element, appearance);
 
         let hoverable = Hoverable::new(self.hover_handle.clone(), |_state| editor_element.finish())
             .with_cursor(Cursor::IBeam)
             .finish();
 
-        match self.render_controls(ctx) {
-            Some(controls) => {
-                let mut row = Flex::row()
-                    .with_main_axis_size(MainAxisSize::Max)
-                    .with_cross_axis_alignment(CrossAxisAlignment::End);
-                row.add_child(Shrinkable::new(1., hoverable).finish());
-                row.add_child(controls);
-                row.finish()
-            }
-            _ => hoverable,
-        }
+        hoverable
     }
 
     fn keymap_context(&self, ctx: &AppContext) -> warpui::keymap::Context {
@@ -7970,8 +7561,6 @@ impl View for EditorView {
                 context.set.insert("VimNormalMode");
             }
         }
-
-        
 
         // Allow parent views to add additional flags to the context
         if let Some(modifier) = &self.keymap_context_modifier {

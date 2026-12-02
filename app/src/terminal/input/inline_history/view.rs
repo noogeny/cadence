@@ -1,29 +1,24 @@
 //! Inline history menu view for up-arrow command history.
-use pathfinder_color::ColorU;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::Fill;
-use warp_core::ui::theme::color::internal_colors;
+use std::collections::HashSet;
+
 use warpui::elements::ChildView;
-use warpui::{AppContext, Element, Entity, EntityId, ModelHandle, View, ViewContext, ViewHandle};
+use warpui::{AppContext, Element, Entity, ModelHandle, View, ViewContext, ViewHandle};
 
 use crate::features::FeatureFlag;
 use crate::search::data_source::{Query, QueryFilter};
-use crate::search::mixer::{SearchMixer, SearchMixerEvent};
+use crate::search::mixer::SearchMixer;
 use crate::terminal::input::buffer_model::{InputBufferModel, InputBufferUpdateEvent};
 use crate::terminal::input::inline_history::data_source::{
     AcceptHistoryItem, InlineHistoryMenuDataSource,
 };
 use crate::terminal::input::inline_menu::{
     InlineMenuEvent, InlineMenuHeaderConfig, InlineMenuModel, InlineMenuPositioner,
-    InlineMenuView,
+    InlineMenuTabConfig, InlineMenuView,
 };
 use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
 use crate::terminal::model::session::active_session::ActiveSession;
-use crate::ui_components::icons::Icon;
-use crate::view_components::action_button::{ActionButton, ActionButtonTheme, ButtonSize};
-use crate::workspace::WorkspaceAction;
 
 #[derive(Debug, Clone)]
 pub enum InlineHistoryMenuEvent {
@@ -39,79 +34,80 @@ pub enum InlineHistoryMenuEvent {
     Close,
 }
 
-struct ConfigureButtonTheme;
-
-impl ActionButtonTheme for ConfigureButtonTheme {
-    fn background(&self, _hovered: bool, _appearance: &Appearance) -> Option<Fill> {
-        None
-    }
-
-    fn text_color(
-        &self,
-        hovered: bool,
-        _background: Option<Fill>,
-        appearance: &Appearance,
-    ) -> ColorU {
-        let theme = appearance.theme();
-        if hovered {
-            internal_colors::text_main(theme, theme.background())
-        } else {
-            internal_colors::text_sub(theme, theme.background())
-        }
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryTab {
+    All,
 }
 
 pub struct InlineHistoryMenuView {
-    menu_view: ViewHandle<InlineMenuView<AcceptHistoryItem>>,
+    menu_view: ViewHandle<InlineMenuView<AcceptHistoryItem, HistoryTab>>,
     mixer: ModelHandle<SearchMixer<AcceptHistoryItem>>,
-    model: ModelHandle<InlineMenuModel<AcceptHistoryItem>>,
+    model: ModelHandle<InlineMenuModel<AcceptHistoryItem, HistoryTab>>,
     buffer_model: ModelHandle<InputBufferModel>,
     pending_initial_buffer_sync: bool,
 }
 
 impl InlineHistoryMenuView {
     pub fn new(
-        terminal_view_id: EntityId,
         active_session: ModelHandle<ActiveSession>,
         input_suggestions_model: &ModelHandle<InputSuggestionsModeModel>,
         positioner: &ModelHandle<InlineMenuPositioner>,
         buffer_model: ModelHandle<InputBufferModel>,
         ctx: &mut ViewContext<Self>,
     ) -> Self {
-        let data_source =
-            ctx.add_model(|_| InlineHistoryMenuDataSource::new(active_session));
+        let data_source = ctx.add_model(|_| InlineHistoryMenuDataSource::new(active_session));
+        let tab_configs = vec![InlineMenuTabConfig {
+            id: HistoryTab::All,
+            label: "All".to_string(),
+            filters: HashSet::new(),
+        }];
+
+        let initial_filters = tab_configs
+            .first()
+            .map(|config| config.filters.clone())
+            .unwrap_or_default();
 
         let mixer = ctx.add_model(|ctx| {
             let mut mixer = SearchMixer::<AcceptHistoryItem>::new();
             mixer.add_sync_source(data_source, [QueryFilter::Commands]);
-            mixer.run_query(Query::default(), ctx);
+            mixer.run_query(
+                Query {
+                    text: String::new(),
+                    filters: initial_filters,
+                },
+                ctx,
+            );
             mixer
         });
 
-        let menu_view = ctx.add_typed_action_view(|ctx| {
-            let menu_view =
-                InlineMenuView::new(mixer.clone(), positioner.clone(), input_suggestions_model, ctx);
-            if !FeatureFlag::InlineMenuHeaders.is_enabled() {
-                return menu_view;
-            }
-            let configure_button = ctx.add_view(|_| {
-                ActionButton::new("Configure", ConfigureButtonTheme)
-                    .with_icon(Icon::Settings)
-                    .with_size(ButtonSize::Small)
-                    .on_click(|ctx| {
-                        ctx.dispatch_typed_action(WorkspaceAction::ShowSettingsPageWithSearch {
-                            search_query: "commands history".into(),
-                            section: None,
-                        });
-                    })
-            });
-            menu_view.with_header_config(InlineMenuHeaderConfig {
+        let menu_view = if FeatureFlag::InlineMenuHeaders.is_enabled() {
+            let header_config = InlineMenuHeaderConfig {
                 label: "History".to_string(),
-                trailing_element: Some(Box::new(move |_app: &AppContext| {
-                    ChildView::new(&configure_button).finish()
-                })),
+                trailing_element: None,
+            };
+            ctx.add_typed_action_view(|ctx| {
+                InlineMenuView::new_with_tabs(
+                    mixer.clone(),
+                    positioner.clone(),
+                    input_suggestions_model,
+                    tab_configs,
+                    None,
+                    ctx,
+                )
+                .with_header_config(header_config)
             })
-        });
+        } else {
+            ctx.add_typed_action_view(|ctx| {
+                InlineMenuView::new_with_tabs(
+                    mixer.clone(),
+                    positioner.clone(),
+                    input_suggestions_model,
+                    tab_configs,
+                    None,
+                    ctx,
+                )
+            })
+        };
         let model = menu_view.as_ref(ctx).model().clone();
 
         ctx.subscribe_to_model(input_suggestions_model, |me, model, event, ctx| {
@@ -139,20 +135,15 @@ impl InlineHistoryMenuView {
             },
         );
 
-        ctx.subscribe_to_view(&menu_view, |_, _, event, ctx| match event {
-            InlineMenuEvent::AcceptedItem {
-                item: AcceptHistoryItem::Command { command },
-                ..
-            } => {
+        ctx.subscribe_to_view(&menu_view, |me, _, event, ctx| match event {
+            InlineMenuEvent::AcceptedItem { item, .. } => {
                 ctx.emit(InlineHistoryMenuEvent::AcceptCommand {
-                    command: command.clone(),
+                    command: item.command.clone(),
                 });
             }
-            InlineMenuEvent::SelectedItem {
-                item: AcceptHistoryItem::Command { command },
-            } => {
+            InlineMenuEvent::SelectedItem { item } => {
                 ctx.emit(InlineHistoryMenuEvent::SelectCommand {
-                    command: command.clone(),
+                    command: item.command.clone(),
                 });
             }
             InlineMenuEvent::Dismissed => {
@@ -161,7 +152,7 @@ impl InlineHistoryMenuView {
             InlineMenuEvent::NoResults => {
                 ctx.emit(InlineHistoryMenuEvent::NoResults);
             }
-            InlineMenuEvent::TabChanged => {}
+            InlineMenuEvent::TabChanged => me.rerun_query(ctx),
         });
 
         Self {
@@ -174,7 +165,7 @@ impl InlineHistoryMenuView {
     }
 
     /// Returns the model handle for external use (e.g., by message bars).
-    pub fn model(&self) -> &ModelHandle<InlineMenuModel<AcceptHistoryItem>> {
+    pub fn model(&self) -> &ModelHandle<InlineMenuModel<AcceptHistoryItem, HistoryTab>> {
         &self.model
     }
 
@@ -233,6 +224,32 @@ impl InlineHistoryMenuView {
                 ctx,
             );
         });
+    }
+
+    fn rerun_query(&self, ctx: &mut ViewContext<Self>) {
+        let filters = self.model.as_ref(ctx).active_tab_filters();
+        let query_text = self.current_query_text(ctx);
+        self.mixer.update(ctx, |mixer, ctx| {
+            mixer.run_query(
+                Query {
+                    text: query_text,
+                    filters,
+                },
+                ctx,
+            );
+        });
+    }
+
+    fn current_query_text(&self, ctx: &ViewContext<Self>) -> String {
+        // Read the query text from the mixer rather than the editor buffer. While the
+        // inline history menu is open, moving the highlighted row can preview that
+        // item in the editor buffer. When we rerun the search after a tab change, we
+        // want to preserve the user's typed query, not the temporary preview text.
+        self.mixer
+            .as_ref(ctx)
+            .current_query()
+            .map(|q| q.text.clone())
+            .unwrap_or_default()
     }
 }
 

@@ -13,13 +13,11 @@ use super::common::{
 };
 use super::{
     CLI_AGENT_RICH_INPUT_EDITOR_BOTTOM_PADDING, CLI_AGENT_RICH_INPUT_EDITOR_MAX_HEIGHT,
-    CLI_AGENT_RICH_INPUT_EDITOR_TOP_PADDING, Input, InputAction, InputDropTargetData,
+    CLI_AGENT_RICH_INPUT_EDITOR_TOP_PADDING, Input, InputDropTargetData,
     TERMINAL_VIEW_PADDING_LEFT,
 };
 use crate::appearance::Appearance;
-use crate::context_chips::spacing;
-use crate::editor::{EnterAction, EnterSettings, TextColors};
-use crate::features::FeatureFlag;
+use crate::editor::TextColors;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::should_right_click_paste;
 use crate::terminal::view::TerminalAction;
@@ -66,18 +64,6 @@ impl Input {
 
         let mut column = Flex::column();
 
-        // Render attachment chips (e.g. pasted screenshots) above the editor,
-        // matching the pattern used by the agent view input in agent.rs.
-        if FeatureFlag::ImageAsContext.is_enabled()
-            && let Some(images) = self.render_attachment_chips(appearance)
-        {
-            column.add_child(
-                Container::new(images)
-                    .with_margin_top(spacing::UDI_CHIP_MARGIN)
-                    .finish(),
-            );
-        }
-
         column.add_child(editor_element);
 
         stack.add_child(wrap_input_with_terminal_padding_and_focus_handler(
@@ -121,10 +107,7 @@ impl Input {
         )
         .finish();
 
-        // Render inline menus (slash commands, prompts, skills) above the input,
-        // matching the pattern used by the agent view input in agent.rs.
-        // These must be outside the Hoverable so that mouse events on the menu
-        // don't trigger SetUDIHovered, which would cause layout jitter.
+        // Render inline menus (slash commands, skills) above the input.
         let mut outer_column = Flex::column();
         if self.suggestions_mode_model.as_ref(app).is_slash_commands() {
             outer_column.add_child(ChildView::new(&self.inline_slash_commands_view).finish());
@@ -181,43 +164,6 @@ impl Input {
 
         self.editor.update(ctx, |editor, ctx| {
             editor.set_text_colors(text_colors, ctx);
-        });
-    }
-
-    /// Configures the editor's enter-key behaviour for the CLI agent rich input.
-    ///
-    /// When rich input is **open**, `enter` is always `Emit` so `input_enter`
-    /// runs first and handles inline-menu acceptance before any newline or
-    /// submit logic.  `ctrl_enter` is `Emit` only when the toggle is ON
-    /// (submit on Ctrl+Enter); when the toggle is OFF it is
-    /// `InsertNewLineIfMultiLine` to restore baseline newline insertion.
-    ///
-    /// When rich input is **closed**, `EnterSettings::default()` is restored.
-    pub(super) fn update_cli_agent_enter_settings(&mut self, ctx: &mut ViewContext<Self>) {
-        let rich_input_open =
-            CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id);
-
-        let settings = if rich_input_open {
-            let submit_on_ctrl_enter =
-                *crate::settings::AISettings::as_ref(ctx).submit_on_ctrl_enter;
-            EnterSettings {
-                // Always Emit so input_enter handles menus before submit/newline.
-                enter: EnterAction::Emit,
-                // Toggle ON  → Emit (submit path in input_ctrl_enter).
-                // Toggle OFF → InsertNewLineIfMultiLine (baseline newline).
-                ctrl_enter: if submit_on_ctrl_enter {
-                    EnterAction::Emit
-                } else {
-                    EnterAction::InsertNewLineIfMultiLine
-                },
-                ..Default::default()
-            }
-        } else {
-            EnterSettings::default()
-        };
-
-        self.editor.update(ctx, |editor, _ctx| {
-            editor.set_enter_settings(settings);
         });
     }
 }

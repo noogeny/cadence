@@ -99,7 +99,6 @@ pub fn render_rich_history(entry: &HistoryEntry, ctx: &AppContext) -> Box<dyn El
     flex_column.finish()
 }
 
-
 pub(crate) fn render_row_with_icon_and_paragraph(
     icon_path: &'static str,
     text: impl Into<Cow<'static, str>>,

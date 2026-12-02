@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use anyhow::{Result, anyhow};
 use ordered_float::OrderedFloat;
 use regex::Regex;
@@ -7,7 +5,6 @@ use warp_errors::report_error;
 use warp_graphql::billing::{
     AiAutonomyPolicy as GqlAiAutonomyPolicy, AmbientAgentsPolicy as GqlAmbientAgentsPolicy,
     BillingCycleUsageHistory as GqlBillingCycleUsageHistory, BillingMetadata as GqlBillingMetadata,
-    BonusGrant as GqlBonusGrant, BonusGrantScope as GqlBonusGrantScope,
     ByoApiKeyPolicy as GqlByoApiKeyPolicy, ByoEndpointPolicy as GqlByoEndpointPolicy,
     ChargeUnit as GqlChargeUnit, CodebaseContextPolicy as GqlCodebaseContextPolicy,
     CustomerType as GqlCustomerType, DelinquencyStatus as GqlDelinquencyStatus,
@@ -26,66 +23,42 @@ use warp_graphql::billing::{
     UsageVisibilityGranularity as GqlUsageVisibilityGranularity,
     UsageVisibilityPolicy as GqlUsageVisibilityPolicy, WarpAiPolicy as GqlWarpAiPolicy,
 };
-use warp_graphql::queries::get_conversation_usage as gql_usage;
-use warp_graphql::queries::get_workspaces_metadata_for_user::User as GqlUser;
-use warp_graphql::user::{
-    DiscoverableTeamData as GqlDiscoverableTeamData,
-    DiscoverableWorkspaceData as GqlDiscoverableWorkspaceData,
-};
+use warp_graphql::user::DiscoverableTeamData as GqlDiscoverableTeamData;
 use warp_graphql::workspace::{
     AddonCreditsSettings as GqlAddonCreditsSettings,
-    AdminEnablementSetting as GqlAdminEnablementSetting, AiAutonomyValue as GqlAiAutonomyValue,
-    AiPermissionsSettings as GqlAiPermissionsSettings,
-    ByoEndpointMetadata as GqlByoEndpointMetadata,
-    ByoEndpointModelMetadata as GqlByoEndpointModelMetadata,
-    ByoFirstPartyKey as GqlByoFirstPartyKey,
-    ComputerUseAutonomyValue as GqlComputerUseAutonomyValue, EmailInvite as GqlEmailInvite,
-    FeatureModelChoice, HostEnablementSetting as GqlHostEnablementSetting,
+    AdminEnablementSetting as GqlAdminEnablementSetting,
+    AiPermissionsSettings as GqlAiPermissionsSettings, EmailInvite as GqlEmailInvite,
     InviteLinkDomainRestriction as GqlInviteLinkDomainRestriction,
-    MembershipRole as GqlMembershipRole, StringListSettingInfo as GqlStringListSettingInfo,
-    Team as GqlTeam, TeamByoSettings as GqlTeamByoSettings, TeamMember as GqlTeamMember,
+    MembershipRole as GqlMembershipRole, Team as GqlTeam, TeamMember as GqlTeamMember,
     TeamSettings as GqlTeamSettings, TeamVisibility as GqlTeamVisibility,
     UgcCollectionEnablementSetting as GqlUgcCollectionEnablementSetting, Workspace as GqlWorkspace,
     WorkspaceMember as GqlWorkspaceMember, WorkspaceMemberUsageInfo as GqlWorkspaceMemberUsageInfo,
     WorkspaceSettings as GqlWorkspaceSettings,
-    WriteToPtyAutonomyValue as GqlWriteToPtyAutonomyValue,
 };
 
-use super::team::{
-    DiscoverableTeam, DiscoverableWorkspace, MembershipRole, Team, TeamMember, TeamVisibility,
-};
-use super::user_workspaces::WorkspacesMetadataResponse;
+use super::team::{DiscoverableTeam, MembershipRole, Team, TeamMember, TeamVisibility};
 use super::workspace::{
-    AIAutonomyPolicy, AddonCreditsSettings, AdminEnablementSetting, AiAutonomySettings,
-    AiPermissionsSettings, AmbientAgentsPolicy, BillingCycleUsageData, BillingCycleUsageEntry,
-    BillingCycleUsageSummary, BillingMetadata, ByoEndpointMetadata, ByoEndpointModelMetadata,
-    ByoFirstPartyKey, CloudConversationStorageSettings, CodebaseContextSettings, CustomerType,
-    DelinquencyStatus, EmailInvite, EnforceableSetting, EnterpriseSecretRegex,
-    HostEnablementSetting, InstanceShape, InviteLinkDomainRestriction, LinkSharingSettings,
-    LlmSettings, MaxPriorCycles, SandboxedAgentSettings, SecretRedactionSettings,
+    AIAutonomyPolicy, AddonCreditsSettings, AdminEnablementSetting, AiPermissionsSettings,
+    AmbientAgentsPolicy, BillingCycleUsageData, BillingCycleUsageEntry, BillingCycleUsageSummary,
+    BillingMetadata, CloudConversationStorageSettings, CodebaseContextSettings, CustomerType,
+    DelinquencyStatus, EmailInvite, EnforceableSetting, EnterpriseSecretRegex, InstanceShape,
+    InviteLinkDomainRestriction, LinkSharingSettings, MaxPriorCycles, SecretRedactionSettings,
     SessionSharingPolicy, SharedNotebooksPolicy, SharedWorkflowsPolicy, SplitListSetting,
-    TeamAiAutonomySettings, TeamAiPermissionsSettings, TeamByoSettings, TeamLinkSharingSettings,
-    TeamSandboxedAgentSettings, TeamSecretRedactionSettings, TeamSettings,
+    TeamAiPermissionsSettings, TeamLinkSharingSettings, TeamSecretRedactionSettings, TeamSettings,
     TelemetryDataCollectionPolicy, TelemetrySettings, Tier, UgcCollectionEnablementSetting,
     UgcCollectionSettings, UgcDataCollectionPolicy, UsageBasedPricingPolicy,
     UsageVisibilityGranularity, UsageVisibilityPolicy, WarpAiPolicy, Workspace, WorkspaceMember,
     WorkspaceMemberUsageInfo, WorkspaceSettings, WorkspaceSizePolicy,
 };
 
-
-
-
 use crate::auth::UserUid;
 use crate::server::ids::ServerId;
-use crate::settings::AgentModeCommandExecutionPredicate;
 use crate::workspaces::workspace::{
     AiOverages, BonusGrantsPurchased, ByoApiKeyPolicy, ByoEndpointPolicy, ChargeUnit,
     CodebaseContextPolicy, EnterpriseCreditsAutoReloadPolicy, EnterprisePayAsYouGoPolicy,
     ManagedByokByoePolicy, MultiAdminPolicy, NativeWorkspacesPolicy, PurchaseAddOnCreditsPolicy,
-    UsageBasedPricingSettings, UserTier, WorkspaceUid,
+    UsageBasedPricingSettings,
 };
-
-pub const PLACEHOLDER_WORKSPACE_UID: &str = "NOT_A_REAL_WORKSPACE_UID";
 
 impl From<GqlTeamMember> for TeamMember {
     fn from(gql_team_member: GqlTeamMember) -> TeamMember {
@@ -98,100 +71,10 @@ impl From<GqlTeamMember> for TeamMember {
     }
 }
 
-impl From<GqlDiscoverableWorkspaceData> for DiscoverableWorkspace {
-    fn from(gql_workspace: GqlDiscoverableWorkspaceData) -> Self {
-        Self {
-            workspace_uid: gql_workspace.workspace_uid.into_inner().into(),
-            name: gql_workspace.name,
-            open_teams: gql_workspace
-                .open_teams
-                .into_iter()
-                .map(Into::into)
-                .collect(),
-            member_count: i64::from(gql_workspace.member_count),
-        }
-    }
-}
-
-/// Narrows a workspace to the teams the authenticated user actually belongs to.
-///
-/// The server hands workspace admins every team in the workspace so admin
-/// surfaces can manage them, but a team the user is not a member of is not one
-/// they can operate as in the client. Filtering here keeps every consumer of
-/// `Workspace::teams` (team switcher, team spaces, warp drive teams, ...)
-/// scoped to real memberships.
-///
-/// Service accounts are never recorded as a human `TeamMember` (that list only tracks
-/// user-role memberships), so this membership check cannot recognize them and would strip
-/// every team out from under any service account. Skip it in that case and trust the server
-/// to have already scoped `teams` to the service account's own team.
-fn retain_authenticated_teams(
-    workspace: &mut Workspace,
-    user_uid: UserUid,
-    is_service_account: bool,
-) {
-    if is_service_account {
-        return;
-    }
-    workspace
-        .teams
-        .retain(|team| team.members.iter().any(|member| member.uid == user_uid));
-}
-
 impl From<GqlManagedByokByoePolicy> for ManagedByokByoePolicy {
     fn from(gql_managed_byok_byoe_policy: GqlManagedByokByoePolicy) -> ManagedByokByoePolicy {
         Self {
             enabled: gql_managed_byok_byoe_policy.enabled,
-        }
-    }
-}
-
-impl From<GqlTeamByoSettings> for TeamByoSettings {
-    fn from(gql_team_byo: GqlTeamByoSettings) -> TeamByoSettings {
-        Self {
-            first_party_enabled: gql_team_byo.first_party_enabled,
-            endpoints_enabled: gql_team_byo.endpoints_enabled,
-            allow_user_keys: gql_team_byo.allow_user_keys,
-            allow_user_endpoints: gql_team_byo.allow_user_endpoints,
-            first_party_keys: gql_team_byo
-                .first_party_keys
-                .into_iter()
-                .map(From::from)
-                .collect(),
-            endpoints: gql_team_byo.endpoints.into_iter().map(From::from).collect(),
-        }
-    }
-}
-
-impl From<GqlByoFirstPartyKey> for ByoFirstPartyKey {
-    fn from(gql_key: GqlByoFirstPartyKey) -> ByoFirstPartyKey {
-        Self {
-            
-            credential_uid: gql_key.credential_uid.into_inner(),
-        }
-    }
-}
-
-impl From<GqlByoEndpointMetadata> for ByoEndpointMetadata {
-    fn from(gql_endpoint: GqlByoEndpointMetadata) -> ByoEndpointMetadata {
-        Self {
-            uid: gql_endpoint.uid.into_inner(),
-            name: gql_endpoint.name,
-            enabled: gql_endpoint.enabled,
-            credential_uid: gql_endpoint.credential_uid.into_inner(),
-            models: gql_endpoint.models.into_iter().map(From::from).collect(),
-        }
-    }
-}
-
-impl From<GqlByoEndpointModelMetadata> for ByoEndpointModelMetadata {
-    fn from(gql_model: GqlByoEndpointModelMetadata) -> ByoEndpointModelMetadata {
-        Self {
-            config_key: gql_model.config_key,
-            slug: gql_model.slug,
-            alias: gql_model.alias,
-            display_name: gql_model.display_name,
-            enabled: gql_model.enabled,
         }
     }
 }
@@ -378,7 +261,6 @@ impl From<GqlUgcCollectionEnablementSetting> for UgcCollectionEnablementSetting 
     }
 }
 
-
 impl From<GqlAdminEnablementSetting> for AdminEnablementSetting {
     fn from(gql_admin_enablement_setting: GqlAdminEnablementSetting) -> AdminEnablementSetting {
         match gql_admin_enablement_setting {
@@ -399,24 +281,6 @@ impl From<GqlAdminEnablementSetting> for AdminEnablementSetting {
     }
 }
 
-impl From<GqlHostEnablementSetting> for HostEnablementSetting {
-    fn from(gql_host_enablement_setting: GqlHostEnablementSetting) -> HostEnablementSetting {
-        match gql_host_enablement_setting {
-            GqlHostEnablementSetting::Enforce => HostEnablementSetting::Enforce,
-            GqlHostEnablementSetting::RespectUserSetting => {
-                HostEnablementSetting::RespectUserSetting
-            }
-            GqlHostEnablementSetting::Other(value) => {
-                report_error!(
-                    "Invalid HostEnablementSetting. Make sure to update client GraphQL types!",
-                    extra: { "value" => %value },
-                    warp_errors::ReportErrorLogMode::OncePerRun
-                );
-                HostEnablementSetting::RespectUserSetting
-            }
-        }
-    }
-}
 impl From<&GqlAiPermissionsSettings> for AiPermissionsSettings {
     fn from(gql_ai_permissions_settings: &GqlAiPermissionsSettings) -> AiPermissionsSettings {
         Self {
@@ -755,8 +619,6 @@ impl From<GqlDelinquencyStatus> for DelinquencyStatus {
     }
 }
 
-
-
 impl From<GqlBillingMetadata> for BillingMetadata {
     fn from(gql_billing_metadata: GqlBillingMetadata) -> BillingMetadata {
         Self {
@@ -809,78 +671,9 @@ impl TryFrom<&BillingMetadata> for StripeSubscriptionPlan {
     }
 }
 
-
-
-
-pub(crate) trait ToAgentModeCommandExecutionPredicates {
-    fn to_predicates(self) -> Vec<AgentModeCommandExecutionPredicate>;
-}
-
-impl ToAgentModeCommandExecutionPredicates for Vec<String> {
-    fn to_predicates(self) -> Vec<AgentModeCommandExecutionPredicate> {
-        self.into_iter()
-            .filter_map(|pattern| {
-                match AgentModeCommandExecutionPredicate::new_regex(&pattern) {
-                    Ok(predicate) => Some(predicate),
-                    Err(e) => {
-                        report_error!(anyhow!(e).context(
-                            "Couldn't parse GQL-provided command regex into AgentModeCommandExecutionPredicate"
-                        ));
-                        None
-                    }
-                }
-            })
-            .collect()
-    }
-}
-
-pub(crate) trait ToPathBufs {
-    fn to_path_bufs(self) -> Vec<PathBuf>;
-}
-
-impl ToPathBufs for Vec<String> {
-    fn to_path_bufs(self) -> Vec<PathBuf> {
-        self.into_iter().map(PathBuf::from).collect()
-    }
-}
-
-impl From<warp_graphql::workspace::LlmHostSettings> for super::workspace::LlmHostSettings {
-    fn from(gql_settings: warp_graphql::workspace::LlmHostSettings) -> Self {
-        Self {
-            enabled: gql_settings.enabled,
-            enablement_setting: gql_settings
-                .enablement_setting
-                .map(Into::into)
-                .unwrap_or_default(),
-            gcp_audience: gql_settings.gcp_audience,
-            gcp_sa_email: gql_settings.gcp_sa_email,
-        }
-    }
-}
-
-impl From<warp_graphql::workspace::LlmSettings> for LlmSettings {
-    fn from(gql_settings: warp_graphql::workspace::LlmSettings) -> Self {
-        let mut host_configs = std::collections::HashMap::new();
-        for entry in gql_settings.host_configs {            if host_configs
-                .insert(host.clone(), entry.settings.into())
-                .is_some()
-            {
-                log::warn!(
-                    "Duplicate LLMModelHost entry for {:?}, using latest value",
-                    host
-                );
-            }
-        }
-        Self {
-            enabled: gql_settings.enabled,        }
-    }
-}
-
 impl From<GqlWorkspaceSettings> for WorkspaceSettings {
     fn from(gql_workspace_settings: GqlWorkspaceSettings) -> WorkspaceSettings {
         Self {
-            llm_settings: gql_workspace_settings.llm_settings.into(),
-            team_byo: gql_workspace_settings.team_byo.map(From::from),
             telemetry_settings: TelemetrySettings {
                 force_enabled: gql_workspace_settings.telemetry_settings.force_enabled,
             },
@@ -927,25 +720,6 @@ impl From<GqlWorkspaceSettings> for WorkspaceSettings {
             },
             is_invite_link_enabled: gql_workspace_settings.is_invite_link_enabled,
             is_discoverable: gql_workspace_settings.is_discoverable,
-            ai_autonomy_settings: AiAutonomySettings {
-                
-                
-                read_files_allowlist: gql_workspace_settings
-                    .ai_autonomy_settings
-                    .read_files_allowlist
-                    .map(|allowlist| allowlist.to_path_bufs()),
-                
-                execute_commands_allowlist: gql_workspace_settings
-                    .ai_autonomy_settings
-                    .execute_commands_allowlist
-                    .map(|allowlist| allowlist.to_predicates()),
-                execute_commands_denylist: gql_workspace_settings
-                    .ai_autonomy_settings
-                    .execute_commands_denylist
-                    .map(|denylist| denylist.to_predicates()),
-                
-                
-            },
             usage_based_pricing_settings: UsageBasedPricingSettings {
                 enabled: gql_workspace_settings.usage_based_pricing_settings.enabled,
                 max_monthly_spend_cents: gql_workspace_settings
@@ -970,13 +744,6 @@ impl From<GqlWorkspaceSettings> for WorkspaceSettings {
                     .setting
                     .into(),
             },
-            sandboxed_agent_settings: gql_workspace_settings.sandboxed_agent_settings.map(|s| {
-                SandboxedAgentSettings {
-                    execute_commands_denylist: s
-                        .execute_commands_denylist
-                        .map(|denylist| denylist.to_predicates()),
-                }
-            }),
             enable_warp_attribution: gql_workspace_settings
                 .ambient_agent_settings
                 .as_ref()
@@ -987,16 +754,6 @@ impl From<GqlWorkspaceSettings> for WorkspaceSettings {
                 .as_ref()
                 .and_then(|s| s.default_host_slug.clone()),
         }
-    }
-}
-
-/// Converts a GraphQL `StringListSettingInfo` into the app list setting,
-/// preserving the workspace/team split entries alongside the merged values.
-fn split_string_list(info: GqlStringListSettingInfo) -> SplitListSetting<String> {
-    SplitListSetting {
-        values: info.values,
-        workspace_entries: info.workspace_entries,
-        team_entries: info.team_entries,
     }
 }
 
@@ -1065,23 +822,6 @@ impl From<GqlTeamSettings> for TeamSettings {
                     ),
                 },
             },
-            ai_autonomy: TeamAiAutonomySettings {
-                
-                
-                
-                
-                
-                
-                read_files_allowlist: split_string_list(
-                    gql_team_settings.ai_autonomy.read_files_allowlist,
-                ),
-                execute_commands_allowlist: split_string_list(
-                    gql_team_settings.ai_autonomy.execute_commands_allowlist,
-                ),
-                execute_commands_denylist: split_string_list(
-                    gql_team_settings.ai_autonomy.execute_commands_denylist,
-                ),
-            },
             link_sharing: TeamLinkSharingSettings {
                 anyone_with_link_sharing_enabled: EnforceableSetting {
                     value: gql_team_settings
@@ -1104,12 +844,6 @@ impl From<GqlTeamSettings> for TeamSettings {
                         .is_enforced_by_workspace,
                 },
             },
-            sandboxed_agent: TeamSandboxedAgentSettings {
-                execute_commands_denylist: split_string_list(
-                    gql_team_settings.sandboxed_agent.execute_commands_denylist,
-                ),
-            },
-            llm_settings: gql_team_settings.llm_settings.into(),
             telemetry_settings: TelemetrySettings {
                 force_enabled: gql_team_settings.telemetry_settings.force_enabled,
             },
@@ -1140,7 +874,6 @@ impl From<GqlTeamSettings> for TeamSettings {
                 .ambient_agent_settings
                 .as_ref()
                 .and_then(|s| s.default_host_slug.clone()),
-            team_byo: gql_team_settings.team_byo.map(From::from),
         }
     }
 }
@@ -1156,7 +889,6 @@ impl From<GqlTeamSettings> for TeamSettings {
 pub(crate) fn team_settings_from_gql(team_settings: GqlTeamSettings) -> TeamSettings {
     team_settings.into()
 }
-
 
 pub(crate) fn team_pending_email_invites_from_gql(
     workspace_pending_email_invites: &[GqlEmailInvite],
@@ -1201,7 +933,6 @@ impl Team {
             // Team-effective settings come from the team payload, not from a
             // clone of the workspace settings.
             settings: team_settings_from_gql(gql_team.settings),
-            
             is_eligible_for_discovery: gql_workspace.is_eligible_for_discovery,
             has_billing_history: gql_workspace.has_billing_history,
             visibility: gql_team.visibility.into(),
@@ -1244,7 +975,6 @@ impl From<GqlWorkspace> for Workspace {
                 .map(convert_billing_cycle_usage),
             has_billing_history: gql_workspace.has_billing_history,
             settings: gql_workspace.settings.clone().into(),
-            
             invite_link_domain_restrictions: gql_workspace
                 .invite_link_domain_restrictions
                 .clone()
@@ -1267,60 +997,6 @@ impl From<GqlWorkspace> for Workspace {
             total_requests_used_since_last_refresh: gql_workspace
                 .total_requests_used_since_last_refresh,
         }
-    }
-}
-
-/// Converts the `GetWorkspacesMetadataForUser` response into [`WorkspacesMetadataResponse`].
-///
-/// `is_service_account` controls whether [`retain_authenticated_teams`] filters each
-/// workspace's teams down to the caller's own human memberships; see that function's doc
-/// comment for why service accounts must skip it.
-pub fn workspaces_metadata_response_from_gql(
-    gql_user: GqlUser,
-    is_service_account: bool,
-) -> WorkspacesMetadataResponse {
-    let user_uid = UserUid::new(&gql_user.profile.uid);
-
-    let workspaces: Vec<Workspace> = gql_user
-        .workspaces
-        .clone()
-        .into_iter()
-        .filter(|gql_workspace| {
-            // TODO(skambashi): REV-717: Clean up this code once every user always has
-            // a workspace, and the server no longer returns a placeholder workspace.
-            gql_workspace.uid != PLACEHOLDER_WORKSPACE_UID.into()
-        })
-        .map(|gql_workspace| {
-            let mut workspace = gql_workspace.into();
-            retain_authenticated_teams(&mut workspace, user_uid, is_service_account);
-            workspace
-        })
-        .collect();
-
-    let joinable_teams = gql_user
-        .discoverable_teams
-        .clone()
-        .into_iter()
-        .map(|gql_joinable_team| gql_joinable_team.into())
-        .collect();
-
-    let user_tier = gql_user
-        .billing_metadata
-        .map(|billing_metadata| UserTier {
-            purchase_policy: billing_metadata
-                .tier
-                .purchase_add_on_credits_policy
-                .map(Into::into),
-            charge_unit: billing_metadata.tier.charge_unit.into(),
-        })
-        .unwrap_or_default();
-
-    // TODO(skambashi) refactor to return back workspaces, and not teams
-    WorkspacesMetadataResponse {
-        workspaces,
-        joinable_teams,
-        
-        user_tier,
     }
 }
 

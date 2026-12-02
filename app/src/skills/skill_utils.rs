@@ -1,23 +1,16 @@
 //! Utility functions for working with skills.
 
+use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
-use ai::skills::{
-    ParsedSkill, SkillPathOrigin, SkillProvider, provider_parent_directory_for_skills_root,
-    provider_rank,
-};
+use ai::skills::{ParsedSkill, provider_rank};
 use lazy_static::lazy_static;
 use siphasher::sip::SipHasher;
 use warp_core::ui::Icon;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
-use warpui::prelude::MouseStateHandle;
-use warpui::{AppContext, Element, EventContext, SingletonEntity};
 
-use super::{SkillDescriptor, SkillManager};
+use super::SkillDescriptor;
 
 lazy_static! {
     static ref CONTENT_HASHER: SipHasher = SipHasher::new_with_keys(0, 0);
@@ -107,26 +100,10 @@ pub(crate) fn unique_skills(
     deduplicator.into_descriptors()
 }
 
-
 /// Returns a branded icon override for well-known skill names.
 pub fn icon_override_for_skill_name(name: &str) -> Option<Icon> {
     match name {
         "stripe-projects-cli" => Some(Icon::StripeLogo),
         _ => None,
     }
-}
-
-pub fn skill_path_from_location(location: &LocalOrRemotePath) -> Option<LocalOrRemotePath> {
-    let mut current = Some(location.clone());
-    while let Some(candidate_skill_dir) = current {
-        if candidate_skill_dir
-            .parent()
-            .and_then(|provider_dir| provider_parent_directory_for_skills_root(&provider_dir))
-            .is_some()
-        {
-            return Some(candidate_skill_dir.join("SKILL.md"));
-        }
-        current = candidate_skill_dir.parent();
-    }
-    None
 }

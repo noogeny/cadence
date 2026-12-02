@@ -3,10 +3,9 @@ use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use local_agent_cockpit::{
-    BlockedReason, CliAgentRegistry, CliAgentSpec, CockpitFilter, CockpitProjectGroup,
-    CockpitSession, CockpitSessionStatus, CockpitStore, CockpitSummary, DetectedOutputState,
-    SubagentInfo, WorktreeInfo, classify_output_lines, discover_common_repo_root,
-    discover_repo_root, list_worktrees,
+    BlockedReason, CliAgentRegistry, CliAgentSpec, CockpitSession, CockpitSessionStatus,
+    CockpitStore, DetectedOutputState, SubagentInfo, WorktreeInfo, classify_output_lines,
+    discover_common_repo_root, discover_repo_root, list_worktrees,
 };
 use warpui::{Entity, EntityId, ModelContext, SingletonEntity};
 
@@ -105,43 +104,8 @@ impl LocalCockpitModel {
         &self.registry
     }
 
-    pub fn ordered_agents(&self) -> Vec<&CliAgentSpec> {
-        self.registry.ordered_for_launcher()
-    }
-
     pub fn installed_agents(&self) -> Vec<&CliAgentSpec> {
         self.registry.installed()
-    }
-
-    pub fn all_agents(&self) -> &[CliAgentSpec] {
-        self.registry.all()
-    }
-
-    pub fn summary(&self) -> CockpitSummary {
-        self.store.summary()
-    }
-
-    pub fn sorted_sessions(&self, filter: CockpitFilter, search: &str) -> Vec<&CockpitSession> {
-        self.store.filtered_sessions(filter, None, None, search)
-    }
-
-    pub fn grouped_sessions(
-        &self,
-        filter: CockpitFilter,
-        search: &str,
-    ) -> Vec<CockpitProjectGroup<'_>> {
-        self.store.grouped_sessions(filter, None, None, search)
-    }
-
-    /// True while any parent session or child subagent is actively Working or Needs Attention,
-    /// allowing the cockpit UI to run its lightweight status animation timer only when needed.
-    pub fn has_active_animations(&self) -> bool {
-        let summary = self.store.summary();
-        summary.working > 0 || summary.needs_attention > 0 || summary.active_subagents > 0
-    }
-
-    pub fn active_terminal_view_id(&self) -> Option<EntityId> {
-        self.active_terminal_view_id
     }
 
     /// Returns the live working directory string for a given terminal view from workspace tab state.
@@ -281,26 +245,6 @@ impl LocalCockpitModel {
         self.apply_worktree_metadata(&mut cockpit_session);
         self.terminal_ids.insert(session_key, tab.terminal_view_id);
         self.store.upsert(cockpit_session);
-    }
-
-    pub fn active_repo_root(&self) -> Option<&Path> {
-        self.active_repo_root.as_deref()
-    }
-
-    pub fn active_worktrees(&self) -> &[WorktreeInfo] {
-        &self.active_worktrees
-    }
-
-    pub fn is_refreshing_worktrees(&self) -> bool {
-        self.is_refreshing_worktrees
-    }
-
-    pub fn worktree_error(&self) -> Option<&str> {
-        self.worktree_error.as_deref()
-    }
-
-    pub fn terminal_id_for_session(&self, session_id: &str) -> Option<EntityId> {
-        self.terminal_ids.get(session_id).copied()
     }
 
     /// Returns the next blocked/failed session's terminal view ID in round-robin order.
@@ -737,7 +681,6 @@ fn map_cli_status(status: &CLIAgentSessionStatus) -> CockpitSessionStatus {
     match status {
         CLIAgentSessionStatus::InProgress => CockpitSessionStatus::Working,
         CLIAgentSessionStatus::Success => CockpitSessionStatus::Done,
-        CLIAgentSessionStatus::Cancelled => CockpitSessionStatus::Cancelled,
         CLIAgentSessionStatus::Failed { message, .. } => CockpitSessionStatus::Failed {
             message: message.clone(),
         },

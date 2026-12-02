@@ -2,7 +2,6 @@ use ai::skills::SkillReference;
 use warpui::elements::ChildView;
 use warpui::{Element, Entity, EntityId, ModelHandle, View, ViewContext, ViewHandle};
 
-
 use crate::search::data_source::Query;
 use crate::search::mixer::{SearchMixer, SearchMixerEvent};
 use crate::terminal::input::buffer_model::{InputBufferModel, InputBufferUpdateEvent};
@@ -14,7 +13,6 @@ use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
 use crate::terminal::model::session::active_session::ActiveSession;
-
 
 #[derive(Debug, Clone)]
 pub enum InlineSkillSelectorEvent {
@@ -33,10 +31,6 @@ pub struct InlineSkillSelectorView {
 }
 
 impl InlineSkillSelectorView {
-
-
-
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         suggestions_mode_model: ModelHandle<InputSuggestionsModeModel>,
         input_buffer_model: &ModelHandle<InputBufferModel>,
@@ -45,12 +39,8 @@ impl InlineSkillSelectorView {
         terminal_view_id: EntityId,
         ctx: &mut ViewContext<Self>,
     ) -> Self {
-        let data_source = ctx.add_model(|ctx| {
-            SkillSelectorDataSource::new(
-                active_session,
-                terminal_view_id,                ctx,
-            )
-        });
+        let data_source = ctx
+            .add_model(|ctx| SkillSelectorDataSource::new(active_session, terminal_view_id, ctx));
 
         let mixer = ctx.add_model(|_| {
             let mut mixer = SearchMixer::<AcceptSkill>::new();
@@ -134,6 +124,7 @@ impl InlineSkillSelectorView {
             input_buffer_model: input_buffer_model.clone(),
         }
     }
+
     /// Sets whether bundled skills are included in results.
     /// Should be called before opening the menu.
     pub fn set_include_bundled(&self, include_bundled: bool, ctx: &mut ViewContext<Self>) {

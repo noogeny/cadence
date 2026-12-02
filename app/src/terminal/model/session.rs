@@ -210,9 +210,6 @@ impl Sessions {
                 | RemoteServerManagerEvent::RepoMetadataSnapshot { .. }
                 | RemoteServerManagerEvent::RepoMetadataUpdated { .. }
                 | RemoteServerManagerEvent::RepoMetadataDirectoryLoaded { .. }
-                | RemoteServerManagerEvent::CodebaseIndexStatusesSnapshot { .. }
-                | RemoteServerManagerEvent::CodebaseIndexStatusUpdated { .. }
-                | RemoteServerManagerEvent::CodebaseIndexMutationFailed { .. }
                 | RemoteServerManagerEvent::BinaryCheckComplete { .. }
                 | RemoteServerManagerEvent::BinaryInstallComplete { .. }
                 | RemoteServerManagerEvent::ClientRequestFailed { .. }
@@ -224,7 +221,6 @@ impl Sessions {
                 | RemoteServerManagerEvent::CommitChainResponse { .. }
                 | RemoteServerManagerEvent::GitPushResponse { .. }
                 | RemoteServerManagerEvent::CreatePrResponse { .. }
-                | RemoteServerManagerEvent::GenerateCommitMessageResponse { .. }
                 | RemoteServerManagerEvent::GetCommittedBranchFilesResponse { .. }
                 | RemoteServerManagerEvent::GitStatusPushReceived { .. }
                 | RemoteServerManagerEvent::GitHubPrInfoPushReceived { .. }
@@ -351,13 +347,9 @@ impl Sessions {
         session_info: SessionInfo,
         spawning_command: String,
         restored_block_commands: Vec<HistoryEntry>,
-        rcfiles_duration_seconds: Option<f64>,
         ctx: &mut ModelContext<Self>,
     ) {
         // Remove the session from the list of pending sessions.
-        let pending_session_start_time = self
-            .pending_session_start_times
-            .remove(&session_info.session_id);
 
         let session_id = session_info.session_id;
 
@@ -412,19 +404,6 @@ impl Sessions {
         {
             session.set_remote_host_id(Some(host_id.clone()));
         }
-
-        let bootstrap_duration_seconds =
-            pending_session_start_time.map(|start| start.elapsed().as_secs_f64());
-        let warp_attributed_bootstrap_duration_seconds =
-            match (bootstrap_duration_seconds, rcfiles_duration_seconds) {
-                (Some(total), Some(rcfiles)) => Some(total - rcfiles),
-                _ => None,
-            };
-        let was_triggered_by_rc_file = session
-            .subshell_info()
-            .clone()
-            .map(|info| info.was_triggered_by_rc_file_snippet)
-            .unwrap_or(false);
 
         History::handle(ctx).update(ctx, |history, ctx| {
             let session_id = session.id();

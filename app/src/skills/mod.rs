@@ -1,10 +1,5 @@
-use std::path::{Path, PathBuf};
-
-use ai::skills::SkillPathOrigin;
-use warp_util::local_or_remote_path::LocalOrRemotePath;
-
 mod telemetry;
-pub use telemetry::{SkillOpenOrigin, SkillTelemetryEvent};
+pub use telemetry::SkillOpenOrigin;
 
 cfg_if::cfg_if! {
     if #[cfg(not(feature = "local_fs"))] {
@@ -13,66 +8,18 @@ cfg_if::cfg_if! {
     }
 }
 
-pub use ai::skills::SkillReference;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub enum SkillManagerEvent {
     SkillsChanged { home_skills_changed: bool },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum ActiveSkillLookupError {
-    #[error("Bundled skills are not available on this remote session")]
-    BundledSkillsUnavailable,
-    #[error("Skill not found: {reference}")]
-    NotFound { reference: SkillReference },
-}
-
-impl ActiveSkillLookupError {
-    pub(crate) fn for_reference(reference: &SkillReference, path_origin: &SkillPathOrigin) -> Self {
-        if matches!(path_origin, SkillPathOrigin::Unavailable)
-            && matches!(reference, SkillReference::BundledSkillId(_))
-        {
-            Self::BundledSkillsUnavailable
-        } else {
-            Self::NotFound {
-                reference: reference.clone(),
-            }
-        }
-    }
-}
-
 pub use ai::skills::SkillDescriptor;
 
 mod skill_utils;
-pub use skill_utils::{icon_override_for_skill_name, skill_path_from_location};
-pub trait SkillPathQuery {
-    fn to_skill_location(&self) -> LocalOrRemotePath;
-}
-
-impl SkillPathQuery for LocalOrRemotePath {
-    fn to_skill_location(&self) -> LocalOrRemotePath {
-        self.clone()
-    }
-}
-
-impl SkillPathQuery for Path {
-    fn to_skill_location(&self) -> LocalOrRemotePath {
-        LocalOrRemotePath::Local(self.to_path_buf())
-    }
-}
-
-impl SkillPathQuery for PathBuf {
-    fn to_skill_location(&self) -> LocalOrRemotePath {
-        LocalOrRemotePath::Local(self.clone())
-    }
-}
 
 #[cfg(not(target_family = "wasm"))]
 mod resolve_skill_spec;
-#[cfg(not(target_family = "wasm"))]
-pub use resolve_skill_spec::resolve_skill_spec;
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {

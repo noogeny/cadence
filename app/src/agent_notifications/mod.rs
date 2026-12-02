@@ -9,7 +9,3 @@ pub(crate) use item::{
     NotificationOrigin, NotificationSourceAgent,
 };
 pub(crate) use model::{AgentManagementEvent, AgentNotificationsModel};
-
-pub fn init(app: &mut warpui::AppContext) {
-    view::NotificationMailboxView::init(app);
-}

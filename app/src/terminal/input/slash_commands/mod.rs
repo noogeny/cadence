@@ -7,51 +7,33 @@ pub(super) mod view;
 use std::path::PathBuf;
 
 use ai::skills::SkillReference;
+
 pub use data_source::*;
 pub use mixer::{SlashCommandMixer, build_slash_command_mixer, slash_command_query};
 pub use view::{CloseReason, InlineSlashCommandView, SlashCommandsEvent};
-#[cfg(not(target_family = "wasm"))]
-use warp_cli::agent::Harness;
 use warp_core::features::FeatureFlag;
-use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::AnsiColorIdentifier;
-use warp_errors::report_error;
 #[cfg(feature = "local_fs")]
 use warp_util::path::{CleanPathResult, LineAndColumnArg, expand_session_home};
-use warpui::clipboard::ClipboardContent;
 use warpui::{AppContext, SingletonEntity, ViewContext};
 
-
-
-
-
-
-
-
 use crate::code_review::telemetry_event::CodeReviewPaneEntrypoint;
-#[cfg(not(target_family = "wasm"))]
-use crate::search::slash_command_menu::static_commands::commands;
+use crate::search::slash_command_menu::static_commands::SlashCommandKind;
 use crate::search::slash_command_menu::static_commands::commands::COMMAND_REGISTRY;
-use crate::search::slash_command_menu::static_commands::{Availability, SlashCommandKind};
 use crate::search::slash_command_menu::{SlashCommandId, StaticCommand};
-use crate::settings::AISettings;
 use crate::tab::SelectedTabColor;
 use crate::terminal::input::decorations::InputBackgroundJobOptions;
 use crate::terminal::input::inline_menu::{InlineMenuAction, InlineMenuType};
-use crate::terminal::input::message_bar::Message;
-
 use crate::terminal::input::slash_command_model::{
     SlashCommandEntryState, UpdatedSlashCommandModel,
 };
-use crate::terminal::input::{
-    CompletionsTrigger, Event, Input, InputAction, InputSuggestionsMode, UserQueryMenuAction,
-};
+use crate::terminal::input::{CompletionsTrigger, Event, Input, InputSuggestionsMode};
 #[cfg(feature = "local_fs")]
 use crate::terminal::model::session::Session;
-use crate::terminal::view::{TerminalAction};
+use crate::terminal::view::TerminalAction;
 use crate::ui_components::color_dot;
 use crate::view_components::DismissibleToast;
-use crate::workspace::{ForkedConversationDestination, ToastStack, WorkspaceAction};
+use crate::workspace::{ToastStack, WorkspaceAction};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AcceptSlashCommandOrSavedPrompt {
@@ -104,62 +86,6 @@ pub fn should_close_slash_command_menu_for_exact_match(
     result_count < 2 || argument_started
 }
 
-/// Records a static slash command accepted from either the GUI or TUI surface.
-pub fn record_static_slash_command_accepted(
-    command_name: &str,
-    is_in_agent_view: bool,
-    ctx: &mut AppContext,
-) {
-}
-
-/// Records an input auto-detection setting toggle triggered from a TUI slash
-/// command (`/natural-language-detection`).
-///
-/// Mirrors the `SettingsPage` and `Banner` origins used by the GUI toggle paths,
-/// but reports the toggle as originating from a TUI slash command.
-pub fn record_autodetection_toggle_from_slash_command(
-    is_autodetection_enabled: bool,
-    ctx: &mut AppContext,
-) {
-}
-
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub enum SlashCommandTrigger {
-    Input { cmd_or_ctrl_enter: bool },
-    Keybinding,
-}
-
-impl SlashCommandTrigger {
-    fn cmd_or_ctrl_enter() -> Self {
-        Self::Input {
-            cmd_or_ctrl_enter: true,
-        }
-    }
-
-    pub fn input() -> Self {
-        Self::Input {
-            cmd_or_ctrl_enter: false,
-        }
-    }
-
-    pub(super) fn keybinding() -> Self {
-        Self::Keybinding
-    }
-
-    pub fn is_keybinding(&self) -> bool {
-        matches!(self, Self::Keybinding)
-    }
-
-    fn is_cmd_or_ctrl_enter(&self) -> bool {
-        matches!(
-            self,
-            Self::Input {
-                cmd_or_ctrl_enter: true
-            }
-        )
-    }
-}
-
 #[cfg(feature = "local_fs")]
 fn open_file_command_path(
     session: &Session,
@@ -192,10 +118,7 @@ fn open_file_command_path(
 
 impl Input {
     fn is_slash_command_available(&self, command: &StaticCommand, ctx: &AppContext) -> bool {
-        let slash_command_data_source = {
-            &self.slash_command_data_source
-        };
-        slash_command_data_source
+        self.slash_command_data_source
             .as_ref(ctx)
             .command_is_active(command, ctx)
     }
@@ -203,7 +126,6 @@ impl Input {
     pub(super) fn select_slash_command(
         &mut self,
         command: &StaticCommand,
-        trigger: SlashCommandTrigger,
         ctx: &mut ViewContext<Self>,
     ) {
         if !self.is_slash_command_available(command, ctx) {
@@ -211,8 +133,6 @@ impl Input {
         }
         match slash_command_selection_behavior(command) {
             SlashCommandSelectionBehavior::Execute => {
-                // TODO (zachbai): this is a hack for Oz launch. Caller
-                // should probably be invoking `execute_slash_command` in this case.
                 let argument = if command
                     .argument
                     .as_ref()
@@ -224,12 +144,7 @@ impl Input {
                 } else {
                     None
                 };
-                self.execute_slash_command(
-                    command,
-                    argument.as_ref(),
-                    trigger,
-                    ctx,
-                );
+                self.execute_slash_command(&command, argument.as_ref(), ctx);
             }
             SlashCommandSelectionBehavior::InsertCommandText(text) => {
                 self.editor.update(ctx, |editor, ctx| {
@@ -290,11 +205,6 @@ impl Input {
                     self.close_slash_commands_menu(ctx);
                 }
 
-                if detected_command.command.auto_enter_ai_mode
-                    || !FeatureFlag::AgentView.is_enabled()
-                {
-                }
-
                 if detected_command.command.kind == SlashCommandKind::Edit
                     && detected_command
                         .argument
@@ -317,7 +227,6 @@ impl Input {
                 {
                     self.close_slash_commands_menu(ctx);
                 }
-
             }
         }
     }
@@ -340,20 +249,11 @@ impl Input {
                 });
                 ctx.notify();
             }
-            SlashCommandsEvent::SelectedStaticCommand {
-                id,
-                cmd_or_ctrl_enter,
-            } => {
+            SlashCommandsEvent::SelectedStaticCommand { id, .. } => {
                 let Some(command) = COMMAND_REGISTRY.get_command(id) else {
                     return;
                 };
-                self.select_slash_command(
-                    command,
-                    SlashCommandTrigger::Input {
-                        cmd_or_ctrl_enter: *cmd_or_ctrl_enter,
-                    },
-                    ctx,
-                );
+                self.select_slash_command(command, ctx);
             }
             SlashCommandsEvent::SelectedSkill { name, reference: _ } => {
                 // Insert /{skill-name} into the buffer
@@ -368,12 +268,10 @@ impl Input {
     /// Executes the given `command` with `argument`, if any.
     ///
     /// Returns `true` if execution was 'handled' (whether or not it resulted in success or failure).
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn execute_slash_command(
         &mut self,
         command: &StaticCommand,
         argument: Option<&String>,
-        trigger: SlashCommandTrigger,
         ctx: &mut ViewContext<Self>,
     ) -> bool {
         fn show_error_toast(message: String, ctx: &mut ViewContext<Input>) {
@@ -383,7 +281,6 @@ impl Input {
             });
         }
 
-        // Handle the slash command action based on its kind
         match command.kind {
             SlashCommandKind::RenameTab => {
                 let Some(name) = argument
@@ -537,6 +434,9 @@ impl Input {
                 }
                 ctx.dispatch_typed_action(&WorkspaceAction::ViewLatestChangelog);
             }
+            SlashCommandKind::Feedback => {
+                ctx.dispatch_typed_action(&WorkspaceAction::SendFeedback);
+            }
             SlashCommandKind::OpenCodeReview => {
                 ctx.dispatch_typed_action(&TerminalAction::ToggleCodeReviewPane {
                     entrypoint: CodeReviewPaneEntrypoint::SlashCommand,
@@ -559,23 +459,32 @@ impl Input {
                 if !FeatureFlag::ListSkills.is_enabled() {
                     return false;
                 }
-                
                 // Open the skill selector menu for invocation - skill command will be inserted into buffer
                 self.open_invoke_skill_selector(ctx);
             }
-            SlashCommandKind::OpenRepo => {
-                if !FeatureFlag::InlineRepoMenu.is_enabled() {
-                    return false;
-                }
-                self.open_repos_menu(ctx);
+            SlashCommandKind::Statusline
+            | SlashCommandKind::ResetStatusline
+            | SlashCommandKind::Upgrade
+            | SlashCommandKind::ManageBilling
+            | SlashCommandKind::ViewLogs
+            | SlashCommandKind::Theme
+            | SlashCommandKind::VimMode
+            | SlashCommandKind::Exit
+            | SlashCommandKind::Logout
+            | SlashCommandKind::Team
+            | SlashCommandKind::Status => {
+                debug_assert!(
+                    false,
+                    "Attempted to execute TUI-only slash command in the GUI: {}",
+                    command.name
+                );
+                return false;
             }
         }
 
         self.editor.update(ctx, |editor, ctx| {
             editor.clear_buffer(ctx);
         });
-
-        record_static_slash_command_accepted(command.name, false, ctx);
         true
     }
 
@@ -591,11 +500,9 @@ impl Input {
             self.suggestions_mode_model.as_ref(ctx).mode(),
             InputSuggestionsMode::SlashCommands
         ) {
-            {
-                self.inline_slash_commands_view.update(ctx, |view, ctx| {
-                    view.accept_selected_item(true, ctx);
-                });
-            }
+            self.inline_slash_commands_view.update(ctx, |view, ctx| {
+                view.accept_selected_item(true, ctx);
+            });
             return true;
         }
 
@@ -607,21 +514,13 @@ impl Input {
                 if !self.is_slash_command_available(&command, ctx) {
                     return false;
                 }
-                self.execute_slash_command(
-                    &command,
-                    argument.as_ref(),
-                    SlashCommandTrigger::cmd_or_ctrl_enter(),
-                    ctx,
-                )
+                self.execute_slash_command(&command, argument.as_ref(), ctx)
             }
-            
             SlashCommandEntryState::SkillCommand(_)
             | SlashCommandEntryState::None
             | SlashCommandEntryState::Composing { .. } => false,
         }
     }
-
-
 
     /// Executes a slash command on `enter` keypress.
     ///
@@ -642,11 +541,9 @@ impl Input {
             self.suggestions_mode_model.as_ref(ctx).mode(),
             InputSuggestionsMode::SlashCommands
         ) {
-            {
-                self.inline_slash_commands_view.update(ctx, |view, ctx| {
-                    view.accept_selected_item(false, ctx);
-                });
-            }
+            self.inline_slash_commands_view.update(ctx, |view, ctx| {
+                view.accept_selected_item(false, ctx);
+            });
             return true;
         }
 
@@ -657,24 +554,11 @@ impl Input {
                 if !self.is_slash_command_available(&command, ctx) {
                     return false;
                 }
-                self.execute_slash_command(
-                    &command,
-                    argument.as_ref(),
-                    SlashCommandTrigger::input(),
-                    ctx,
-                )
+                self.execute_slash_command(&command, argument.as_ref(), ctx)
             }
-            
             SlashCommandEntryState::SkillCommand(_)
             | SlashCommandEntryState::None
             | SlashCommandEntryState::Composing { .. } => false,
         }
     }
-
-
 }
-
-
-
-
-

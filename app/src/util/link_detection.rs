@@ -2,20 +2,9 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use string_offset::ByteOffset;
-use urlocator::{UrlLocation, UrlLocator};
-use warpui::Action;
-use warpui::elements::{MouseStateHandle, PartialClickableElement};
-use warpui::platform::Cursor;
-use warpui::text::char_slice;
-
-
-
 
 use crate::terminal::ShellLaunchData;
-use crate::terminal::links::should_directly_open_link;
-use crate::terminal::model::grid::grid_handler::{
-    is_file_link_separator, is_url_link_separator, trim_url_trailing_chars,
-};
+use crate::terminal::model::grid::grid_handler::is_file_link_separator;
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {
@@ -26,78 +15,13 @@ cfg_if::cfg_if! {
     }
 }
 
-pub const RICH_CONTENT_LINK_FIRST_CHAR_POSITION_ID: &str =
-    "ai_block:rich_content_link_first_char_position";
-
-
-
-
 #[derive(Clone, Debug)]
 pub(crate) enum DetectedLinkType {
-    Url(String),
     #[cfg(feature = "local_fs")]
     FilePath {
         absolute_path: PathBuf,
         line_and_column_num: Option<warp_util::path::LineAndColumnArg>,
     },
-}
-
-
-
-
-
-/// Returns the char ranges of detected URLs in the given text.
-fn detect_urls(text: &str) -> Vec<Range<usize>> {
-    fn push_url_range(
-        url_ranges: &mut Vec<Range<usize>>,
-        text: &str,
-        start: Option<usize>,
-        end: Option<usize>,
-    ) {
-        let Some((start, mut end)) = start.zip(end) else {
-            return;
-        };
-
-        let slice: String = text.chars().skip(start).take(end - start).collect();
-        let trimmed = trim_url_trailing_chars(&slice);
-        end = end.saturating_sub(trimmed);
-
-        if start < end {
-            url_ranges.push(start..end);
-        }
-    }
-
-    let mut locator = UrlLocator::new();
-    let mut url_ranges = vec![];
-    let (mut start, mut end) = (None, None);
-    for (i, c) in text.chars().enumerate() {
-        if is_url_link_separator(c) {
-            push_url_range(&mut url_ranges, text, start, end);
-            start = None;
-            end = None;
-            locator = UrlLocator::new();
-            continue;
-        }
-
-        // Reference to https://docs.rs/urlocator/latest/urlocator/#example-url-boundaries
-        // We know we have fully parsed an url when the locator advances from the `UrlLocation::Url`
-        // to the `UrlLocation::Reset` stage.
-        match locator.advance(c) {
-            UrlLocation::Url(length, end_offset) => {
-                end = Some(1 + i - end_offset as usize);
-                start = Some(end.unwrap() - length as usize);
-            }
-            UrlLocation::Reset => {
-                push_url_range(&mut url_ranges, text, start, end);
-                start = None;
-                end = None;
-            }
-            _ => (),
-        }
-    }
-    // If the last character completes a valid URL, add it.
-    push_url_range(&mut url_ranges, text, start, end);
-    url_ranges
 }
 
 #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
@@ -279,18 +203,17 @@ pub(crate) fn detect_file_paths(
                 // Check for line ranges after this file path and add them as separate clickable links
                 if let Some(line_ranges) = detect_line_ranges_after_file_path(text, byte_end) {
                     // Extract the base file path from the existing path_type
-                    if let DetectedLinkType::FilePath { absolute_path, .. } = &path_type {
-                        for (line_number, char_range) in line_ranges {
-                            // Create a new DetectedLinkType with the same file path but with the line number
-                            let line_range_link = DetectedLinkType::FilePath {
-                                absolute_path: absolute_path.clone(),
-                                line_and_column_num: Some(warp_util::path::LineAndColumnArg {
-                                    line_num: line_number as usize,
-                                    column_num: None,
-                                }),
-                            };
-                            file_paths.insert(char_range, line_range_link);
-                        }
+                    let DetectedLinkType::FilePath { absolute_path, .. } = &path_type;
+                    for (line_number, char_range) in line_ranges {
+                        // Create a new DetectedLinkType with the same file path but with the line number
+                        let line_range_link = DetectedLinkType::FilePath {
+                            absolute_path: absolute_path.clone(),
+                            line_and_column_num: Some(warp_util::path::LineAndColumnArg {
+                                line_num: line_number as usize,
+                                column_num: None,
+                            }),
+                        };
+                        file_paths.insert(char_range, line_range_link);
                     }
                 }
 
@@ -430,13 +353,6 @@ fn detect_line_ranges_after_file_path(
 
     (!detected_ranges.is_empty()).then_some(detected_ranges)
 }
-
-
-
-
-
-
-
 
 #[cfg(test)]
 #[path = "link_detection_tests.rs"]

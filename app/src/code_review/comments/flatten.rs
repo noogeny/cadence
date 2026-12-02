@@ -72,8 +72,7 @@ fn attach_pending_imported_thread(
         content: format_review_comment_thread(&thread),
         target,
         last_update_time,
-        
-        
+        head: None,
         outdated: false,
         origin,
     }

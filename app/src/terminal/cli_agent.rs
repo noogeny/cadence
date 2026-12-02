@@ -20,8 +20,8 @@ use warp_util::path::EscapeChar;
 use warpui::{AppContext, SingletonEntity};
 
 use crate::code::editor::line::EditorLineLocation;
-use crate::code_review::context::{AgentReviewCommentBatch, DiffSetHunk};
-use crate::code_review::comments::AttachedReviewCommentTarget;
+use crate::code_review::comments::{AgentReviewCommentBatch, AttachedReviewCommentTarget};
+use crate::code_review::context::DiffSetHunk;
 use crate::ui_components::icons::Icon;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
@@ -30,14 +30,6 @@ use crate::workspaces::user_workspaces::UserWorkspaces;
 const UBER_TEAM_UID: &str = "BdVbYjy9LRZcZrYBemSfAF";
 
 /// Gemini brand blue color
-/// Claude/Anthropic brand color (#D97757).
-pub(crate) const CLAUDE_ORANGE: ColorU = ColorU {
-    r: 0xD9,
-    g: 0x77,
-    b: 0x57,
-    a: 0xFF,
-};
-
 pub(crate) const GEMINI_BLUE: ColorU = ColorU {
     r: 66,
     g: 133,
@@ -407,15 +399,10 @@ impl CLIAgent {
         )
     }
 
-    /// Whether Warp should show its CLI-agent footer for this agent.
-    pub(crate) fn supports_cli_agent_footer(&self) -> bool {
-        !matches!(self, CLIAgent::WarpTui)
-    }
-
     /// Returns the brand color for this CLI agent, or `None` for unknown/custom agents.
     pub fn brand_color(&self) -> Option<ColorU> {
         match self {
-            CLIAgent::Claude => Some(CLAUDE_ORANGE),
+            CLIAgent::Claude => Some(warp_core::ui::color::CLAUDE_ORANGE),
             CLIAgent::Gemini => Some(GEMINI_BLUE),
             CLIAgent::Codex => Some(OPENAI_COLOR),
             CLIAgent::Amp => Some(AMP_COLOR),

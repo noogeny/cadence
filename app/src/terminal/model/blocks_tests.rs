@@ -6,7 +6,7 @@ use warpui::elements::DEFAULT_UI_LINE_HEIGHT_RATIO;
 use warpui::units::IntoLines;
 
 use super::*;
-
+use crate::ai::agent::AIAgentActionId;
 use crate::settings::TerminalSpacing;
 use crate::terminal::event::Event;
 use crate::terminal::model::ansi::Handler;
@@ -1332,8 +1332,6 @@ fn test_gap_after_banner() {
         last_size: *block_list.size(),
         new_size: SizeInfo::new_without_font_metrics(5, 5),
         new_gap_height: Some(5.0.into_lines()),
-        natural_rows: 5,
-        natural_cols: 5,
     };
     block_list.resize(&size_update, true);
 

@@ -2,7 +2,6 @@
 use warpui::ModelHandle;
 
 use crate::terminal::find::TerminalFindModel;
-use crate::terminal::model::block::SerializedBlockListItem;
 cfg_if::cfg_if! {
     if #[cfg(test)] {
         use std::sync::Arc;
@@ -10,8 +9,10 @@ cfg_if::cfg_if! {
         use parking_lot::FairMutex;
         use warpui::{ViewContext};
 
-        use crate::pane_group::TerminalViewResources;
-        use crate::resource_center::TipsCompleted;
+        use crate::{
+            ai::blocklist::SerializedBlockListItem, pane_group::TerminalViewResources,
+            resource_center::TipsCompleted,
+        };
         use crate::terminal::model::session::Sessions;
         use crate::terminal::model_events::ModelEventDispatcher;
         use crate::terminal::view::WARP_PROMPT_HEIGHT_LINES;

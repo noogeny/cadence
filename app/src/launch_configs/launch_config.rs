@@ -248,10 +248,7 @@ impl TryFrom<PaneNodeSnapshot> for PaneTemplateType {
                 | LeafContents::Settings(_)
                 | LeafContents::CodeReview(_)
                 | LeafContents::GetStarted
-                | LeafContents::NetworkLog => {
-                    // TODO: Handle AIDocument in launch config
-                    Err(())
-                }
+                | LeafContents::NetworkLog => Err(()),
             },
         }
     }

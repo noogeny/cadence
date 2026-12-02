@@ -8,11 +8,11 @@
 
 use chrono::Local;
 use ordered_float::OrderedFloat;
-use warpui::{AppContext, Entity, EntityId, ModelHandle, SingletonEntity};
+use warpui::{AppContext, Entity, ModelHandle, SingletonEntity};
 
 use crate::input_suggestions::HistoryInputSuggestion;
 use crate::search::SyncDataSource;
-use crate::search::data_source::{Query, QueryFilter, QueryResult};
+use crate::search::data_source::{Query, QueryResult};
 use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::terminal::history::History;
 use crate::terminal::input::inline_history::search_item::InlineHistoryItem;
@@ -22,16 +22,8 @@ use crate::terminal::input::inline_menu::{
 use crate::terminal::model::session::active_session::ActiveSession;
 
 #[derive(Clone, Debug)]
-pub enum AcceptHistoryItem {
-    Command { command: String },
-}
-
-impl AcceptHistoryItem {
-    pub fn buffer_replacement_text(&self) -> Option<&String> {
-        match self {
-            AcceptHistoryItem::Command { command } => Some(command),
-        }
-    }
+pub struct AcceptHistoryItem {
+    pub command: String,
 }
 
 impl InlineMenuAction for AcceptHistoryItem {
@@ -61,30 +53,25 @@ impl SyncDataSource for InlineHistoryMenuDataSource {
         query: &Query,
         app: &AppContext,
     ) -> Result<Vec<QueryResult<Self::Action>>, DataSourceRunErrorWrapper> {
-        if !(query.filters.is_empty() || query.filters.contains(&QueryFilter::Commands)) {
-            return Ok(Vec::new());
-        }
         let trimmed_query = query.text.trim();
         let prefix_match_len = trimmed_query.len();
         let session_id = self.active_session.as_ref(app).session(app).map(|s| s.id());
 
-        let mut results = Vec::new();
-        for suggestion in History::as_ref(app).up_arrow_suggestions(session_id, app) {
-            let HistoryInputSuggestion::Command { entry } = &suggestion else {
-                continue;
-            };
+        let history = History::handle(app).as_ref(app);
+        let mut results: Vec<QueryResult<AcceptHistoryItem>> = Vec::new();
+        for suggestion in history.up_arrow_suggestions(session_id, app) {
+            let HistoryInputSuggestion::Command { entry } = &suggestion;
             let command = suggestion.normalized_text();
             if !trimmed_query.is_empty() && !command.starts_with(trimmed_query) {
                 continue;
             }
-            let item = InlineHistoryItem::command(
-                command.to_owned(),
-                entry.start_ts.unwrap_or_else(Local::now),
-            )
-            .with_prefix_match_len(prefix_match_len)
-            .with_score(OrderedFloat(results.len() as f64));
-            results.push(QueryResult::from(item));
+            let display_timestamp = entry.start_ts.unwrap_or_else(Local::now);
+            let score = OrderedFloat(results.len() as f64);
+            let search_item = InlineHistoryItem::command(command.to_owned(), display_timestamp)
+                .with_prefix_match_len(prefix_match_len);
+            results.push(QueryResult::from(search_item.with_score(score)));
         }
+
         Ok(results)
     }
 }

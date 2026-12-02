@@ -12,8 +12,8 @@ use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::report_error;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::{
-    AppContext, Entity, EntityId, ModelAsRef, ModelContext, ModelHandle, SingletonEntity,
-    ViewHandle, WeakModelHandle,
+    AppContext, Entity, ModelAsRef, ModelContext, ModelHandle, SingletonEntity, ViewHandle,
+    WeakModelHandle,
 };
 
 use super::context_chip::{
@@ -24,23 +24,19 @@ use super::context_chip::{
 use super::logging::{ChipCommandLogEntry, PromptChipExecutionPhase, PromptChipLogger};
 use super::prompt::Prompt;
 use super::{ChipResult, ChipValue, ContextChipKind, chips_to_string};
-use crate::CLIAgentSessionsModel;
 
 use crate::code_review::git_repo_model::{GitRepoStatusEvent, GitRepoStatusModel};
 use crate::code_review::github_repo_model::{GitHubRepoEvent, GitHubRepoModel};
 use crate::context_chips::display_chip::GitLineChanges;
 use crate::editor::EditorView;
-use crate::features::FeatureFlag;
 use crate::menu::{MenuItem, MenuItemFields};
-use crate::settings::{AISettings, AISettingsChangedEvent, InputSettings, WarpPromptSeparator};
+use crate::settings::{InputSettings, WarpPromptSeparator};
 use crate::terminal::event::BlockType;
 use crate::terminal::model::block::{Block, BlockMetadata};
 use crate::terminal::model::session::{ExecuteCommandOptions, Session, Sessions, SessionsEvent};
 use crate::terminal::model::terminal_model::TerminalModel;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
-use crate::terminal::session_settings::{
-    SessionSettings, SessionSettingsChangedEvent,
-};
+use crate::terminal::session_settings::{SessionSettings, SessionSettingsChangedEvent};
 use crate::terminal::view::{ContextMenuAction, PromptPart, PromptPosition, TerminalAction};
 
 #[cfg(test)]
@@ -161,8 +157,6 @@ pub struct CurrentPrompt {
     prompt_chip_logger: PromptChipLogger,
     update_tx: async_channel::Sender<()>,
 
-    terminal_view_id: Option<EntityId>,
-
     /// When set, branch, branch status, and diff stats are populated from
     /// `GitRepoStatusModel` filesystem events.
     git_repo_status: Option<WeakModelHandle<GitRepoStatusModel>>,
@@ -254,8 +248,6 @@ impl CurrentPrompt {
             latest_context: None,
             prompt_chip_logger: PromptChipLogger::default(),
             update_tx,
-            
-            terminal_view_id: None,
             same_line_prompt_enabled: prompt.as_ref(ctx).same_line_prompt_enabled(),
             separator: prompt.as_ref(ctx).separator(),
             git_repo_status: None,
@@ -269,27 +261,8 @@ impl CurrentPrompt {
     pub fn subscribe_to_input_editor(
         &mut self,
         editor: ViewHandle<EditorView>,
-        terminal_view_id: EntityId,
         ctx: &mut ModelContext<Self>,
     ) {
-        self.terminal_view_id = Some(terminal_view_id);
-
-        ctx.subscribe_to_model(
-            &CLIAgentSessionsModel::handle(ctx),
-            move |me, _, event, ctx| {
-                if event.terminal_view_id() == terminal_view_id {
-                    me.update_states_with_new_context(ctx);
-                }
-            },
-        );
-        ctx.subscribe_to_model(&AISettings::handle(ctx), |me, _, event, ctx| {
-            if matches!(
-                event,
-                AISettingsChangedEvent::ShouldRenderCLIAgentToolbar { .. }
-            ) {
-                me.update_states_with_new_context(ctx);
-            }
-        });
         // A WeakViewHandle is used here to avoid leaking the terminal model
         let weak_editor_handle = editor.downgrade();
         ctx.subscribe_to_view(&editor, move |me, _, _, ctx| {
@@ -320,7 +293,6 @@ impl CurrentPrompt {
 
         self.update_states_with_new_context(ctx);
     }
-
 
     pub fn snapshot(&self) -> HashMap<ContextChipKind, Option<ChipValue>> {
         self.states
@@ -1100,15 +1072,15 @@ impl CurrentPrompt {
             .collect()
     }
 
-    /// Whether the Cadence prompt (and therefore its chips) is displayed.
-    fn active(&self, ctx: &AppContext) -> bool {
+    /// Whether the prompt that renders these chips is visible.
+    fn is_prompt_active(&self, ctx: &AppContext) -> bool {
         !*SessionSettings::as_ref(ctx).honor_ps1
             || InputSettings::as_ref(ctx).is_universal_developer_input_enabled(ctx)
     }
 
     /// Chips whose values we should actively maintain in state.
     fn chips_to_run(&self, ctx: &AppContext) -> Vec<ContextChipKind> {
-        if self.active(ctx) {
+        if self.is_prompt_active(ctx) {
             self.configured_chips(ctx)
         } else {
             Vec::new()
@@ -1184,6 +1156,7 @@ impl CurrentPrompt {
                 session_settings.saved_prompt.same_line_prompt_enabled();
             self.separator = session_settings.saved_prompt.separator();
         }
+
         if let SessionSettingsChangedEvent::GithubPrChipDefaultValidation { .. } = event {
             // Re-resolve the default prompt's chip list (which gates the
             // PR chip on `is_suppressed()`) and re-run chips with the new
@@ -1592,6 +1565,10 @@ impl CurrentPrompt {
         }
     }
 
+    /// Whether or not context chips are active. If this is false, we can skip running them.
+    fn active(&self, ctx: &AppContext) -> bool {
+        self.is_prompt_active(ctx)
+    }
 }
 
 impl Entity for CurrentPrompt {

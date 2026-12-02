@@ -1,5 +1,3 @@
-use crate::skills::SkillDescriptor;
-use crate::skills::SkillManager;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -16,16 +14,10 @@ use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::fonts::FamilyId;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
-
-
-
-
 use crate::search::slash_command_menu::fuzzy_match::SlashCommandFuzzyMatchResult;
 use crate::search::slash_command_menu::static_commands::{Availability, commands};
 use crate::search::slash_command_menu::{SlashCommandId, StaticCommand};
-use crate::settings::{
-    AISettings, AISettingsChangedEvent, PrivacySettings, PrivacySettingsChangedEvent,
-};
+use crate::skills::{SkillDescriptor, SkillManager};
 use crate::terminal::cli_agent_sessions::{
     CLIAgentInputState, CLIAgentSessionsModel, CLIAgentSessionsModelEvent,
 };
@@ -36,9 +28,6 @@ use crate::terminal::input::slash_command_model::{
 use crate::terminal::input::slash_commands::AcceptSlashCommandOrSavedPrompt;
 use crate::terminal::model::session::SessionType;
 use crate::terminal::model::session::active_session::{ActiveSession, ActiveSessionEvent};
-use crate::workspaces::user_workspaces::{
-    TeamContext, TeamContextResolver, UserWorkspaces, UserWorkspacesEvent,
-};
 
 /// Event emitted when the set of active slash commands changes.
 #[derive(Debug, Clone, Copy)]
@@ -60,43 +49,53 @@ fn split_command_and_argument(buffer: &str) -> (&str, Option<&str>) {
         })
 }
 
-/// Command availability gates whose inputs are identical on every surface.
-///
-/// These do not depend on GUI-only concepts such as cloud mode or the agent view;
-/// they are computed once per recompute and shared by both surfaces.
-pub struct CommonCommandGates {
-    is_cli_agent_input: bool,
+/// Subscribe a concrete surface data source to dependencies that affect both GUI and TUI command
+/// availability. The callback remains concrete, so this helper does not require a surface trait.
+pub(super) fn subscribe_to_shared_dependencies<T>(
+    active_session: &ModelHandle<ActiveSession>,
+    terminal_view_id: EntityId,
+    recompute_active_commands: fn(&mut T, &mut ModelContext<T>),
+    ctx: &mut ModelContext<T>,
+) where
+    T: Entity<Event = UpdatedActiveCommands>,
+{
+    ctx.subscribe_to_model(active_session, move |me, _, event, ctx| match event {
+        ActiveSessionEvent::UpdatedPwd | ActiveSessionEvent::Bootstrapped => {
+            recompute_active_commands(me, ctx);
+        }
+    });
+    ctx.subscribe_to_model(
+        &CLIAgentSessionsModel::handle(ctx),
+        move |me, _, event, ctx| {
+            if let CLIAgentSessionsModelEvent::InputSessionChanged {
+                terminal_view_id: event_terminal_view_id,
+                ..
+            } = event
+                && *event_terminal_view_id == terminal_view_id
+            {
+                recompute_active_commands(me, ctx);
+            }
+        },
+    );
 }
 
-
-/// State shared by GUI and TUI slash command data sources.
-///
-/// Surface-neutral behavior is provided by [`SlashCommandDataSource`]. Surface-specific behavior
-/// such as agent view, cloud mode, compact rendering, recomputation, and event emission lives on
-/// the wrapping surface types.
+/// State shared by slash command data sources; behavior lives on [`SlashCommandDataSource`].
 pub struct SlashCommandDataSourceState {
     active_session: ModelHandle<ActiveSession>,
-
     terminal_view_id: EntityId,
     active_commands_by_id: HashMap<SlashCommandId, StaticCommand>,
     active_repo_root: Option<PathBuf>,
-    /// Resolves the team context of the window this data source's terminal surface belongs to,
-    /// minted by that surface at construction. See [`SlashCommandDataSource::team_context`].
-    team_context_resolver: TeamContextResolver,
 }
 impl SlashCommandDataSourceState {
-
     pub(super) fn new(
         active_session: ModelHandle<ActiveSession>,
         terminal_view_id: EntityId,
-        team_context_resolver: TeamContextResolver,
     ) -> Self {
         Self {
             active_session,
             terminal_view_id,
             active_commands_by_id: HashMap::new(),
             active_repo_root: None,
-            team_context_resolver,
         }
     }
 }
@@ -117,12 +116,6 @@ pub trait SlashCommandDataSource {
 
     fn terminal_view_id(&self) -> EntityId {
         self.state().terminal_view_id
-    }
-
-    /// The team context of the window this data source's terminal surface belongs to. Resolved
-    /// on demand so it follows the surface if it is ever moved between windows.
-    fn team_context<'a>(&self, app: &'a AppContext) -> TeamContext<'a> {
-        (self.state().team_context_resolver)(app)
     }
 
     fn active_commands(&self) -> impl Iterator<Item = (&SlashCommandId, &StaticCommand)> {
@@ -219,10 +212,7 @@ pub trait SlashCommandDataSource {
         }
     }
 
-    /// Availability bits derived only from state shared by both surfaces.
-    ///
-    /// Surfaces add their own bits (agent view vs. terminal view, cloud mode, active
-    /// conversation) on top of this baseline.
+    /// Availability bits satisfied by the current session.
     fn base_availability(&self, ctx: &AppContext) -> Availability {
         let mut availability = Availability::empty();
 
@@ -292,27 +282,14 @@ pub trait SlashCommandDataSource {
         false
     }
 
-    /// Whether a command should be shown given the availability set and the shared gates.
-    fn command_passes_common_gates(
-        &self,
-        command: &StaticCommand,
-        availability: Availability,
-        gates: &CommonCommandGates,
-    ) -> bool {
-        if !command.is_active(availability) {
+    /// Whether a command should be shown in the current session.
+    fn command_passes_common_gates(&self, command: &StaticCommand, ctx: &AppContext) -> bool {
+        if !command.is_active(self.base_availability(ctx)) {
             return false;
         }
         // When CLI agent input is open, restrict to the explicit allowlist.
-        if gates.is_cli_agent_input && !CLI_AGENT_INPUT_ALLOWED_COMMANDS.contains(&command.name) {
-            return false;
-        }
-        true
-    }
-
-    fn common_command_gates(&self, ctx: &AppContext) -> CommonCommandGates {
-        CommonCommandGates {
-            is_cli_agent_input: self.is_cli_agent_input_open(ctx),
-        }
+        !self.is_cli_agent_input_open(ctx)
+            || CLI_AGENT_INPUT_ALLOWED_COMMANDS.contains(&command.name)
     }
 
     /// Returns `true` if the CLI agent rich input is currently open for this terminal.
@@ -332,8 +309,7 @@ pub trait SlashCommandDataSource {
             .map(|s| s.agent.supported_skill_providers())
     }
 
-    /// Fuzzy-match the active commands against `query_text`. Returns scored [`InlineItem`]s with
-    /// compact layout left unset; the caller applies any surface-specific presentation.
+    /// Fuzzy-match the active commands against `query_text`, returning scored [`InlineItem`]s.
     fn match_active_commands(&self, query_text: &str, app: &AppContext) -> Vec<InlineItem> {
         let mut results = Vec::new();
         for (id, command) in &self.state().active_commands_by_id {
@@ -498,7 +474,6 @@ pub struct InlineItem {
     pub name_match_result: Option<FuzzyMatchResult>,
     pub description_match_result: Option<FuzzyMatchResult>,
     pub score: OrderedFloat<f64>,
-    pub compact_layout: bool,
 }
 
 impl InlineItem {
@@ -517,7 +492,6 @@ impl InlineItem {
             name_match_result: None,
             description_match_result: None,
             score: OrderedFloat(f64::MIN),
-            compact_layout: false,
         }
     }
 
@@ -550,7 +524,6 @@ impl InlineItem {
             name_match_result: None,
             description_match_result: None,
             score: OrderedFloat(f64::MIN),
-            compact_layout: false,
         }
     }
 
@@ -566,11 +539,6 @@ impl InlineItem {
 
     fn with_score(mut self, score: OrderedFloat<f64>) -> Self {
         self.score = score;
-        self
-    }
-
-    pub(crate) fn with_compact_layout(mut self, compact: bool) -> Self {
-        self.compact_layout = compact;
         self
     }
 }

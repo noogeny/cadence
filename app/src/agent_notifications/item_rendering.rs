@@ -1,27 +1,18 @@
-use std::sync::Arc;
-
-use pathfinder_color::ColorU;
-use warp_core::ui::appearance::Appearance as CoreAppearance;
 use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::theme::{Fill, WarpTheme};
-use warpui::clipboard::ClipboardContent;
+use warp_core::ui::theme::WarpTheme;
 use warpui::elements::{
-    ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, DispatchEventResult,
-    Element, EventHandler, Flex, MainAxisAlignment, MainAxisSize, ParentElement, Radius, Rect,
-    Shrinkable,
+    ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, DispatchEventResult, Element,
+    EventHandler, Flex, MainAxisAlignment, MainAxisSize, ParentElement, Radius, Rect, Shrinkable,
 };
 use warpui::fonts::Weight;
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
-use warpui::{View, ViewContext, ViewHandle};
 
-use crate::agent_status::ConversationStatus;
 use crate::agent_notifications::NotificationSourceAgent;
 use crate::agent_notifications::{NotificationCategory, NotificationItem};
+use crate::agent_status::ConversationStatus;
 use crate::appearance::Appearance;
 use crate::ui_components::icon_with_status::{IconWithStatusVariant, render_icon_with_status};
 use crate::util::time_format::format_elapsed_since;
-use crate::view_components::action_button::ActionButtonTheme;
 
 const COLLAPSED_MAX_CHARS: usize = 100;
 const EXPANDED_MAX_CHARS: usize = 500;
@@ -189,10 +180,7 @@ fn render_simple_text_column(
 }
 
 /// Appends extra content to a text column.
-fn append_trailing_content(
-    content: &mut Flex,
-    extra_content: Option<Box<dyn Element>>,
-) {
+fn append_trailing_content(content: &mut Flex, extra_content: Option<Box<dyn Element>>) {
     if let Some(extra) = extra_content {
         content.add_child(extra);
     }

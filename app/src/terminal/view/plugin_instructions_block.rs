@@ -4,19 +4,20 @@ use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
     Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     Empty, Expanded, Flex, FormattedTextElement, HyperlinkLens, MainAxisAlignment, MainAxisSize,
-    MouseStateHandle, OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, Radius, Stack, Text,
+    OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, Radius, Stack, Text,
 };
 use warpui::fonts::{Properties, Weight};
-use warpui::ui_components::components::UiComponent;
-use warpui::ui_components::link::OnClickFn;
 use warpui::{
-    AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext,
+    AppContext, Element, Entity, EventContext, SingletonEntity, TypedActionView, View, ViewContext,
     ViewHandle,
 };
 
 use crate::appearance::Appearance;
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::plugin_manager::PluginInstructions;
+use crate::ui_components::code_snippet::{
+    CodeSnippetButtonHandles, HandleCode, render_code_snippet,
+};
 use crate::ui_components::icons::Icon;
 use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
@@ -26,8 +27,7 @@ pub(crate) struct PluginInstructionsBlock {
     instructions: &'static PluginInstructions,
     is_remote_session: bool,
     close_button: ViewHandle<ActionButton>,
-    /// Copy / run link mouse states, one pair per step.
-    step_mouse_states: Vec<(MouseStateHandle, MouseStateHandle)>,
+    step_code_handles: Vec<CodeSnippetButtonHandles>,
     should_hide: bool,
     /// Pre-computed commands with the custom command prefix substituted in.
     /// Each entry corresponds to the same-indexed step in `instructions.steps`.
@@ -42,11 +42,9 @@ impl PluginInstructionsBlock {
         is_remote_session: bool,
         ctx: &mut ViewContext<Self>,
     ) -> Self {
-        let step_mouse_states = instructions
-            .steps
-            .iter()
-            .map(|_| Default::default())
-            .collect();
+        let total_steps = instructions.steps.len();
+        let mut step_code_handles = Vec::with_capacity(total_steps);
+        step_code_handles.resize_with(total_steps, CodeSnippetButtonHandles::default);
 
         // When the session was detected via a custom toolbar command, the
         // user's binary likely differs from the agent's standard CLI tool
@@ -77,12 +75,13 @@ impl PluginInstructionsBlock {
             instructions,
             is_remote_session,
             close_button,
-            step_mouse_states,
+            step_code_handles,
             should_hide: false,
             resolved_commands,
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_step(
         &self,
         index: usize,
@@ -90,6 +89,7 @@ impl PluginInstructionsBlock {
         command: &str,
         executable: bool,
         link: Option<&str>,
+        handles: CodeSnippetButtonHandles,
         app: &AppContext,
     ) -> Box<dyn Element> {
         let appearance = Appearance::handle(app).as_ref(app);
@@ -135,70 +135,26 @@ impl PluginInstructionsBlock {
         column.add_child(title_row);
 
         if !command.is_empty() {
-            column.add_child(
-                Container::new(self.render_command(index, command, executable, appearance))
-                    .with_padding_left(40.)
-                    .finish(),
+            let on_execute: Option<HandleCode> = executable.then(|| {
+                Box::new(move |code, ctx: &mut EventContext| {
+                    ctx.dispatch_typed_action(WorkspaceAction::RunCommand(code));
+                }) as HandleCode
+            });
+            let code_block = render_code_snippet(
+                command,
+                None,
+                on_execute,
+                Some(Box::new(move |_code, ctx| {
+                    ctx.dispatch_typed_action(PluginInstructionsBlockAction::CopyCommand(index));
+                })),
+                handles,
+                app,
             );
+            column.add_child(Container::new(code_block).with_padding_left(40.).finish());
         }
 
         column.finish()
     }
-
-    fn render_command(
-        &self,
-        index: usize,
-        command: &str,
-        executable: bool,
-        appearance: &Appearance,
-    ) -> Box<dyn Element> {
-        let theme = appearance.theme();
-        let font_size = appearance.monospace_font_size();
-        let (copy_mouse_state, run_mouse_state) =
-            self.step_mouse_states.get(index).cloned().unwrap_or_default();
-        let link = |label: &str, mouse_state, on_click: OnClickFn| {
-            appearance
-                .ui_builder()
-                .link(label.into(), None, Some(on_click), mouse_state)
-                .soft_wrap(false)
-                .build()
-                .finish()
-        };
-        let mut actions = Flex::row().with_spacing(12.).with_child(link(
-            "Copy",
-            copy_mouse_state,
-            Box::new(move |ctx| {
-                ctx.dispatch_typed_action(PluginInstructionsBlockAction::CopyCommand(index))
-            }),
-        ));
-        if executable {
-            let command = command.to_owned();
-            actions.add_child(link(
-                "Run",
-                run_mouse_state,
-                Box::new(move |ctx| {
-                    ctx.dispatch_typed_action(WorkspaceAction::RunCommand(command.clone()))
-                }),
-            ));
-        }
-        let code = Text::new(command.to_owned(), appearance.monospace_font_family(), font_size)
-            .with_color(theme.active_ui_text_color().into_solid())
-            .finish();
-        Container::new(
-            Flex::row()
-                .with_main_axis_size(MainAxisSize::Max)
-                .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_child(Expanded::new(1., code).finish())
-                .with_child(actions.finish())
-                .finish(),
-        )
-        .with_uniform_padding(8.)
-        .with_background(theme.surface_2())
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)))
-        .finish()
-    }
-
 }
 
 impl Entity for PluginInstructionsBlock {
@@ -248,6 +204,11 @@ impl View for PluginInstructionsBlock {
         content.add_child(subtitle);
 
         for (step_index, step) in self.instructions.steps.iter().enumerate() {
+            let handles = self
+                .step_code_handles
+                .get(step_index)
+                .cloned()
+                .unwrap_or_default();
             let command = self
                 .resolved_commands
                 .get(step_index)
@@ -259,6 +220,7 @@ impl View for PluginInstructionsBlock {
                 command,
                 step.executable,
                 step.link,
+                handles,
                 app,
             ));
         }

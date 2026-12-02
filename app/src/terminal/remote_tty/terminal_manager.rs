@@ -7,7 +7,6 @@ use parking_lot::FairMutex;
 use pathfinder_geometry::vector::Vector2F;
 use warpui::{AppContext, ModelHandle, ViewHandle, WindowId};
 
-
 use crate::context_chips::prompt_type::PromptType;
 use crate::pane_group::TerminalViewResources;
 use crate::persistence::ModelEvent;
@@ -47,14 +46,13 @@ pub struct TerminalManagerInit {
 }
 
 impl TerminalManager {
-
-
     /// Creates a terminal manager model that feeds bytes to/from a remote PTY.
     pub fn create_model(
         resources: TerminalViewResources,
         initial_size: Vector2F,
         model_event_sender: Option<SyncSender<ModelEvent>>,
-        window_id: WindowId,        ctx: &mut AppContext,
+        window_id: WindowId,
+        ctx: &mut AppContext,
     ) -> TerminalManagerInit {
         // Create all the necessary channels we need for communication.
         let (wakeups_tx, wakeups_rx) = async_channel::unbounded();
@@ -129,7 +127,7 @@ impl TerminalManager {
                 colors,
                 model_event_sender.clone(),
                 prompt_type,
-                None,
+                None, // inactive_pty_reads_rx
                 ctx,
             )
         });
@@ -164,6 +162,7 @@ impl TerminalManager {
             view: terminal_view,
         }
     }
+
     fn create_and_start_event_loop(
         terminal_model: Arc<FairMutex<TerminalModel>>,
         channel_event_listener: ChannelEventListener,

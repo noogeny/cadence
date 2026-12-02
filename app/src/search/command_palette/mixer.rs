@@ -5,7 +5,6 @@ use warp_util::path::LineAndColumnArg;
 use warpui::keymap::BindingId;
 use warpui::{EntityId, WindowId};
 
-
 use crate::launch_configs::launch_config::LaunchConfig;
 use crate::search::command_palette::new_session::{NewSessionOption, NewSessionOptionId};
 use crate::search::mixer::SearchMixer;
@@ -31,8 +30,6 @@ pub enum CommandPaletteItemAction {
         pane_group_id: EntityId,
         window_id: WindowId,
     },
-
-
     OpenLaunchConfiguration {
         config: Arc<LaunchConfig>,
         /// See [`OpenLaunchConfigArg::open_in_active_window`].
@@ -54,8 +51,6 @@ pub enum CommandPaletteItemAction {
         file_name: String,
         current_directory: String,
     },
-
-
     /// No-op action (used for non-interactable separator items that don't do anything on click).
     NoOp,
 }
@@ -146,10 +141,6 @@ pub enum ItemSummary {
         path: String,
         project_directory: String,
     },
-
-
-
-
     /// No-op action (used for non-interactable separator items that don't do anything on click).
     NoOp,
 }

@@ -2,13 +2,12 @@ use uuid::Uuid;
 use warp_errors::report_error;
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::{
-    AppContext, ClosedWindowData, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity,
-    ViewHandle, WeakViewHandle, WindowId,
+    AppContext, ClosedWindowData, Entity, ModelContext, SingletonEntity, ViewHandle,
+    WeakViewHandle, WindowId,
 };
 
 use super::UndoCloseSettings;
 use super::settings::UndoCloseSettingsChangedEvent;
-
 
 use crate::pane_group::{PaneGroup, PaneId};
 use crate::tab::TabData;
@@ -68,7 +67,6 @@ pub enum ClosedItem {
 
 impl ClosedItem {
     fn discard(self, ctx: &mut ModelContext<UndoCloseStack>) {
-
         match self {
             ClosedItem::Window(data) => {
                 let ClosedWindowData { window_id, .. } = *data;
@@ -88,7 +86,6 @@ impl ClosedItem {
             }
         }
     }
-
 
     fn clean_up_pane_group(pane_group: &ViewHandle<PaneGroup>, ctx: &mut AppContext) {
         let window_id = pane_group.window_id(ctx);
@@ -131,34 +128,6 @@ impl UndoCloseStack {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn is_empty(&self) -> bool {
         self.stack.is_empty()
-    }
-
-    /// Returns true only if the pane group is present in the undo close stack as part of a closed tab.
-    pub fn is_pane_group_tab_in_stack(&self, pane_group_id: EntityId) -> bool {
-        self.stack
-            .iter()
-            .any(|undo_data| matches!(&undo_data.closed_item, ClosedItem::Tab { data, .. } if data.pane_group.id() == pane_group_id))
-    }
-
-    /// Discards a pane group from the undo close stack early.
-    pub fn discard_pane_group_parent(
-        &mut self,
-        pane_group_id: EntityId,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        if let Some(pos) = self
-            .stack
-            .iter()
-            .position(|undo_data| match &undo_data.closed_item {
-                ClosedItem::Tab { data, .. } => data.pane_group.id() == pane_group_id,
-                ClosedItem::Pane { data } => data.pane_group.id() == pane_group_id,
-                _ => false,
-            })
-        {
-            let removed_item = self.stack.remove(pos);
-            removed_item.expiry_data.task_handle.abort();
-            removed_item.closed_item.discard(ctx);
-        }
     }
 
     /// Handles a window being closed, adding the necessary data to the undo

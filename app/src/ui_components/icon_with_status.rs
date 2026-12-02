@@ -1,15 +1,14 @@
-use crate::agent_status::ConversationStatus;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use warp_core::ui::icons::Icon as WarpIcon;
 use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::theme::{ColorScheme, Fill as WarpThemeFill, WarpTheme};
+use warp_core::ui::theme::{Fill as WarpThemeFill, WarpTheme};
 use warpui::elements::{
     ChildAnchor, ConstrainedBox, Container, CornerRadius, Element, OffsetPositioning, ParentAnchor,
     ParentElement, ParentOffsetBounds, Radius, Stack,
 };
 
-
+use crate::agent_status::ConversationStatus;
 use crate::terminal::CLIAgent;
 use crate::themes::theme::Fill as ThemeFill;
 
@@ -36,7 +35,6 @@ pub(crate) struct StatusBadgeStyle {
 #[derive(Clone, Copy)]
 pub(crate) enum BadgeInnerShape {
     Circle,
-    RoundedSquare { radius_px: f32 },
 }
 
 impl StatusBadgeStyle {
@@ -79,8 +77,6 @@ fn badge_padding(total: f32, style: StatusBadgeStyle) -> f32 {
     (badge_size(total, style) - badge_icon_size(total, style)) / 4.
 }
 
-
-
 /// Default overhang of the overlay's BR past the circle's BR edge (toward the box's
 /// BR), as a fraction of `total_size`. Baked into `corner_overlay_offset` so most
 /// surfaces can just pass `0.0` for their `overlay_extra_overhang_ratio`.
@@ -119,19 +115,10 @@ pub(crate) enum IconWithStatusVariant {
         agent: CLIAgent,
         status: Option<ConversationStatus>,
     },
-    /// A pre-rendered avatar with an optional status overlay. The overlay is anchored to the `total_size` box's bottom-right
-    /// corner however big `avatar` is, so pass either an avatar sized to
-    /// `circle_size(total_size)` (to match the overhang of the other variants)
-    /// or an element that already fills the `total_size` box and places its own
-    /// artwork inside it.
-    CustomAvatar {
-        avatar: Box<dyn Element>,
-        status: Option<ConversationStatus>,
-    },
 }
 
 /// Renders an icon-with-status component sized entirely from a single `total_size`. All
-/// sub-components (brand circle, status badge, cloud lobe) are derived proportionally,
+/// sub-components (brand circle, status badge) are derived proportionally,
 /// so callers only need to pick the size they want.
 ///
 /// `overlay_extra_overhang_ratio` is a signed fraction of `total_size` added to the
@@ -200,18 +187,8 @@ pub(crate) fn render_icon_with_status_with_badge_style(
                 status_container_background,
             )
         }
-        IconWithStatusVariant::CustomAvatar { avatar, status } => render_with_optional_status_badge(
-            avatar,
-            status.as_ref(),
-            total_size,
-            overlay_extra_overhang_ratio,
-            badge_style,
-            theme,
-            status_container_background,
-        ),
     }
 }
-
 
 /// Builds the brand-circle container around `icon_element`. The circle's diameter is
 /// `circle_size(total)` and the icon glyph is `icon_size(total)`, with the rest going
@@ -260,8 +237,6 @@ fn render_neutral_circle(
         .finish()
 }
 
-
-
 /// Adds a status badge with a cutout ring to the bottom-right of the circle.
 fn render_with_optional_status_badge(
     circle: Box<dyn Element>,
@@ -292,7 +267,6 @@ fn render_with_optional_status_badge(
         .finish();
     let inner_radius = match badge_style.inner_shape {
         BadgeInnerShape::Circle => Radius::Percentage(50.),
-        BadgeInnerShape::RoundedSquare { radius_px } => Radius::Pixels(radius_px),
     };
     let badge = Container::new(badge_icon)
         .with_uniform_padding(pad)
@@ -326,4 +300,3 @@ fn render_with_optional_status_badge(
         .with_height(total_size)
         .finish()
 }
-

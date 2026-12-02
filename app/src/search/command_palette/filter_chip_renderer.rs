@@ -110,7 +110,9 @@ impl FilterChipRenderer for QueryFilter {
             | QueryFilter::StaticSlashCommands
             | QueryFilter::Skills
             | QueryFilter::BaseModels
-            | QueryFilter::FullTerminalUseModels => appearance
+            | QueryFilter::FullTerminalUseModels
+            | QueryFilter::CurrentDirectoryConversations
+            | QueryFilter::Conversations => appearance
                 .theme()
                 .main_text_color(appearance.theme().surface_2())
                 .into_solid(),

@@ -10,22 +10,87 @@ use crate::search::slash_command_menu::StaticCommand;
 use crate::search::slash_command_menu::static_commands::Argument;
 use crate::ui_components::color_dot;
 
+pub const RESET_STATUSLINE: StaticCommand = StaticCommand {
+    name: "/reset-statusline",
+    description: "Reset the statusline to its default items and ordering",
+    kind: SlashCommandKind::ResetStatusline,
+    supported_surfaces: SlashCommandSurfaces::TuiOnly,
+    availability: Availability::ALWAYS,
+    argument: None,
+};
+pub const STATUSLINE: StaticCommand = StaticCommand {
+    name: "/statusline",
+    description: "Configure the statusline",
+    kind: SlashCommandKind::Statusline,
+    supported_surfaces: SlashCommandSurfaces::TuiOnly,
+    availability: Availability::ALWAYS,
+    argument: None,
+};
 
+pub const VIEW_LOGS: StaticCommand = StaticCommand {
+    name: "/view-logs",
+    description: "Bundle your logs into a zip archive",
+    kind: SlashCommandKind::ViewLogs,
+    supported_surfaces: SlashCommandSurfaces::TuiOnly,
+    availability: Availability::ALWAYS,
+    argument: None,
+};
 
+pub const MANAGE_BILLING: StaticCommand = StaticCommand {
+    name: "/manage-billing",
+    description: "Open the team billing page in your browser",
+    kind: SlashCommandKind::ManageBilling,
+    supported_surfaces: SlashCommandSurfaces::TuiOnly,
+    availability: Availability::ALWAYS,
+    argument: None,
+};
+pub const UPGRADE: StaticCommand = StaticCommand {
+    name: "/upgrade",
+    description: "Open the Cadence upgrade page in your browser",
+    kind: SlashCommandKind::Upgrade,
+    supported_surfaces: SlashCommandSurfaces::TuiOnly,
+    availability: Availability::ALWAYS,
+    argument: None,
+};
+pub const THEME: StaticCommand = StaticCommand {
+    name: "/theme",
+    description: "Set color theme",
+    kind: SlashCommandKind::Theme,
+    supported_surfaces: SlashCommandSurfaces::TuiOnly,
+    availability: Availability::ALWAYS,
+    argument: Some(Argument {
+        hint_text: Some("<auto|light|dark>"),
+        is_optional: false,
+        should_execute_on_selection: false,
+    }),
+};
 
+pub const EXIT: StaticCommand = StaticCommand {
+    name: "/exit",
+    description: "Exit Cadence",
+    kind: SlashCommandKind::Exit,
+    supported_surfaces: SlashCommandSurfaces::TuiOnly,
+    availability: Availability::ALWAYS,
+    argument: None,
+};
 
+pub const STATUS: StaticCommand = StaticCommand {
+    name: "/status",
+    description: "Show session and account status",
+    kind: SlashCommandKind::Status,
+    supported_surfaces: SlashCommandSurfaces::TuiOnly,
+    availability: Availability::ALWAYS,
+    argument: None,
+};
 
-
-
-
-
-
-
-
-
-
-
-
+pub const LOGOUT: StaticCommand = StaticCommand {
+    name: "/logout",
+    description: "Log out of Cadence",
+    kind: SlashCommandKind::Logout,
+    supported_surfaces: SlashCommandSurfaces::TuiOnly,
+    availability: Availability::ALWAYS,
+    argument: None,
+};
 
 pub static EDIT_SKILL: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand {
     name: "/open-skill",
@@ -34,8 +99,7 @@ pub static EDIT_SKILL: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand 
     supported_surfaces: SlashCommandSurfaces::GuiOnly {
         icon_path: "bundled/svg/file-code-02.svg",
     },
-    availability: Availability::LOCAL,
-    auto_enter_ai_mode: false,
+    availability: Availability::ALWAYS,
     argument: None,
 });
 
@@ -46,11 +110,9 @@ pub static INVOKE_SKILL: LazyLock<StaticCommand> = LazyLock::new(|| StaticComman
     supported_surfaces: SlashCommandSurfaces::GuiAndTui {
         icon_path: "bundled/svg/stars-01.svg",
     },
-    availability: Availability::LOCAL,
-    auto_enter_ai_mode: false,
+    availability: Availability::ALWAYS,
     argument: None,
 });
-
 
 pub static EDIT: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand {
     name: "/open-file",
@@ -60,7 +122,6 @@ pub static EDIT: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand {
         icon_path: "bundled/svg/file-code-02.svg",
     },
     availability: Availability::LOCAL,
-    auto_enter_ai_mode: false,
     argument: Some(
         Argument::optional().with_hint_text("<path/to/file[:line[:col]]> or \"@\" to search"),
     ),
@@ -74,10 +135,8 @@ pub static RENAME_TAB: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand 
         icon_path: "bundled/svg/pencil-line.svg",
     },
     availability: Availability::ALWAYS,
-    auto_enter_ai_mode: false,
     argument: Some(Argument::required().with_hint_text("<tab name>")),
 });
-
 
 static SET_TAB_COLOR_HINT: LazyLock<String> = LazyLock::new(|| {
     let mut hint = String::from("<");
@@ -97,11 +156,8 @@ pub static SET_TAB_COLOR: LazyLock<StaticCommand> = LazyLock::new(|| StaticComma
         icon_path: "bundled/svg/ellipse.svg",
     },
     availability: Availability::ALWAYS,
-    auto_enter_ai_mode: false,
     argument: Some(Argument::required().with_hint_text(SET_TAB_COLOR_HINT.as_str())),
 });
-
-
 
 pub const OPEN_CODE_REVIEW: StaticCommand = StaticCommand {
     name: "/open-code-review",
@@ -111,13 +167,8 @@ pub const OPEN_CODE_REVIEW: StaticCommand = StaticCommand {
         icon_path: "bundled/svg/diff.svg",
     },
     availability: Availability::REPOSITORY,
-    auto_enter_ai_mode: false,
     argument: None,
 };
-
-
-
-
 
 pub const OPEN_SETTINGS_FILE: StaticCommand = StaticCommand {
     name: "/open-settings-file",
@@ -127,7 +178,6 @@ pub const OPEN_SETTINGS_FILE: StaticCommand = StaticCommand {
         icon_path: "bundled/svg/file-code-02.svg",
     },
     availability: Availability::LOCAL,
-    auto_enter_ai_mode: false,
     argument: None,
 };
 
@@ -139,62 +189,43 @@ pub const CHANGELOG: StaticCommand = StaticCommand {
         icon_path: "bundled/svg/book-open.svg",
     },
     availability: Availability::ALWAYS,
-    auto_enter_ai_mode: false,
     argument: None,
 };
 
 // Accepts an optional argument so that buffers like `/feedback some text` still parse to
 // this command (the trailing text is ignored on execution). Without this, typing any
 // argument after `/feedback` would fall through and be treated as plain input.
-
-pub const OPEN_REPO: StaticCommand = StaticCommand {
-    name: "/open-repo",
-    description: "Switch to another indexed repository",
-    kind: SlashCommandKind::OpenRepo,
+pub static FEEDBACK: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand {
+    name: "/feedback",
+    description: "Send feedback",
+    kind: SlashCommandKind::Feedback,
     supported_surfaces: SlashCommandSurfaces::GuiOnly {
-        icon_path: "bundled/svg/folder.svg",
+        icon_path: "bundled/svg/feedback.svg",
     },
-    availability: Availability::LOCAL,
-    auto_enter_ai_mode: false,
+    availability: Availability::ALWAYS,
+    argument: Some(Argument::optional().with_execute_on_selection()),
+});
+
+/// TUI-only: the GUI switches teams from the title-bar pill, which opens a new window for the
+/// chosen team rather than re-scoping the current one. The TUI has a single window, so it
+/// switches in place instead.
+pub const TEAM: StaticCommand = StaticCommand {
+    name: "/team",
+    description: "Switch the active team",
+    kind: SlashCommandKind::Team,
+    supported_surfaces: SlashCommandSurfaces::TuiOnly,
+    availability: Availability::ALWAYS,
     argument: None,
 };
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-/// If `query` starts with the given command `name` followed by a space,
-/// returns the remainder of the query. Otherwise returns `None`.
-pub fn strip_command_prefix(query: &str, name: &str) -> Option<String> {
-    query
-        .strip_prefix(name)
-        .and_then(|rest| rest.strip_prefix(' '))
-        .map(|rest| rest.to_string())
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+pub const VIM_MODE: StaticCommand = StaticCommand {
+    name: "/vim-mode",
+    description: "Toggle Vim mode",
+    kind: SlashCommandKind::VimMode,
+    supported_surfaces: SlashCommandSurfaces::TuiOnly,
+    availability: Availability::ALWAYS,
+    argument: None,
+};
 
 pub static COMMAND_REGISTRY: LazyLock<Registry> = LazyLock::new(Registry::new);
 
@@ -228,13 +259,6 @@ impl Registry {
     pub fn new() -> Self {
         let mut commands = HashMap::new();
         for command in all_commands_for_all_surfaces() {
-            debug_assert!(
-                !command
-                    .availability
-                    .contains(Availability::TERMINAL_VIEW | Availability::AGENT_VIEW),
-                "command `{}` sets both TERMINAL_VIEW and AGENT_VIEW, which is unsatisfiable",
-                command.name,
-            );
             commands.insert(SlashCommandId::new(), command);
         }
         Self { commands }
@@ -274,7 +298,23 @@ fn all_commands(settings_mode: settings::SettingsMode) -> Vec<StaticCommand> {
 }
 
 fn all_commands_for_all_surfaces() -> Vec<StaticCommand> {
-    let mut commands = vec![RENAME_TAB.clone(), SET_TAB_COLOR.clone(), OPEN_CODE_REVIEW];
+    let mut commands = vec![
+        EXIT,
+        FEEDBACK.clone(),
+        UPGRADE,
+        MANAGE_BILLING,
+        LOGOUT,
+        RENAME_TAB.clone(),
+        SET_TAB_COLOR.clone(),
+        STATUSLINE,
+        RESET_STATUSLINE,
+        THEME,
+        VIM_MODE,
+        TEAM,
+        STATUS,
+        VIEW_LOGS,
+        OPEN_CODE_REVIEW,
+    ];
 
     if FeatureFlag::Changelog.is_enabled() {
         commands.push(CHANGELOG);
@@ -289,14 +329,9 @@ fn all_commands_for_all_surfaces() -> Vec<StaticCommand> {
         commands.push(INVOKE_SKILL.clone());
     }
 
-    if FeatureFlag::InlineRepoMenu.is_enabled() && !cfg!(target_family = "wasm") {
-        commands.push(OPEN_REPO);
-    }
-
     if FeatureFlag::SettingsFile.is_enabled() && cfg!(feature = "local_fs") {
         commands.push(OPEN_SETTINGS_FILE);
     }
 
     commands
 }
-

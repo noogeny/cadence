@@ -14,13 +14,13 @@ use warpui::keymap::Keystroke;
 use warpui::platform::Cursor;
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::ui_components::keyboard_shortcut::KeyboardShortcut;
-use warpui::{AppContext, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle};
+use warpui::{AppContext, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use crate::agent_notifications::item_rendering::{
-    NotificationRenderContext, OnExpandClick,     render_notification_item_content,
+    NotificationRenderContext, OnExpandClick, render_notification_item_content,
 };
-use crate::agent_notifications::{NotificationId, NotificationItem};
 use crate::agent_notifications::{AgentManagementEvent, AgentNotificationsModel};
+use crate::agent_notifications::{NotificationId, NotificationItem};
 use crate::appearance::Appearance;
 use crate::terminal::session_settings::SessionSettings;
 use crate::util::bindings::keybinding_name_to_keystroke;
@@ -69,7 +69,6 @@ impl AgentNotificationToastStack {
             | AgentManagementEvent::AllNotificationsMarkedRead => {
                 me.remove_dismissed_toasts(ctx);
             }
-            
         });
 
         Self {

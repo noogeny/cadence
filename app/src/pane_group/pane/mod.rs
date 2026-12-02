@@ -33,9 +33,6 @@ use warpui::{
 pub use self::view::{PaneHeaderAction, PaneHeaderCustomAction, PaneView, PaneViewEvent};
 use super::{ActivationReason, LeafContents, PaneGroup, PaneGroupAction};
 
-
-
-
 #[cfg(feature = "local_fs")]
 use crate::code::buffer_location::LocalOrRemotePath;
 use crate::code::view::CodeView;
@@ -117,17 +114,9 @@ pub(crate) enum IPaneType {
     File,
     Code,
 
-
-
-
     Settings,
-
-
-
-
     GetStarted,
     NetworkLog,
-    DeferredPlaceholder,
     /// A pane type only for tests.
     #[cfg(test)]
     Dummy,
@@ -138,9 +127,10 @@ impl Display for IPaneType {
         match self {
             IPaneType::Terminal => write!(f, "Terminal"),
             IPaneType::File => write!(f, "File"),
-            IPaneType::Code => write!(f, "Code"),            IPaneType::Settings => write!(f, "Settings"),            IPaneType::GetStarted => write!(f, "GetStarted"),
+            IPaneType::Code => write!(f, "Code"),
+            IPaneType::Settings => write!(f, "Settings"),
+            IPaneType::GetStarted => write!(f, "GetStarted"),
             IPaneType::NetworkLog => write!(f, "Network Log"),
-            IPaneType::DeferredPlaceholder => write!(f, "Placeholder"),
             #[cfg(test)]
             IPaneType::Dummy => write!(f, "Dummy"),
         }
@@ -177,15 +167,10 @@ impl PaneId {
         Self::new_from_ctx(IPaneType::Code, ctx)
     }
 
-
     /// Creates a [`PaneId`] from a [`ViewContext<PaneView<SettingsView>>`]
     pub fn from_settings_pane_ctx(ctx: &ViewContext<PaneView<SettingsView>>) -> Self {
         Self::new_from_ctx(IPaneType::Settings, ctx)
     }
-
-
-
-
 
     pub fn from_get_started_pane_ctx(ctx: &ViewContext<PaneView<GetStartedView>>) -> Self {
         Self::new_from_ctx(IPaneType::GetStarted, ctx)
@@ -213,17 +198,12 @@ impl PaneId {
         Self::new(IPaneType::Code, code_pane_view)
     }
 
-
     /// Creates a [`PaneId`] from a [`PaneView<SettingsView>`] entity ID.
     pub fn from_settings_pane_view(
         settings_pane_view: &ViewHandle<PaneView<SettingsView>>,
     ) -> Self {
         Self::new(IPaneType::Settings, settings_pane_view)
     }
-
-
-
-
 
     pub fn from_get_started_pane_view(
         get_started_pane_view: &ViewHandle<PaneView<GetStartedView>>,
@@ -236,14 +216,6 @@ impl PaneId {
         network_log_pane_view: &ViewHandle<PaneView<NetworkLogView>>,
     ) -> Self {
         Self::new(IPaneType::NetworkLog, network_log_pane_view)
-    }
-
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
-    pub(super) fn deferred_placeholder_pane_id() -> Self {
-        Self(IPaneId {
-            pane_type: IPaneType::DeferredPlaceholder,
-            pane_view_id: warpui::EntityId::new(),
-        })
     }
 
     /// Creates a [`PaneId`] for a dummy pane.
@@ -284,9 +256,6 @@ impl PaneId {
         matches!(self.0.pane_type, IPaneType::File)
     }
 
-
-
-
     /// Renders the child view backing this pane.
     pub fn render(self, app: &AppContext) -> Box<dyn Element> {
         let mut element = match self.0.pane_type {
@@ -308,7 +277,6 @@ impl PaneId {
             IPaneType::NetworkLog => {
                 ChildView::<PaneView<NetworkLogView>>::with_id(self.0.pane_view_id).finish()
             }
-            IPaneType::DeferredPlaceholder => warpui::elements::Empty::new().finish(),
             #[cfg(test)]
             IPaneType::Dummy => warpui::elements::Empty::new().finish(),
         };
@@ -903,11 +871,6 @@ pub enum PaneEvent {
     /// A remote server resolved the repo root for a session in this pane.
     RemoteRepoNavigated {
         remote_path: RemotePath,
-    },
-    /// Split the current pane into two. If `initial_query` is `Some` fill the new pane's input with
-    /// its value.
-    NewPaneInAIMode {
-        initial_query: Option<String>,
     },
     ClearHoveredTabIndex,
     #[cfg(feature = "local_fs")]

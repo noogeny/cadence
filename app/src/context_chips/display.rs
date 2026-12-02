@@ -1,57 +1,28 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use warp_core::features::FeatureFlag;
 use warpui::elements::{
-    ChildView, Clipped, Container, CrossAxisAlignment, Element, Flex, MainAxisAlignment,
-    MainAxisSize, ParentElement, Wrap,
+    ChildView, Clipped, Container, CrossAxisAlignment, Element, MainAxisAlignment, MainAxisSize,
+    ParentElement, Wrap,
 };
 use warpui::{
-    AppContext, Entity, EntityId, FocusContext, ModelHandle, SingletonEntity, TypedActionView,
-    View, ViewContext, ViewHandle,
+    AppContext, Entity, EntityId, FocusContext, ModelHandle, TypedActionView, View, ViewContext,
+    ViewHandle,
 };
 
 use super::display_chip::{DisplayChip, DisplayChipConfig, PromptDisplayChipEvent};
 use super::prompt_type::PromptType;
-use super::{ChipResult, ContextChipKind, git_line_changes_from_chips};
-
-
+use super::{ChipResult, git_line_changes_from_chips};
 
 use crate::completer::SessionContext;
 use crate::context_chips::display_chip::{DisplayChipAction, PromptChipShellCommand};
-use crate::settings::InputSettings;
 use crate::terminal::input::MenuPositioningProvider;
 use crate::terminal::model_events::ModelEventDispatcher;
-
-/// Enum introduced to abstract over the different row types we use for the prompt display,
-/// between the non-UDI and UDI cases.
-enum RowBuilder {
-    Wrap(Wrap),
-    Flex(Flex),
-}
-
-impl RowBuilder {
-    fn add_child(&mut self, child: Box<dyn Element>) {
-        match self {
-            RowBuilder::Wrap(w) => w.add_child(child),
-            RowBuilder::Flex(f) => f.add_child(child),
-        }
-    }
-
-    fn finish(self) -> Box<dyn Element> {
-        match self {
-            RowBuilder::Wrap(w) => w.finish(),
-            RowBuilder::Flex(f) => f.finish(),
-        }
-    }
-}
 
 /// A view for displaying the prompt.
 pub struct PromptDisplay {
     prompt: ModelHandle<PromptType>,
     display_chips: Vec<ViewHandle<DisplayChip>>,
-
-
     terminal_view_id: EntityId,
     menu_positioning_provider: Arc<dyn MenuPositioningProvider>,
     session_context: Option<SessionContext>,
@@ -72,23 +43,13 @@ pub enum PromptDisplayAction {
 pub enum PromptDisplayEvent {
     OpenFile(String),
     OpenTextFileInCodeEditor(String),
-    ToggleMenu {
-        open: bool,
-    },
+    ToggleMenu { open: bool },
     OpenCodeReview,
-
     OpenCommandPaletteFiles,
-
     TryExecuteCommand(PromptChipShellCommand),
-    OpenAIDocument {
-        
-        
-    },
 }
 
 impl PromptDisplay {
-
-
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         prompt: ModelHandle<PromptType>,
@@ -112,6 +73,7 @@ impl PromptDisplay {
             pane_is_focused: true,
         }
     }
+
     pub fn has_open_chip_menu(&self, app: &AppContext) -> bool {
         self.display_chips
             .iter()
@@ -207,16 +169,6 @@ impl PromptDisplay {
                     ctx.emit(PromptDisplayEvent::TryExecuteCommand(cmd.clone()));
                     ctx.notify();
                 }
-                PromptDisplayChipEvent::OpenAIDocument {
-                    
-                    
-                } => {
-                    ctx.emit(PromptDisplayEvent::OpenAIDocument {
-                        
-                        
-                    });
-                    ctx.notify();
-                }
             });
 
             self.display_chips.push(view_handle.clone());
@@ -247,7 +199,6 @@ impl PromptDisplay {
             });
         }
     }
-
 
     /// The current prompt text.
     pub fn text(&self, ctx: &AppContext) -> String {
@@ -323,32 +274,15 @@ impl View for PromptDisplay {
         }
     }
 
-    fn render(&self, app: &AppContext) -> Box<dyn Element> {
-        let should_render_udi_chips = InputSettings::as_ref(app)
-            .is_universal_developer_input_enabled(app)
-            || FeatureFlag::AgentView.is_enabled();
-        let mut row = if should_render_udi_chips {
-            RowBuilder::Wrap(
-                Wrap::row()
-                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_main_axis_alignment(MainAxisAlignment::Start)
-                    .with_main_axis_size(MainAxisSize::Min)
-                    .with_run_spacing(super::spacing::UDI_ROW_RUN_SPACING),
-            )
-        } else {
-            RowBuilder::Flex(
-                Flex::row()
-                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_constrain_horizontal_bounds_to_parent(true)
-                    .with_main_axis_size(MainAxisSize::Min),
-            )
-        };
+    fn render(&self, _: &AppContext) -> Box<dyn Element> {
+        let mut row = Wrap::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_main_axis_alignment(MainAxisAlignment::Start)
+            .with_main_axis_size(MainAxisSize::Min)
+            .with_run_spacing(super::spacing::UDI_ROW_RUN_SPACING);
 
         self.display_chips.iter().for_each(|display_chip| {
-            let chip = display_chip.as_ref(app);
-            if chip.should_render(app) {
-                row.add_child(ChildView::new(display_chip).finish());
-            }
+            row.add_child(ChildView::new(display_chip).finish());
         });
 
         // This is a hack to apply horizontal clipping without vertical clipping (for padding).

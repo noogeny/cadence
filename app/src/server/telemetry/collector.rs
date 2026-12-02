@@ -21,10 +21,6 @@ impl TelemetryCollector {
         clear_event_queue();
     }
 
-    pub fn write_telemetry_events_to_disk(&self, _ctx: &mut ModelContext<TelemetryCollector>) {
-        clear_event_queue();
-    }
-
     pub fn flush_telemetry_events_for_shutdown(&self, _ctx: &mut ModelContext<TelemetryCollector>) {
         clear_event_queue();
     }

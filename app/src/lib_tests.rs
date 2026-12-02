@@ -1,7 +1,8 @@
 use clap::Parser as _;
 
 use super::*;
-
+#[cfg(feature = "tui")]
+use crate::ai::agent_sdk::authenticate_then_execute;
 #[cfg(feature = "tui")]
 use crate::auth::credentials::Credentials;
 

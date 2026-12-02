@@ -9,9 +9,7 @@ pub mod listener;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) mod plugin_manager;
 
-use crate::agent_status::ConversationStatus;
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
 
 use event::{CLIAgentEvent, CLIAgentEventSource, CLIAgentEventType};
 use warp_core::execution_mode::AppExecutionMode;
@@ -20,12 +18,7 @@ use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use self::listener::CLIAgentSessionListener;
 use super::CLIAgent;
-
-
-/// How long to wait, after observing a synthesized Ctrl-C write to a working
-/// CLI agent session's PTY, for further plugin activity before concluding the
-/// interrupt silently cancelled the session. See `observe_ctrl_c_write`.
-pub const CTRL_C_CANCEL_WINDOW: Duration = Duration::from_secs(2);
+use crate::agent_status::ConversationStatus;
 
 const NEEDS_INPUT_STATUS_MESSAGE: &str = "Agent requires user input";
 
@@ -50,11 +43,6 @@ pub enum CLIAgentSessionStatus {
         message: Option<String>,
         source: BlockedSource,
     },
-    /// The user interrupted the session with Ctrl-C and no further plugin
-    /// activity was observed within the grace window (see
-    /// `observe_ctrl_c_write`). Not terminal: a later `prompt_submit`
-    /// returns the session to `InProgress` like any other resumed turn.
-    Cancelled,
 }
 
 impl CLIAgentSessionStatus {
@@ -66,7 +54,6 @@ impl CLIAgentSessionStatus {
             CLIAgentSessionStatus::Blocked { message, .. } => ConversationStatus::Blocked {
                 blocked_action: message.clone().unwrap_or_default(),
             },
-            CLIAgentSessionStatus::Cancelled => ConversationStatus::Cancelled,
         }
     }
 }
@@ -108,23 +95,7 @@ pub enum CLIAgentInputState {
     Open {
         /// How this session was opened (for telemetry).
         entrypoint: CLIAgentInputEntrypoint,
-        
-        /// Whether the previous lock state was established while the input buffer was empty.
-        previous_was_lock_set_with_empty_buffer: bool,
     },
-}
-
-/// Why the CLI agent rich input was closed (for telemetry).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-pub enum CLIAgentRichInputCloseReason {
-    /// User explicitly closed (Escape, Ctrl-G, footer button).
-    Manual,
-    /// Auto-closed due to agent status change (e.g. Blocked).
-    AutoToggle,
-    /// Auto-dismissed after submitting a prompt.
-    Submit,
-    /// Closed for another reason (chip removed, session ended, shared session sync).
-    Other,
 }
 
 /// How a [`CLIAgentInputState`] was opened.
@@ -191,9 +162,6 @@ pub struct CLIAgentSession {
     /// `Some("user@hostname")` when running over SSH (warpified or legacy).
     /// Used as a key for per-host plugin install failure tracking.
     pub remote_host: Option<String>,
-    /// Draft text saved from the rich input composer when it was closed.
-    /// Restored into the editor when the composer is reopened.
-    pub draft_text: Option<String>,
     /// When the session was detected via a custom toolbar command pattern,
     /// the first word of the command (the binary/alias the user typed).
     /// Used to customize plugin instructions and force manual install mode.
@@ -205,10 +173,6 @@ pub struct CLIAgentSession {
 }
 
 impl CLIAgentSession {
-    pub fn is_remote(&self) -> bool {
-        self.remote_host.is_some()
-    }
-
     /// Whether the session surfaces trustworthy fine-grained status
     /// (in-progress / blocked / success). True only after receiving a rich OSC
     /// 777 notification. Codex's OSC 9 fallback emits only opaque `Stop`
@@ -217,19 +181,6 @@ impl CLIAgentSession {
     /// an actual rich notification arrives.
     pub fn supports_rich_status(&self) -> bool {
         self.received_rich_notification
-    }
-
-    /// Whether the session is blocked on a `NeedsInput` notification, so nothing should be
-    /// typed into its terminal.
-    #[cfg_attr(target_family = "wasm", allow(dead_code))]
-    pub fn is_blocked_on_needs_input(&self) -> bool {
-        matches!(
-            self.status,
-            CLIAgentSessionStatus::Blocked {
-                source: BlockedSource::NeedsInput,
-                ..
-            }
-        )
     }
 
     /// Clears state populated by `PermissionRequest`. Called whenever the
@@ -436,14 +387,8 @@ struct CtrlCCancelState {
 /// Singleton model that tracks pane-scoped CLI agent state and plugin-enriched session context.
 pub struct CLIAgentSessionsModel {
     sessions: HashMap<EntityId, CLIAgentSession>,
-    /// Tracks (agent, remote_host) pairs where an auto plugin operation (install or update) has failed.
-    /// Shared across all views so failure in one tab is reflected everywhere.
-    plugin_auto_failures: HashSet<(CLIAgent, Option<String>)>,
     /// Ctrl-C pending-cancel state, keyed by terminal view. See `observe_ctrl_c_write`.
     ctrl_c_cancel_state: HashMap<EntityId, CtrlCCancelState>,
-    /// Source of `CtrlCCancelState::armed_token` values. Monotonically increasing;
-    /// never reused, so a stale callback can never alias a newer window.
-    next_ctrl_c_token: u64,
 }
 
 impl Entity for CLIAgentSessionsModel {
@@ -456,9 +401,7 @@ impl CLIAgentSessionsModel {
     pub fn new() -> Self {
         Self {
             sessions: HashMap::new(),
-            plugin_auto_failures: HashSet::new(),
             ctrl_c_cancel_state: HashMap::new(),
-            next_ctrl_c_token: 0,
         }
     }
 
@@ -536,7 +479,6 @@ impl CLIAgentSessionsModel {
                 listener: Some(listener),
                 plugin_version,
                 remote_host,
-                draft_text: None,
                 custom_command_prefix: None,
                 received_rich_notification: false,
             },
@@ -840,99 +782,6 @@ impl CLIAgentSessionsModel {
         }
     }
 
-    /// Observes a Ctrl-C byte (`0x03`) written to this session's PTY.
-    ///
-    /// This is observation only: the caller is responsible for forwarding the
-    /// byte to the PTY unchanged and immediately, regardless of what this
-    /// does. If the session is currently interruptible — `InProgress` or
-    /// `Blocked`, rich-status-capable (excludes the Codex OSC 9 fallback),
-    /// and has seen at least one `prompt_submit` (guarding against the
-    /// optimistic `InProgress` set at registration, before any turn has
-    /// started) — arms a grace window after which the session resolves to
-    /// `Cancelled` if no disarming plugin activity arrives first (any event
-    /// except `IdlePrompt`, which is evidence of idleness rather than
-    /// aliveness; see `update_from_event`). A second Ctrl-C while a window
-    /// is already armed reuses it rather than resetting the clock.
-    pub fn observe_ctrl_c_write(
-        &mut self,
-        terminal_view_id: EntityId,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.observe_ctrl_c_write_with_window(terminal_view_id, CTRL_C_CANCEL_WINDOW, ctx);
-    }
-
-    fn observe_ctrl_c_write_with_window(
-        &mut self,
-        terminal_view_id: EntityId,
-        window: Duration,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let Some(session) = self.sessions.get(&terminal_view_id) else {
-            return;
-        };
-        let can_arm = matches!(
-            session.status,
-            CLIAgentSessionStatus::InProgress | CLIAgentSessionStatus::Blocked { .. }
-        ) && session.supports_rich_status()
-            && self
-                .ctrl_c_cancel_state
-                .get(&terminal_view_id)
-                .is_some_and(|state| state.has_seen_prompt_submit);
-        if !can_arm {
-            return;
-        }
-        if self
-            .ctrl_c_cancel_state
-            .get(&terminal_view_id)
-            .is_some_and(|state| state.pending_cancel.is_some())
-        {
-            return;
-        }
-
-        let token = self.next_ctrl_c_token;
-        self.next_ctrl_c_token += 1;
-        let state = self
-            .ctrl_c_cancel_state
-            .entry(terminal_view_id)
-            .or_default();
-        let handle = ctx.spawn_abortable(
-            async move { warpui::r#async::Timer::after(window).await },
-            move |model, _, ctx| model.resolve_pending_cancel(terminal_view_id, token, ctx),
-            |_, _| {},
-        );
-        state.pending_cancel = Some(handle);
-        state.armed_token = Some(token);
-    }
-
-    /// Called when a session's pending-cancel window lapses with no
-    /// disarming plugin event. Transitions the session to `Cancelled` unless
-    /// `token` no longer matches the currently armed window — meaning this
-    /// callback was already queued (post `Timer::after` completion, pre-poll)
-    /// when the window was disarmed, replaced, or removed, and
-    /// `SpawnedFutureHandle::abort` did not take effect in time to stop it.
-    fn resolve_pending_cancel(
-        &mut self,
-        terminal_view_id: EntityId,
-        token: u64,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let owns_current_window = self
-            .ctrl_c_cancel_state
-            .get_mut(&terminal_view_id)
-            .is_some_and(|state| {
-                if state.armed_token != Some(token) {
-                    return false;
-                }
-                state.pending_cancel = None;
-                state.armed_token = None;
-                true
-            });
-        if !owns_current_window {
-            return;
-        }
-        self.force_cancel(terminal_view_id, ctx);
-    }
-
     /// Aborts and clears any armed pending-cancel window for this terminal.
     /// Invalidates the token so a callback already queued when the abort
     /// fires too late to matter (see `resolve_pending_cancel`) is a no-op.
@@ -943,32 +792,6 @@ impl CLIAgentSessionsModel {
                 handle.abort();
             }
         }
-    }
-
-    /// Sets `status` to `Cancelled` and emits `StatusChanged`, unless the
-    /// session has already moved past `InProgress`/`Blocked` or no longer
-    /// exists.
-    fn force_cancel(&mut self, terminal_view_id: EntityId, ctx: &mut ModelContext<Self>) {
-        let Some(session) = self.sessions.get_mut(&terminal_view_id) else {
-            return;
-        };
-        if !matches!(
-            session.status,
-            CLIAgentSessionStatus::InProgress | CLIAgentSessionStatus::Blocked { .. }
-        ) {
-            return;
-        }
-
-        session.status = CLIAgentSessionStatus::Cancelled;
-        let agent = session.agent;
-        let session_context = Box::new(session.session_context.clone());
-        ctx.emit(CLIAgentSessionsModelEvent::StatusChanged {
-            terminal_view_id,
-            agent,
-            status: CLIAgentSessionStatus::Cancelled,
-            is_prompt_submit: false,
-            session_context,
-        });
     }
 
     /// Whether Ctrl-C cancellation has already resolved (`Cancelled`) or is
@@ -986,7 +809,6 @@ impl CLIAgentSessionsModel {
             .get(&terminal_view_id)
             .is_some_and(|state| state.pending_cancel.is_some())
     }
-
 
     pub fn close_input(
         &mut self,
@@ -1037,45 +859,6 @@ impl CLIAgentSessionsModel {
             terminal_view_id,
             agent,
         });
-    }
-
-    /// Records that an auto plugin operation (install or update) failed for the given agent/host.
-    /// `remote_host` is `None` for local sessions, `Some("user@hostname")` for remote.
-    #[cfg(not(target_family = "wasm"))]
-    pub fn record_plugin_auto_failure(&mut self, agent: CLIAgent, remote_host: Option<String>) {
-        self.plugin_auto_failures.insert((agent, remote_host));
-    }
-
-    /// Saves draft text from the rich input composer for the given terminal.
-    /// Stores `None` for empty or whitespace-only text.
-    pub fn set_draft(&mut self, terminal_view_id: EntityId, text: String) {
-        if let Some(session) = self.sessions.get_mut(&terminal_view_id) {
-            session.draft_text = if text.trim().is_empty() {
-                None
-            } else {
-                Some(text)
-            };
-        }
-    }
-
-    /// Clears any saved draft text for the given terminal.
-    pub fn clear_draft(&mut self, terminal_view_id: EntityId) {
-        if let Some(session) = self.sessions.get_mut(&terminal_view_id) {
-            session.draft_text = None;
-        }
-    }
-
-    /// Returns and clears the draft text for the given terminal, if any.
-    pub fn take_draft(&mut self, terminal_view_id: EntityId) -> Option<String> {
-        self.sessions
-            .get_mut(&terminal_view_id)
-            .and_then(|s| s.draft_text.take())
-    }
-
-    /// Whether an auto plugin operation has previously failed for this agent on this host.
-    pub fn has_plugin_auto_failed(&self, agent: CLIAgent, remote_host: &Option<String>) -> bool {
-        self.plugin_auto_failures
-            .contains(&(agent, remote_host.clone()))
     }
 }
 

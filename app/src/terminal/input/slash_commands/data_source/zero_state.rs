@@ -1,13 +1,8 @@
-use crate::skills::SkillManager;
-use itertools::Itertools;
-use warp_core::features::FeatureFlag;
-use warpui::{Entity, ModelHandle, SingletonEntity};
-
+use warpui::{Entity, ModelHandle};
 
 use crate::search::SyncDataSource;
 use crate::search::data_source::{Query, QueryResult};
 use crate::search::mixer::DataSourceRunErrorWrapper;
-use crate::settings::AISettings;
 use crate::terminal::input::slash_commands::{
     AcceptSlashCommandOrSavedPrompt, GuiSlashCommandDataSource, SlashCommandDataSource,
 };
@@ -40,15 +35,12 @@ impl SyncDataSource for GuiZeroStateDataSource {
             return Ok(vec![]);
         }
 
-        let source = self.slash_command_data_source.as_ref(app);
-        Ok(source
+        Ok(self
+            .slash_command_data_source
+            .as_ref(app)
             .ordered_zero_state_commands(app)
             .into_iter()
             .map(Into::into)
             .collect())
     }
 }
-
-
-
-

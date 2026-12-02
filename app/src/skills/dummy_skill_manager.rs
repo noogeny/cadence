@@ -2,9 +2,7 @@ use ai::skills::{ParsedSkill, SkillPathOrigin, SkillProvider, SkillReference};
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
-use crate::skills::{
-    ActiveSkillLookupError, SkillDescriptor, SkillManagerEvent, SkillPathQuery,
-};
+use crate::skills::{ActiveSkillLookupError, SkillDescriptor, SkillManagerEvent, SkillPathQuery};
 
 pub struct SkillManager {}
 
@@ -58,14 +56,12 @@ impl SkillManager {
         &self,
         reference: &SkillReference,
         path_origin: &SkillPathOrigin,
-        _ctx: &AppContext,
     ) -> Result<&ParsedSkill, ActiveSkillLookupError> {
         Err(ActiveSkillLookupError::for_reference(
             reference,
             path_origin,
         ))
     }
-
 
     pub fn skill_exists_for_any_provider(
         &self,

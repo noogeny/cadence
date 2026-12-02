@@ -30,6 +30,8 @@ message HostScopedRequest {
   // they establish per-connection subscription state, so they must be
   // delivered on (and answered by) a specific connection, never failed over.
   reserved 4, 7;
+  // Removed AI-only requests.
+  reserved 9, 10, 11, 13, 14, 18;
   oneof message {
     WriteFile write_file = 1;
     DeleteFile delete_file = 2;
@@ -37,16 +39,10 @@ message HostScopedRequest {
     SaveBuffer save_buffer = 5;
     ResolveConflict resolve_conflict = 6;
     DiscardFilesRequest discard_files = 8;
-    IndexCodebase index_codebase = 9;
-    DropCodebaseIndex drop_codebase_index = 10;
-    GetFragmentMetadataFromHash get_fragment_metadata_from_hash = 11;
     GetBranches get_branches = 12;
-    ResyncCodebase resync_codebase = 13;
-    UploadHandoffSnapshot upload_handoff_snapshot = 14;
     GitCommitChainRequest git_commit_chain = 15;
     GitPushRequest git_push = 16;
     GitCreatePrRequest git_create_pr = 17;
-    GitGenerateCommitMessageRequest git_generate_commit_message = 18;
     GitGetCommittedBranchFilesRequest git_get_committed_branch_files = 19;
     RipgrepSearchRequest ripgrep_search = 21;
     RenameFile rename_file = 22;
@@ -89,6 +85,8 @@ message Notification {
 // Push messages use an empty request_id to distinguish them from
 // request/response pairs.
 message ServerMessage {
+  // Removed AI-only responses and pushes.
+  reserved 12, 13, 24, 26, 31;
   string request_id = 1;
   oneof message {
     InitializeResponse initialize_response = 2;
@@ -101,8 +99,6 @@ message ServerMessage {
     DeleteFileResponse delete_file_response = 9;
     RunCommandResponse run_command_response = 10;
     ReadFileContextResponse read_file_context_response = 11;
-    CodebaseIndexStatusesSnapshot codebase_index_statuses_snapshot = 12;
-    CodebaseIndexStatusUpdated codebase_index_status_updated = 13;
     OpenBufferResponse open_buffer_response = 14;
     BufferUpdatedPush buffer_updated = 15;
     SaveBufferResponse save_buffer_response = 16;
@@ -113,13 +109,10 @@ message ServerMessage {
     DiffStateFileDelta diff_state_file_delta = 21;
     DiscardFilesResponse discard_files_response = 22;
     BufferConflictDetected buffer_conflict_detected = 23;
-    GetFragmentMetadataFromHashResponse get_fragment_metadata_from_hash_response = 24;
     GetBranchesResponse get_branches_response = 25;
-    UploadHandoffSnapshotResponse upload_handoff_snapshot_response = 26;
     GitCommitChainResponse git_commit_chain_response = 27;
     GitPushResponse git_push_response = 28;
     GitCreatePrResponse git_create_pr_response = 29;
-    GitGenerateCommitMessageResponse git_generate_commit_message_response = 31;
     GitGetCommittedBranchFilesResponse git_get_committed_branch_files_response = 32;
     GitStatusPush git_status_push = 34;
     GitHubPrInfoPush github_pr_info_push = 35;
@@ -142,8 +135,7 @@ message Initialize {
   string user_email = 3;
   // Whether the user has enabled crash reporting in their privacy settings.
   bool crash_reporting_enabled = 4;
-  // Client-resolved codebase index limits for parity with local indexing.
-  optional CodebaseIndexLimits codebase_index_limits = 5;
+  reserved 5;
 }
 
 // Sent by the client when its bearer credential rotates after initialization.
@@ -159,14 +151,7 @@ message Authenticate {
 // This is a notification (fire-and-forget) — the server does not send a response.
 message UpdatePreferences {
   bool crash_reporting_enabled = 1;
-  optional CodebaseIndexLimits codebase_index_limits = 2;
-}
-
-message CodebaseIndexLimits {
-  // Empty means unlimited.
-  optional uint64 max_indices_allowed = 1;
-  uint64 max_files_per_repo = 2;
-  uint64 embedding_generation_batch_size = 3;
+  reserved 2;
 }
 
 // Sent by the client to cancel an in-progress request.
@@ -250,15 +235,6 @@ message ErrorResponse {
 
 // ── Remote Agent Mode context ─────────────────────────────────────
 
-// Metadata specific to a skill bundled with Warp.
-message BundledSkillMetadata {
-  // Directory-based skill ID, unique within the bundled catalog.
-  string id = 1;
-  // When set, the skill is only active while the named MCP integration
-  // is running on the client (e.g. "figma"). Evaluated client-side.
-  optional string requires_mcp = 2;
-}
-
 // Marker metadata for a file-based skill from the daemon host's home directory.
 message HomeSkillMetadata {}
 
@@ -267,8 +243,8 @@ message RemoteSkillProto {
   // Absolute path to the file on this host.
   string path = 1;
   string content = 2;
+  reserved 3;
   oneof source {
-    BundledSkillMetadata bundled = 3;
     HomeSkillMetadata home = 4;
   }
 }
@@ -419,55 +395,6 @@ message DeleteFileResponse {
 
 message DeleteFileSuccess {}
 
-// ── Read file context (batch) ─────────────────────────────────────
-
-// A single file to read, with optional line ranges.
-message ReadFileContextFile {
-  string path = 1;
-  // 1-indexed line ranges (start..end). Empty = read entire file.
-  repeated LineRange line_ranges = 2;
-}
-
-message LineRange {
-  uint32 start = 1;
-  uint32 end = 2;
-}
-
-// Client → server: batch read multiple files with full context.
-message ReadFileContextRequest {
-  repeated ReadFileContextFile files = 1;
-  // Per-file byte limit. Absent = use server default.
-  optional uint32 max_file_bytes = 2;
-  // Cumulative byte budget across all files. Absent = no batch limit.
-  optional uint32 max_batch_bytes = 3;
-}
-
-// Server → client: result of a ReadFileContextRequest.
-// Per-file failures are reported in `failed_files`, not as a top-level error.
-// Catastrophic server errors (malformed request, etc.) use the generic ErrorResponse.
-message ReadFileContextResponse {
-  repeated FileContextProto file_contexts = 1;
-  repeated FailedFileRead failed_files = 2;
-}
-
-message FailedFileRead {
-  string path = 1;
-  FileOperationError error = 2;
-}
-
-message FileContextProto {
-  string file_name = 1;
-  oneof content {
-    string text_content = 2;
-    bytes binary_content = 3;
-  }
-  // Optional 1-indexed line range this segment covers.
-  optional uint32 line_range_start = 4;
-  optional uint32 line_range_end = 5;
-  optional uint64 last_modified_epoch_millis = 6;
-  uint32 line_count = 7;
-}
-
 // ── Ripgrep search (global search) ────────────────────────────────
 
 // Client → server: run a ripgrep search over the given root directories
@@ -518,99 +445,40 @@ message RipgrepSearchSubmatch {
   uint64 byte_end = 2;
 }
 
-// ── Remote codebase indexing status ───────────────────────────────
+// ── Read file text (batch) ────────────────────────────────────────
 
-message IndexCodebase {
-  string repo_path = 1;
-  string auth_token = 2;
-}
-message ResyncCodebase {
-  string repo_path = 1;
-  string auth_token = 2;
-  CodebaseResyncMode mode = 3;
-}
-enum CodebaseResyncMode {
-  CODEBASE_RESYNC_MODE_FULL = 0;
-  CODEBASE_RESYNC_MODE_INCREMENTAL = 1;
+message ReadFileContextFile {
+  string path = 1;
+  reserved 2;
 }
 
-message DropCodebaseIndex {
-  string repo_path = 1;
-  string auth_token = 2;
-}
-message GetFragmentMetadataFromHash {
-  string repo_path = 1;
-  string root_hash = 2;
-  repeated string content_hashes = 3;
-}
-
-message FragmentMetadata {
-  string content_hash = 1;
-  string path = 2;
-  uint32 start_line = 3;
-  uint32 end_line = 4;
-  uint64 byte_start = 5;
-  uint64 byte_end = 6;
+// Client → server: batch read the full text of multiple files.
+message ReadFileContextRequest {
+  repeated ReadFileContextFile files = 1;
+  // Per-file byte limit. Absent = use server default.
+  optional uint32 max_file_bytes = 2;
+  // Cumulative byte budget across all files. Absent = no batch limit.
+  optional uint32 max_batch_bytes = 3;
 }
 
-message MissingFragmentMetadata {
-  string content_hash = 1;
+// Server → client: result of a ReadFileContextRequest.
+// Per-file failures are reported in `failed_files`, not as a top-level error.
+message ReadFileContextResponse {
+  repeated FileContextProto file_contexts = 1;
+  repeated FailedFileRead failed_files = 2;
+}
+
+message FailedFileRead {
+  string path = 1;
   FileOperationError error = 2;
 }
-enum FragmentMetadataLookupErrorCode {
-  FRAGMENT_METADATA_LOOKUP_ERROR_CODE_UNSPECIFIED = 0;
-  REMOTE_CODEBASE_INDEXING_NOT_ENABLED = 1;
-  INVALID_REPO_PATH = 2;
-  INVALID_ROOT_HASH = 3;
-  INDEX_NOT_FOUND = 4;
-  INDEX_NOT_SYNCED = 5;
-  ROOT_HASH_MISMATCH = 6;
-}
 
-message FragmentMetadataLookupError {
-  FragmentMetadataLookupErrorCode code = 1;
-  string message = 2;
-  optional string current_root_hash = 3;
-}
-message GetFragmentMetadataFromHashSuccess {
-  repeated FragmentMetadata fragments = 1;
-  repeated MissingFragmentMetadata missing_hashes = 2;
-}
-
-message GetFragmentMetadataFromHashResponse {
-  oneof result {
-    GetFragmentMetadataFromHashSuccess success = 1;
-    FragmentMetadataLookupError error = 2;
+message FileContextProto {
+  string file_name = 1;
+  oneof content {
+    string text_content = 2;
   }
-}
-
-enum CodebaseIndexStatusState {
-  CODEBASE_INDEX_STATUS_STATE_UNSPECIFIED = 0;
-  CODEBASE_INDEX_STATUS_STATE_NOT_ENABLED = 1;
-  CODEBASE_INDEX_STATUS_STATE_UNAVAILABLE = 2;
-  CODEBASE_INDEX_STATUS_STATE_DISABLED = 3;
-  CODEBASE_INDEX_STATUS_STATE_QUEUED = 4;
-  CODEBASE_INDEX_STATUS_STATE_INDEXING = 5;
-  CODEBASE_INDEX_STATUS_STATE_READY = 6;
-  CODEBASE_INDEX_STATUS_STATE_STALE = 7;
-  CODEBASE_INDEX_STATUS_STATE_FAILED = 8;
-}
-message CodebaseIndexStatus {
-  string repo_path = 1;
-  CodebaseIndexStatusState state = 2;
-  optional uint64 last_updated_epoch_millis = 3;
-  optional uint64 progress_completed = 4;
-  optional uint64 progress_total = 5;
-  optional string failure_message = 6;
-  optional string root_hash = 7;
-}
-
-message CodebaseIndexStatusesSnapshot {
-  repeated CodebaseIndexStatus statuses = 1;
-}
-
-message CodebaseIndexStatusUpdated {
-  CodebaseIndexStatus status = 1;
+  reserved 3 to 7;
 }
 
 // ── Server → client push messages ─────────────────────────────────
@@ -686,21 +554,6 @@ message BufferUpdatedPush {
   uint64 new_server_version = 2;
   uint64 expected_client_version = 3;
   repeated TextEdit edits = 4;
-}
-
-// Client → server: request the daemon gather a handoff snapshot and upload it.
-// All paths must be absolute paths on the remote host's filesystem.
-message UploadHandoffSnapshot {
-  // Absolute paths the agent touched (file edits, working directories).
-  // Non-absolute or empty entries are rejected by the daemon.
-  repeated string paths = 1;
-}
-
-// Daemon → client: result of the handoff snapshot upload.
-message UploadHandoffSnapshotResponse {
-  optional string initial_snapshot_token = 1;
-  bool success = 2;
-  optional string error = 3;
 }
 
 // Client → server: close a buffer (stop watching).

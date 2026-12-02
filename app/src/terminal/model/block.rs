@@ -1,7 +1,7 @@
 mod serialized_block;
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io;
 use std::iter::DoubleEndedIterator;
 use std::num::NonZeroUsize;
@@ -13,11 +13,11 @@ use chrono::{DateTime, Duration, FixedOffset, Local};
 use enum_iterator::all;
 use hex;
 use instant::Instant;
+
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::Vector2F;
 pub use serialized_block::*;
 use warp_core::command::ExitCode;
-use warp_core::features::FeatureFlag;
 use warp_errors::report_error;
 use warp_terminal::model::grid::Dimensions as _;
 use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
@@ -38,7 +38,6 @@ use super::kitty::{KittyAction, KittyResponse};
 use super::secrets::RespectObfuscatedSecrets;
 use super::selection::ScrollDelta;
 use super::session::{Sessions, command_executor};
-
 
 use crate::context_chips::prompt_snapshot::PromptSnapshot;
 use crate::server::block::DisplaySetting;
@@ -76,25 +75,6 @@ pub const LONG_RUNNING_BOTTOM_PADDING_LINES: f32 = 0.2;
 /// https://github.com/warpdotdev/command-corrections/blob/main/src/lib.rs#L109
 pub(super) fn has_block_failed(exit_code: ExitCode, block_state: BlockState) -> bool {
     block_state == BlockState::DoneWithExecution && !exit_code.was_successful()
-}
-
-/// Selects which conversation-associated blocks contribute to a transcript layout.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TranscriptScope {
-    /// Includes every block regardless of its conversation associations.
-    Unfiltered,
-    /// Includes top-level terminal blocks.
-    #[default]
-    Terminal,
-
-}
-
-impl TranscriptScope {
-
-    /// Returns whether the scope displays a conversation transcript.
-    pub fn is_conversation(self) -> bool {
-        matches!(self, Self::Conversation(_))
-    }
 }
 
 pub(super) const MAX_SERIALIZED_STYLIZED_OUTPUT_LINES: usize = 5000;
@@ -141,39 +121,6 @@ pub struct BlocklistEnvVarMetadata {
     pub block_id: String,
     /// whether or not the env var block should be hidden
     pub should_hide_block: bool,
-}
-
-/// Tracks which views (terminal and/or agent conversations) a block should be visible in.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum AgentViewVisibility {
-    /// Block was created in terminal mode. It should always be visible in terminal view,
-    /// and may also be attached to conversations as context.
-    Terminal {
-        
-        
-    },
-    /// Block was created inside an agent view conversation.
-    Agent {
-        
-        
-        
-    },
-}
-
-impl AgentViewVisibility {
-    /// Visibility for a block created in the top-level terminal (not in an agent view).
-    pub fn new_from_terminal() -> Self {
-        Self::Terminal {
-            
-            
-        }
-    }
-
-
-
-
-
-
 }
 
 pub struct Block {
@@ -238,14 +185,8 @@ pub struct Block {
     /// model because they may be shown for debugging purposes.
     pub(super) is_for_in_band_command: bool,
 
-    /// `true` if this command block corresponds to a startup command in an oz environment executed
-    /// in cloud mode.
-    is_oz_environment_startup_command: bool,
-
     /// Blocklist Env var metadata associated with this block, if any.
     env_var_metadata: Option<BlocklistEnvVarMetadata>,
-
-
 
     /// This represents when a banner appears in this Block above the prompt.
     pub(super) block_banner: Option<WithinBlockBanner>,
@@ -290,22 +231,8 @@ pub struct Block {
     /// track the count of discarded newlines here in order to correct the row number.
     leading_linefeeds_ignored: usize,
 
-    /// `true` if client-side telemetry for user-generated AI data is enabled.
-    pub(super) is_ai_ugc_telemetry_enabled: bool,
-
     /// Only set on restored blocks. Indicates whether the block was local or from a remote session.
     restored_block_was_local: Option<bool>,
-
-    /// Tracks which views (terminal and/or agent conversations) this block should be visible in.
-    ///
-    /// This is only used if `FeatureFlag::AgentView` is enabled.
-    agent_view_visibility: AgentViewVisibility,
-
-    /// Whether natural language detection (NLD) was overridden (i.e., the user had manually locked
-    /// the input type) at the time this block's command was submitted.
-    ///
-    /// This is used for debugging UI shown in the block header on dogfood builds.
-    nld_overridden: bool,
 
     visible_bootstrap_block_event_sent: bool,
 }
@@ -439,7 +366,7 @@ impl From<&Block> for BlockType {
             BootstrapStage::RestoreBlocks => BlockType::Restored,
             BootstrapStage::WarpInput | BootstrapStage::Bootstrapped => BlockType::BootstrapHidden,
             BootstrapStage::ScriptExecution => {
-                if block.is_empty(&TranscriptScope::Terminal) {
+                if block.is_empty() {
                     BlockType::BootstrapHidden
                 } else {
                     let serialized_block = block.into();
@@ -466,7 +393,6 @@ impl From<&Block> for BlockType {
                             id,
                             Block::compute_output_truncated_with_obfuscated_secrets
                         ),
-                        block.agent_interaction_metadata().is_some(),
                         block.command_start_time(),
                         block.output_grid().len() as u64,
                         block.output_grid().grid_handler().num_lines_truncated(),
@@ -795,8 +721,6 @@ fn calculate_optimal_row_counts(
 }
 
 impl Block {
-
-
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: BlockId,
@@ -810,8 +734,6 @@ impl Block {
         block_index: BlockIndex,
         honor_ps1: bool,
         should_scan_for_secrets: ObfuscateSecrets,
-        is_ai_ugc_telemetry_enabled: bool,
-        conversation_id: Option<AIConversationId>,
     ) -> Self {
         let perform_reset_grid_checks = if cfg!(windows) && bootstrap_stage.is_done() {
             PerformResetGridChecks::Yes
@@ -875,7 +797,6 @@ impl Block {
             shell_host: None,
             is_for_in_band_command: false,
             env_var_metadata: None,
-            
             block_banner: None,
             ignore_next_rprompt: false,
             prompt_snapshot: None,
@@ -887,62 +808,17 @@ impl Block {
             should_hide_output_grid: false,
             should_hide_command_grid: false,
             leading_linefeeds_ignored: 0,
-            is_ai_ugc_telemetry_enabled,
             restored_block_was_local: None,
-            agent_view_visibility: match conversation_id {
-                Some(id) => AgentViewVisibility::new_from_conversation(id),
-                None => AgentViewVisibility::new_from_terminal(),
-            },
-            nld_overridden: false,
-            is_oz_environment_startup_command: false,
             visible_bootstrap_block_event_sent: false,
         }
     }
+
     pub fn id(&self) -> &BlockId {
         &self.id
     }
 
     pub fn size(&self) -> SizeInfo {
         self.size
-    }
-
-    pub fn interaction_mode(&self) -> &InteractionMode {
-        &self.interaction_mode
-    }
-
-
-
-    /// Resets this block's visibility to terminal mode.
-    /// Use this when a block is being returned to terminal context (e.g., exiting agent view).
-    pub fn clear_conversation_id(&mut self) {
-        self.agent_view_visibility = AgentViewVisibility::new_from_terminal();
-    }
-
-    /// Sets this block's agent view visibility state directly.
-    /// Use this when restoring a block from serialization.
-    pub fn set_agent_view_visibility(&mut self, visibility: AgentViewVisibility) {
-        self.agent_view_visibility = visibility;
-    }
-
-
-
-
-
-    pub fn agent_view_visibility(&self) -> &AgentViewVisibility {
-        &self.agent_view_visibility
-    }
-
-    /// Returns whether NLD was overridden (input type was manually locked) when this block's
-    /// command was submitted.
-    ///
-    /// This is used for debugging UI shown in the block header on dogfood builds.
-    pub fn nld_overridden(&self) -> bool {
-        self.nld_overridden
-    }
-
-    /// Sets whether NLD was overridden at command submission time.
-    pub fn set_nld_overridden(&mut self, nld_overridden: bool) {
-        self.nld_overridden = nld_overridden;
     }
 
     pub fn set_trim_trailing_blank_rows(&mut self, trim: bool) {
@@ -1202,9 +1078,9 @@ impl Block {
         self.header_grid.clone_command_from_blockgrid(command);
     }
 
-    pub fn is_empty(&self, transcript_scope: &TranscriptScope) -> bool {
+    pub fn is_empty(&self) -> bool {
         // TODO(vorporeal): this should use a larger epsilon
-        self.height(transcript_scope).as_f64() < f64::EPSILON
+        self.height().as_f64() < f64::EPSILON
     }
 
     pub fn is_restored(&self) -> bool {
@@ -1225,24 +1101,9 @@ impl Block {
     }
 
     /// If true, this block is hidden and has a height of 0.
-    pub fn should_hide_block(&self, transcript_scope: &TranscriptScope) -> bool {
+    pub fn should_hide_block(&self) -> bool {
         if self.hidden {
             return true;
-        }
-        if FeatureFlag::AgentView.is_enabled() {
-            match transcript_scope {
-                
-                TranscriptScope::Terminal => {
-                    // Terminal view - hide blocks that were created in agent mode
-                    if matches!(
-                        self.agent_view_visibility,
-                        AgentViewVisibility::Agent { .. }
-                    ) {
-                        return true;
-                    }
-                }
-                TranscriptScope::Unfiltered => {}
-            }
         }
 
         let is_bootstrap_block = self.bootstrap_stage == BootstrapStage::WarpInput;
@@ -1261,7 +1122,7 @@ impl Block {
                 .as_ref()
                 .is_some_and(|metadata| metadata.should_hide_block)
             || (self.is_for_in_band_command && !self.show_in_band_command_blocks)
-            }
+    }
 
     pub fn is_hidden(&self) -> bool {
         self.hidden
@@ -1270,14 +1131,6 @@ impl Block {
     /// Prevent the block from showing in the blocklist.
     pub fn hide(&mut self) {
         self.hidden = true;
-    }
-
-    pub fn is_oz_environment_startup_command(&self) -> bool {
-        self.is_oz_environment_startup_command
-    }
-
-    pub(super) fn set_is_oz_environment_startup_command(&mut self, is_startup_command: bool) {
-        self.is_oz_environment_startup_command = is_startup_command;
     }
 
     /// Reset the block so it's no longer hidden. Undoes the effects of Self::hide().
@@ -1306,29 +1159,19 @@ impl Block {
         self.should_hide_command_grid = should_hide;
     }
 
-    /// Returns true iff this block should be used as a scrollback block in a shared session context.
-    /// The active block is included when it is eligible so viewers can restore the active prompt.
-    pub fn is_scrollback_block_for_shared_session(
-        &self,
-        transcript_scope: &TranscriptScope,
-    ) -> bool {
-        !self.should_hide_block(transcript_scope) && !self.is_restored()
-    }
-
     pub fn index(&self) -> BlockIndex {
         self.block_index
     }
 
     /// `true` if the block is rendered in the blocklist.
-    pub fn is_visible(&self, transcript_scope: &TranscriptScope) -> bool {
-        self.height(transcript_scope) > Lines::zero()
+    pub fn is_visible(&self) -> bool {
+        self.height() > Lines::zero()
     }
 
     /// Height is the source-of-truth determinant for whether or not a block is hidden (i.e. if it
-    /// has a height of 0). Thus it depends on the transcript scope, which affects whether a block
-    /// should be hidden.
-    pub fn height(&self, transcript_scope: &TranscriptScope) -> Lines {
-        if self.should_hide_block(transcript_scope) {
+    /// has a height of 0).
+    pub fn height(&self) -> Lines {
+        if self.should_hide_block() {
             Lines::zero()
         } else {
             self.block_banner_height()
@@ -1446,11 +1289,13 @@ impl Block {
             self.prompt_and_command_grid().should_scan_for_secrets(),
             ObfuscateSecrets::No
         ) {
+            secret_redaction::redact_secrets(&mut processed_input);
         }
         if matches!(
             self.output_grid().should_scan_for_secrets(),
             ObfuscateSecrets::No
         ) {
+            secret_redaction::redact_secrets(&mut processed_output);
         }
 
         (processed_input, processed_output)
@@ -1605,38 +1450,28 @@ impl Block {
             self.prompt_and_command_grid().should_scan_for_secrets,
             ObfuscateSecrets::No
         ) {
+            secret_redaction::redact_secrets(&mut command);
         }
         command
     }
 
     fn compute_output_truncated(&self) -> String {
-        if self.is_ai_ugc_telemetry_enabled {
-            // If telemetry is enabled, we collect the full output but are limiting it to
-            // the first and last 2500 lines in case the block is very large.
-            self.output_grid().content_summary(2500, 2500, false)
-        } else {
-            self.output_grid()
-                .contents_to_string(false, Some(MAX_SERIALIZED_OUTPUT_LINES))
-        }
+        self.output_grid()
+            .contents_to_string(false, Some(MAX_SERIALIZED_OUTPUT_LINES))
     }
 
     /// Computes [`UserBlockCompleted::output_truncated_with_obfuscated_secrets`] lazily from the live
     /// block.
     fn compute_output_truncated_with_obfuscated_secrets(&self) -> String {
-        let mut output = if self.is_ai_ugc_telemetry_enabled {
-            self.output_grid().content_summary(2500, 2500, true)
-        } else {
-            self.output_grid()
-                .contents_to_string_force_secrets_obfuscated(
-                    false,
-                    Some(MAX_SERIALIZED_OUTPUT_LINES),
-                )
-        };
+        let mut output = self
+            .output_grid()
+            .contents_to_string_force_secrets_obfuscated(false, Some(MAX_SERIALIZED_OUTPUT_LINES));
         // If secret redaction is disabled, we manually scan for secrets and redact them.
         if matches!(
             self.output_grid().should_scan_for_secrets,
             ObfuscateSecrets::No
         ) {
+            secret_redaction::redact_secrets(&mut output);
         }
         output
     }
@@ -2436,7 +2271,7 @@ impl Block {
             x if x < (self.output_grid_offset() + self.output_grid_displayed_height()) => {
                 BlockSection::OutputGrid((row - self.output_grid_offset()).max(Lines::zero()))
             }
-            x if x < self.height(&TranscriptScope::Terminal) => BlockSection::PaddingBottom,
+            x if x < self.height() => BlockSection::PaddingBottom,
             _ => BlockSection::NotContained,
         }
     }
@@ -2678,12 +2513,6 @@ impl Block {
             self.output_grid.needs_bracketed_paste()
         }
     }
-
-    /// Returns `true` if this block is a valid option to use as context for an AI model.
-    pub fn can_be_ai_context(&self, transcript_scope: &TranscriptScope) -> bool {
-        self.is_visible(transcript_scope)
-            && !self.is_in_band_command_block()
-            }
 
     pub fn estimated_heap_usage_bytes(&self) -> usize {
         // For now, we're only factoring in heap allocations in grids, and not

@@ -1,11 +1,10 @@
-use crate::persisted_workspace::PersistedWorkspace;
 use ai::workspace::WorkspaceMetadata;
 use fuzzy_match::{FuzzyMatchResult, match_indices_case_insensitive};
 use itertools::Itertools;
 use warpui::{AppContext, Entity, SingletonEntity};
 
 use super::RepoSearchItem;
-
+use crate::persisted_workspace::PersistedWorkspace;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::data_source::{Query, QueryResult};
 use crate::search::mixer::{DataSourceRunErrorWrapper, SyncDataSource};

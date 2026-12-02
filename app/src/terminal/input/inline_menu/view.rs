@@ -32,7 +32,6 @@ use warpui::{
     ViewContext, ViewHandle, WeakViewHandle,
 };
 
-
 use crate::search::item::IconLocation;
 use crate::search::mixer::{SearchMixer, SearchMixerEvent};
 use crate::search::result_renderer::{
@@ -320,7 +319,6 @@ pub struct InlineMenuView<A: InlineMenuAction, T: 'static + Send + Sync = ()> {
     weak_handle: WeakViewHandle<Self>,
     positioner: ModelHandle<InlineMenuPositioner>,
     message_bar: ViewHandle<InlineMenuMessageBar<A, T>>,
-
     header_config: InlineMenuHeaderConfig,
     banner_fn: Option<BannerFn>,
     resize_handle: DragResizeHandle,
@@ -330,7 +328,6 @@ pub struct InlineMenuView<A: InlineMenuAction, T: 'static + Send + Sync = ()> {
 }
 
 impl<A: InlineMenuAction> InlineMenuView<A> {
-
     /// Create a new InlineMenuView with the given mixer, positioner, and styles.
     ///
     /// The view subscribes to mixer events and updates result_renderers automatically.
@@ -354,7 +351,6 @@ impl<A: InlineMenuAction> InlineMenuView<A> {
 }
 
 impl<A: InlineMenuAction, T: 'static + Send + Sync + Clone + PartialEq> InlineMenuView<A, T> {
-
     pub fn new_with_tabs(
         mixer: ModelHandle<SearchMixer<A>>,
         positioner: ModelHandle<InlineMenuPositioner>,
@@ -376,8 +372,6 @@ impl<A: InlineMenuAction, T: 'static + Send + Sync + Clone + PartialEq> InlineMe
 }
 
 impl<A: InlineMenuAction, T: 'static + Send + Sync> InlineMenuView<A, T> {
-
-
     fn new_inner(
         mixer: ModelHandle<SearchMixer<A>>,
         positioner: ModelHandle<InlineMenuPositioner>,
@@ -513,6 +507,7 @@ impl<A: InlineMenuAction, T: 'static + Send + Sync> InlineMenuView<A, T> {
             dismiss_on_row_click: false,
         }
     }
+
     pub fn with_header_config(mut self, config: InlineMenuHeaderConfig) -> Self {
         self.header_config = config;
         self
@@ -1130,9 +1125,7 @@ impl<A: InlineMenuAction, T: 'static + Send + Sync> View for InlineMenuView<A, T
                             !is_rendering_below_input || !has_header,
                             false,
                         )
-                        .with_border_fill({
-                            input::terminal::styles::default_border_color(theme)
-                        }),
+                        .with_border_fill(input::terminal::styles::default_border_color(theme)),
                 )
                 .finish(),
         )

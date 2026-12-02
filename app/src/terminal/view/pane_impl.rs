@@ -12,6 +12,7 @@ use warpui::{
 };
 
 use super::{Event, PaneConfiguration, TerminalAction, TerminalViewState};
+
 use crate::appearance::Appearance;
 use crate::features::FeatureFlag;
 use crate::menu::{MenuItem, MenuItemFields};
@@ -24,11 +25,20 @@ use crate::pane_group::pane::view::header::render_pane_header_draggable;
 use crate::pane_group::pane::{PaneStack, view};
 use crate::pane_group::{BackingView, SplitPaneState, TOGGLE_MAXIMIZE_PANE_BINDING_NAME};
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
+
 use crate::terminal::{TerminalManager, TerminalView};
+use crate::ui_components::agent_icon::terminal_view_agent_icon_variant;
+use crate::ui_components::icon_with_status::render_icon_with_status;
 use crate::ui_components::{blended_colors, icons};
 use crate::util::bindings::keybinding_name_to_display_string;
 use crate::workspace::tab_settings::TabSettings;
+#[cfg(target_arch = "wasm32")]
+use crate::workspace::{WorkspaceAction, WorkspaceRegistry};
 
+/// Total size of the agent icon-with-status component rendered in the pane header.
+/// Sub-components (circle, badge, cloud) are derived inside `render_icon_with_status`.
+/// Sized so the component fits comfortably within `PANE_HEADER_HEIGHT` (34px) with a
+/// few pixels of vertical buffer.
 const PANE_HEADER_AGENT_SIZE: f32 = 26.;
 
 impl TerminalView {
@@ -86,8 +96,8 @@ impl TerminalView {
             });
     }
 
-    /// Set the pane title from the CLI agent session when available, falling back to the
-    /// terminal title.
+    /// Sets the pane title from the CLI agent session when available, falling back to the terminal
+    /// title.
     pub(super) fn update_pane_configuration(&mut self, ctx: &mut ViewContext<Self>) {
         let new_pane_title = self
             .selected_cli_agent_title_for_chrome(ctx)
@@ -120,17 +130,32 @@ impl TerminalView {
         app: &AppContext,
     ) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
-        let title = self.pane_configuration.as_ref(app).title().to_owned();
+        let pane_config = self.pane_configuration.as_ref(app);
+        let title = pane_config.title().to_owned();
+        let theme = appearance.theme();
+        let render_agent_circle = |variant| {
+            render_icon_with_status(
+                variant,
+                PANE_HEADER_AGENT_SIZE,
+                0.,
+                theme,
+                theme.background(),
+            )
+        };
+        let pane_indicator = terminal_view_agent_icon_variant(self, app)
+            .map(render_agent_circle)
+            .or_else(|| self.render_terminal_mode_indicator(app));
 
+        let is_pane_dragging = header_ctx.draggable_state.is_dragging();
         let mut center_row = Flex::row()
             .with_main_axis_alignment(MainAxisAlignment::Center)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_main_axis_size(MainAxisSize::Min);
-        if let Some(indicator) = self.render_terminal_mode_indicator(app) {
+        if let Some(indicator) = pane_indicator {
             center_row.add_child(Container::new(indicator).with_margin_right(4.).finish());
         }
         let title_text = render_pane_header_title_text(title, appearance, ClipConfig::start());
-        if header_ctx.draggable_state.is_dragging() {
+        if is_pane_dragging {
             // During drag, all children must be non-flex to avoid panics
             // from infinite constraints on flex children.
             center_row.add_child(title_text);
@@ -154,19 +179,26 @@ impl TerminalView {
                 .theme()
                 .sub_text_color(appearance.theme().background()),
         );
+        let mut right_row = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_main_axis_size(MainAxisSize::Min);
         let show_close_button = self
             .focus_handle
             .as_ref()
             .is_some_and(|h| h.is_in_split_pane(app));
-        let buttons = render_pane_header_buttons::<TerminalAction, TerminalAction>(
-            header_ctx,
-            appearance,
-            show_close_button,
-            icon_color,
-            None,
+        right_row.add_child(
+            render_pane_header_buttons::<TerminalAction, TerminalAction>(
+                header_ctx,
+                appearance,
+                show_close_button,
+                icon_color,
+                None,
+            ),
         );
         let icon_button_count = show_close_button as u32 + header_ctx.has_overflow_items as u32;
-        (buttons, header_edge_min_width(icon_button_count))
+
+        let min_width = header_edge_min_width(icon_button_count);
+        (right_row.finish(), min_width)
     }
 
     fn render_terminal_pane_header(
@@ -174,11 +206,12 @@ impl TerminalView {
         header_ctx: &view::HeaderRenderContext,
         app: &AppContext,
     ) -> Box<dyn Element> {
+        let left = Flex::row().finish();
         let center = self.render_header_title(header_ctx, app);
         let (right, min_actions_width) = self.render_header_actions(header_ctx, app);
 
         let header = render_three_column_header(
-            Flex::row().finish(),
+            left,
             center,
             right,
             CenteredHeaderEdgeWidth {
@@ -230,29 +263,32 @@ impl BackingView for TerminalView {
         self.redetermine_global_focus(ctx);
     }
 
-    fn on_pane_header_overflow_menu_toggled(&mut self, _: bool, _: &mut ViewContext<Self>) {}
-
     fn pane_header_overflow_menu_items(
         &self,
         ctx: &AppContext,
     ) -> Vec<MenuItem<Self::PaneHeaderOverflowMenuAction>> {
-        let split_pane_state = self.split_pane_state(ctx);
-        if !split_pane_state.is_in_split_pane() {
-            return vec![];
+        let mut items = vec![];
+
+        // Split-pane related items.
+        if self.split_pane_state(ctx).is_in_split_pane() {
+            let is_maximized = self.split_pane_state(ctx).is_maximized();
+            items.push(
+                MenuItemFields::toggle_pane_action(is_maximized)
+                    .with_on_select_action(TerminalAction::ToggleMaximizePane)
+                    .with_key_shortcut_label(keybinding_name_to_display_string(
+                        TOGGLE_MAXIMIZE_PANE_BINDING_NAME,
+                        ctx,
+                    ))
+                    .into_item(),
+            );
         }
-        vec![
-            MenuItemFields::toggle_pane_action(split_pane_state.is_maximized())
-                .with_on_select_action(TerminalAction::ToggleMaximizePane)
-                .with_key_shortcut_label(keybinding_name_to_display_string(
-                    TOGGLE_MAXIMIZE_PANE_BINDING_NAME,
-                    ctx,
-                ))
-                .into_item(),
-        ]
+
+        items
     }
 
     fn should_render_header(&self, app: &AppContext) -> bool {
-        FeatureFlag::ContextWindowUsageV2.is_enabled() && self.split_pane_state(app).is_in_split_pane()
+        FeatureFlag::ContextWindowUsageV2.is_enabled()
+            && self.split_pane_state(app).is_in_split_pane()
     }
 
     fn render_header_content(
@@ -269,6 +305,7 @@ impl BackingView for TerminalView {
     /// Sets the focus handle for this terminal view, enabling it to track its split pane state.
     fn set_focus_handle(&mut self, focus_handle: PaneFocusHandle, ctx: &mut ViewContext<Self>) {
         self.focus_handle = Some(focus_handle.clone());
+        // Subscribe to focus state changes to update pane state when focus/split state changes
         ctx.subscribe_to_model(
             focus_handle.focus_state_handle(),
             Self::handle_focus_state_event,
@@ -281,8 +318,6 @@ impl BackingView for TerminalView {
 }
 
 impl TerminalView {
-    /// Render the indicator for terminal mode (no conversation selected).
-    /// Shows error indicator if terminal is in error state, otherwise shell indicator on Windows.
     fn render_terminal_mode_indicator(&self, app: &AppContext) -> Option<Box<dyn Element>> {
         let appearance = Appearance::as_ref(app);
         let font_size = appearance.ui_font_size();

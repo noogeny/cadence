@@ -5,24 +5,19 @@ use warpui::elements::{
     Border, ChildView, ClippedScrollStateHandle, ConstrainedBox, Container, CornerRadius,
     CrossAxisAlignment, Dismiss, DispatchEventResult, Element, Empty, EventHandler,
     Fill as ElementFill, Flex, Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle,
-    NewScrollable, Padding, ParentElement, Radius, SavePosition, ScrollTarget,
-    ScrollToPositionMode, ScrollbarWidth, Shrinkable,
+    NewScrollable, Padding, ParentElement, Radius, SavePosition, ScrollbarWidth, Shrinkable,
 };
 use warpui::fonts::Weight;
-use warpui::keymap::FixedBinding;
-use warpui::keymap::macros::id;
 use warpui::platform::Cursor;
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle};
 
 use crate::agent_notifications::NotificationFilter;
 use crate::agent_notifications::item_rendering::{
-    NotificationRenderContext,     render_notification_item_content,
-};
-use crate::agent_notifications::{
-    NotificationId, NotificationItem, NotificationItems,
+    NotificationRenderContext, render_notification_item_content,
 };
 use crate::agent_notifications::{AgentManagementEvent, AgentNotificationsModel};
+use crate::agent_notifications::{NotificationId, NotificationItem, NotificationItems};
 use crate::appearance::Appearance;
 use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
@@ -63,43 +58,9 @@ pub enum NotificationMailboxViewAction {
     MarkAllRead,
     ClickItem(NotificationId),
     Dismiss,
-    SelectPrevious,
-    SelectNext,
-    CycleFilter,
-    ActivateSelected,
 }
 
 impl NotificationMailboxView {
-    pub fn init(app: &mut AppContext) {
-        app.register_fixed_bindings([
-            FixedBinding::new(
-                "up",
-                NotificationMailboxViewAction::SelectPrevious,
-                id!(NotificationMailboxView::ui_name()),
-            ),
-            FixedBinding::new(
-                "down",
-                NotificationMailboxViewAction::SelectNext,
-                id!(NotificationMailboxView::ui_name()),
-            ),
-            FixedBinding::new(
-                "shift-tab",
-                NotificationMailboxViewAction::CycleFilter,
-                id!(NotificationMailboxView::ui_name()),
-            ),
-            FixedBinding::new(
-                "enter",
-                NotificationMailboxViewAction::ActivateSelected,
-                id!(NotificationMailboxView::ui_name()),
-            ),
-            FixedBinding::new(
-                "escape",
-                NotificationMailboxViewAction::Dismiss,
-                id!(NotificationMailboxView::ui_name()),
-            ),
-        ]);
-    }
-
     pub fn new(ctx: &mut ViewContext<Self>) -> Self {
         let model_handle = AgentNotificationsModel::handle(ctx);
         ctx.subscribe_to_model(&model_handle, |me, _handle, event, ctx| match event {
@@ -108,9 +69,7 @@ impl NotificationMailboxView {
             | AgentManagementEvent::AllNotificationsMarkedRead => {
                 me.rebuild_filtered_ids(ctx);
                 ctx.notify();
-            }
-            // Legacy toast path.
-            
+            } // Legacy toast path.
         });
 
         let close_button = ctx.add_typed_action_view(|_| {
@@ -224,12 +183,7 @@ impl NotificationMailboxView {
         };
 
         let is_selected = self.selected_index == Some(index);
-        self.render_notification_item(
-            item,
-            mouse_state,
-            is_selected,
-            Appearance::as_ref(app),
-        )
+        self.render_notification_item(item, mouse_state, is_selected, Appearance::as_ref(app))
     }
 }
 
@@ -251,42 +205,6 @@ impl TypedActionView for NotificationMailboxView {
             }
             NotificationMailboxViewAction::Dismiss => {
                 ctx.emit(NotificationMailboxViewEvent::Dismissed);
-            }
-            NotificationMailboxViewAction::SelectPrevious => {
-                match self.selected_index {
-                    Some(idx) if idx > 0 => self.selected_index = Some(idx - 1),
-                    None if !self.filtered_ids.is_empty() => self.selected_index = Some(0),
-                    _ => {}
-                }
-                self.scroll_selected_into_view();
-                ctx.notify();
-            }
-            NotificationMailboxViewAction::SelectNext => {
-                let max = self.filtered_ids.len().saturating_sub(1);
-                match self.selected_index {
-                    Some(idx) if idx < max => self.selected_index = Some(idx + 1),
-                    None if !self.filtered_ids.is_empty() => self.selected_index = Some(0),
-                    _ => {}
-                }
-                self.scroll_selected_into_view();
-                ctx.notify();
-            }
-            NotificationMailboxViewAction::CycleFilter => {
-                let notifications = AgentNotificationsModel::as_ref(ctx).notifications();
-                let visible = notifications.visible_filters();
-                let current_pos = visible
-                    .iter()
-                    .position(|f| *f == self.active_filter)
-                    .unwrap_or(0);
-                let next_filter = visible[(current_pos + 1) % visible.len()];
-                self.set_active_filter(next_filter, ctx);
-            }
-            NotificationMailboxViewAction::ActivateSelected => {
-                if let Some(idx) = self.selected_index
-                    && let Some(id) = self.filtered_ids.get(idx).copied()
-                {
-                    self.activate_notification(id, ctx);
-                }
             }
         }
     }
@@ -523,17 +441,6 @@ impl NotificationMailboxView {
         )
         .with_uniform_padding(ITEM_PADDING)
         .finish()
-    }
-
-    /// Asks the clipped scrollable to bring the currently selected item into
-    /// view on the next paint pass.
-    fn scroll_selected_into_view(&self) {
-        if let Some(idx) = self.selected_index {
-            self.scroll_state.scroll_to_position(ScrollTarget {
-                position_id: format!("{ITEM_POSITION_PREFIX}{idx}"),
-                mode: ScrollToPositionMode::FullyIntoView,
-            });
-        }
     }
 
     fn render_notification_item(

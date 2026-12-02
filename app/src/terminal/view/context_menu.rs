@@ -1,27 +1,11 @@
-use warpui::{SingletonEntity, UpdateView};
+use warpui::UpdateView;
 
 use super::{
-    AgentModeRewindEntrypoint, AppContext,
-    CONTEXT_MENU_WIDTH, ChannelState, ClipboardContent, ContextMenuAction,
-    ContextMenuState, ContextMenuType, EntityId, FeatureFlag, ForkAIConversationParams,
-    ForkFromExchange, ForkedConversationDestination, MenuItem, MenuItemFields, RichContentLink,
-    TerminalAction, TerminalModel, TerminalView, Tip,
-    TipHint, Vector2F, ViewContext, mark_feature_used_and_write_to_user_defaults,
+    CONTEXT_MENU_WIDTH, ContextMenuState, MenuItem, TerminalAction, TerminalView, Tip, TipHint,
+    ViewContext, mark_feature_used_and_write_to_user_defaults,
 };
 
-
 impl TerminalView {
-
-
-
-
-
-
-
-
-
-
-
     pub(super) fn show_context_menu(
         &mut self,
         menu_state: ContextMenuState,

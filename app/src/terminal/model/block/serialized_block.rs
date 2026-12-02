@@ -1,112 +1,15 @@
-use std::collections::HashSet;
-
 use chrono::{DateTime, Local, TimeZone as _};
 use serde::{Deserialize, Serialize};
 use serde_bytes_repr::{ByteFmtDeserializer, ByteFmtSerializer};
 use warp_core::command::ExitCode;
 
-
-
-
-
-
 use crate::terminal::ShellHost;
 use crate::terminal::model::BlockId;
 use crate::terminal::model::block::{
-    AgentViewVisibility, Block, BlockState, MAX_SERIALIZED_STYLIZED_OUTPUT_LINES, PromptInfo,
-    has_block_failed,
+    Block, BlockState, MAX_SERIALIZED_STYLIZED_OUTPUT_LINES, PromptInfo, has_block_failed,
 };
 use crate::terminal::model::session::SessionId;
 use crate::util::extensions::TrimStringExt;
-
-/// Serialization-stable representation of [`AgentViewVisibility`].
-///
-/// This type decouples the persisted format from the in-app format, allowing
-/// internal changes to `AgentViewVisibility` without breaking serialization.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum SerializedAgentViewVisibility {
-    Terminal {
-        
-        
-    },
-    Agent {
-        
-        
-        
-    },
-}
-
-impl From<AgentViewVisibility> for SerializedAgentViewVisibility {
-    fn from(value: AgentViewVisibility) -> Self {
-        match value {
-            AgentViewVisibility::Terminal {
-                
-                
-            } => SerializedAgentViewVisibility::Terminal {
-                
-                
-            },
-            AgentViewVisibility::Agent {
-                
-                
-                
-            } => SerializedAgentViewVisibility::Agent {
-                
-                
-                
-            },
-        }
-    }
-}
-
-impl From<SerializedAgentViewVisibility> for AgentViewVisibility {
-    fn from(value: SerializedAgentViewVisibility) -> Self {
-        match value {
-            SerializedAgentViewVisibility::Terminal {
-                
-                
-            } => AgentViewVisibility::Terminal {
-                
-                
-            },
-            SerializedAgentViewVisibility::Agent {
-                
-                
-                
-            } => AgentViewVisibility::Agent {
-                
-                
-                
-            },
-        }
-    }
-}
-
-fn default_as_true() -> bool {
-    true
-}
-
-/// Blocklist AI metadata associated with this block.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct SerializedAIMetadata {
-
-
-
-
-
-
-
-
-    /// `true` if the agent has previously written to this block.
-    has_agent_written_to_block: bool,
-
-    /// `true` if this block should be hidden from the user (as is the case with AI-requested
-    /// commands, for example).
-    #[serde(default = "default_as_true", skip)]
-    should_hide_block: bool,
-}
-
-
 
 #[derive(Clone, Debug, Serialize, Default, Deserialize, PartialEq)]
 pub struct SerializedBlock {
@@ -162,16 +65,9 @@ pub struct SerializedBlock {
     /// is different from PS1 and RPROMPT1
     pub prompt_snapshot: Option<String>,
 
-    /// JSON-serialized representation of [`SerializedAIMetadata`].
-    pub ai_metadata: Option<String>,
-
     /// Whether this block was created locally (true) or remotely (false)
     #[serde(default)]
     pub is_local: Option<bool>,
-
-    /// Tracks which views (terminal and/or agent conversations) this block should be visible in.
-    #[serde(default)]
-    pub agent_view_visibility: Option<SerializedAgentViewVisibility>,
 }
 
 impl SerializedBlock {
@@ -271,6 +167,7 @@ impl From<&Block> for SerializedBlock {
             honor_ps1: block.honor_ps1(),
             prompt_snapshot,
         };
+
         SerializedBlock {
             id: block.id.clone(),
             stylized_command,
@@ -294,9 +191,7 @@ impl From<&Block> for SerializedBlock {
             session_id: block.session_id,
             shell_host: block.shell_host.clone(),
             prompt_snapshot: prompt_info.prompt_snapshot,
-            ai_metadata,
             is_local: None,
-            agent_view_visibility: Some(block.agent_view_visibility().clone().into()),
         }
     }
 }
@@ -329,11 +224,7 @@ impl From<crate::persistence::model::Block> for SerializedBlock {
             session_id: None,
             is_background: block.is_background,
             prompt_snapshot: block.prompt_snapshot,
-            ai_metadata: block.ai_metadata,
             is_local: block.is_local,
-            agent_view_visibility: block
-                .agent_view_visibility
-                .and_then(|json| serde_json::from_str(&json).ok()),
         }
     }
 }
@@ -342,7 +233,9 @@ impl From<crate::persistence::model::Block> for SerializedBlock {
 #[path = "serialized_block_tests.rs"]
 mod tests;
 
-/// A block stored in SQLite for session restoration.
+/// The types of "blocks" we can store in our SQLite database for session restoration.
+///
+/// TODO(roland): now that there is no AI serialized block, consider removing this enum wrapper
 #[derive(Debug, Clone, PartialEq)]
 pub enum SerializedBlockListItem {
     Command { block: Box<SerializedBlock> },

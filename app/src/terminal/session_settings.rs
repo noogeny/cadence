@@ -11,8 +11,6 @@ use warp_core::settings::macros::define_settings_group;
 use warp_core::settings::{RespectUserSyncSetting, SupportedPlatforms, SyncToCloud};
 pub use working_directory_config::*;
 
-
-use crate::context_chips::ContextChipKind;
 use crate::context_chips::prompt::PromptSelection;
 
 lazy_static! {
@@ -173,6 +171,14 @@ define_settings_group!(SessionSettings, settings: [
         surface: settings::SettingSurfaces::GUI,
         private: true,
     },
+    should_add_agent_mode_chip: ShouldAddAgentModeChip {
+        type: bool,
+        default: true,
+        supported_platforms: SupportedPlatforms::ALL,
+        sync_to_cloud: SyncToCloud::Globally(RespectUserSyncSetting::Yes),
+        surface: settings::SettingSurfaces::GUI,
+        private: true,
+    },
     should_confirm_close_session: ShouldConfirmCloseSession {
         type: bool,
         default: true,
@@ -183,6 +189,15 @@ define_settings_group!(SessionSettings, settings: [
         toml_path: "general.should_confirm_close_session",
         description: "Whether to show a confirmation dialog when closing a session.",
     },
+    // Value is saved here but not shown in ui (can't be toggled in settings)
+    should_confirm_shared_session_edit_access: ShouldConfirmSharedSessionEditAccess {
+        type: bool,
+        default: true,
+        supported_platforms: SupportedPlatforms::ALL,
+        sync_to_cloud: SyncToCloud::Globally(RespectUserSyncSetting::Yes),
+        surface: settings::SettingSurfaces::GUI,
+        private: true,
+    }
     notifications: Notifications {
         type: NotificationsSettings,
         default: NotificationsSettings::default(),
@@ -223,18 +238,6 @@ define_settings_group!(SessionSettings, settings: [
         default: GithubPrPromptChipDefaultValidation::Unvalidated,
         supported_platforms: SupportedPlatforms::ALL,
         sync_to_cloud: SyncToCloud::Never,
-        surface: settings::SettingSurfaces::GUI,
-        private: true,
-    },
-    // One-time flag: whether we've already migrated the handoff-to-cloud chip
-    // into a user's custom agent toolbar layout. When `Default`, the chip is
-    // already present via `AgentToolbarItemKind::default_right()`, so this
-    // only matters for `Custom` layouts that were saved before the chip existed.
-    did_add_handoff_chip_to_toolbar: DidAddHandoffChipToToolbar {
-        type: bool,
-        default: false,
-        supported_platforms: SupportedPlatforms::ALL,
-        sync_to_cloud: SyncToCloud::Globally(RespectUserSyncSetting::No),
         surface: settings::SettingSurfaces::GUI,
         private: true,
     },

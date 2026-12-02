@@ -1,6 +1,3 @@
-use crate::persisted_workspace::PersistedWorkspace;
-use crate::skills::SkillManager;
-use crate::agent_status::ConversationStatus;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,52 +25,62 @@ use warpui::windowing::state::ApplicationStage;
 use warpui::{App, ModelHandle};
 use watcher::HomeDirectoryWatcher;
 
-
-
+use super::child_agent::restoration::is_stale_ancestor_list_completion;
+use super::child_agent::{
+    HiddenChildAgentConversationRequest, HiddenChildAgentTaskContext,
+    create_hidden_child_agent_conversation,
+};
 use super::*;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+use crate::ai::AIRequestUsageModel;
+use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
+use crate::ai::agent::StartAgentExecutionMode;
+use crate::ai::agent::api::ServerConversationToken;
+use crate::ai::agent::conversation::{
+    AIAgentHarness, AIConversation, AIConversationId, ConversationStatus,
+    ServerAIConversationMetadata,
+};
+use crate::ai::agent_conversations_model::AgentConversationsModel;
+use crate::ai::ambient_agents::github_auth_notifier::GitHubAuthNotifier;
+use crate::ai::ambient_agents::task::TaskPrincipalInfo;
+use crate::ai::ambient_agents::{
+    AgentSource, AmbientAgentTask, AmbientAgentTaskId, AmbientAgentTaskState,
+};
+use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
+use crate::ai::blocklist::history_model::CloudConversationData;
+use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
+use crate::ai::blocklist::orchestration_event_streamer::LocalChildRestorationTarget;
+use crate::ai::blocklist::orchestration_events::OrchestrationEventService;
+use crate::ai::blocklist::orchestration_topology::descendant_conversation_ids_in_spawn_order;
+use crate::ai::blocklist::{
+    BlocklistAIHistoryModel, QueuedQueryModel, StartAgentRequest,
+    TEAM_CHANGED_DURING_CHILD_LAUNCH_ERROR,
+};
+use crate::ai::cloud_environments::CloudEnvironmentCatalog;
+use crate::ai::document::ai_document_model::AIDocumentModel;
+use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
+use crate::ai::harness_availability::HarnessAvailabilityModel;
+use crate::ai::llms::{AvailableLLMs, LLMId, LLMInfo, LLMPreferences, ModelsByFeature};
+use crate::ai::mcp::templatable_manager::TemplatableMCPServerManager;
+use crate::ai::mcp::{FileBasedMCPManager, FileMCPWatcher};
+use crate::ai::outline::RepoOutlines;
+use crate::ai::restored_conversations::RestoredAgentConversations;
 use crate::auth::auth_manager::AuthManager;
 use crate::auth::user::TEST_USER_UID;
 use crate::changelog_model::ChangelogModel;
 use crate::context_chips::prompt::Prompt;
 use crate::network::NetworkStatus;
 use crate::notebooks::editor::keys::NotebookKeybindings;
+use crate::persisted_workspace::PersistedWorkspace;
 use crate::pricing::PricingInfoModel;
 use crate::resource_center::TipsCompleted;
 use crate::search::files::model::FileSearchModel;
 use crate::server::ids::ServerId;
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 use crate::server::team_scope::RequestTeamScope;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
 use crate::settings::PrivacySettings;
 use crate::settings_view::keybindings::KeybindingChangedNotifier;
+use crate::skills::SkillManager;
 use crate::suggestions::ignored_suggestions_model::IgnoredSuggestionsModel;
 use crate::system::SystemStats;
 use crate::terminal::alt_screen_reporting::AltScreenReporting;
@@ -84,7 +91,10 @@ use crate::terminal::local_tty::TerminalManager;
 use crate::terminal::local_tty::spawner::PtySpawner;
 use crate::terminal::model::terminal_model::ConversationTranscriptViewerStatus;
 use crate::terminal::resizable_data::ResizableData;
-
+use crate::terminal::shared_session::{
+    IsSharedSessionCreator, SharedSessionActionSource, SharedSessionScrollbackType,
+    SharedSessionSource, SharedSessionStatus,
+};
 use crate::terminal::view::Event as TerminalViewEvent;
 use crate::test_util::assert_eventually;
 use crate::test_util::settings::initialize_settings_for_tests;
@@ -101,6 +111,7 @@ use crate::workspaces::workspace::Workspace;
 use crate::{
     AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandlesProvider, experiments,
 };
+use warp_server_client::HttpStatusError;
 
 fn initialize_app(app: &mut App) {
     initialize_app_with_history(app, Vec::new());
@@ -169,8 +180,8 @@ fn restored_local_child_placeholder_promotion_is_idempotent() {
 
 #[test]
 fn restored_local_child_deferred_seed_preserves_execution_state() {
-
-
+    use crate::ai::agent::RenderableAIError;
+    use crate::ai::agent::conversation::LocalChildRestorationStatus;
 
     App::test((), |mut app| async move {
         initialize_app(&mut app);
@@ -296,8 +307,8 @@ fn restored_local_child_deferred_seed_preserves_execution_state() {
 fn restored_local_child_subtree_setup_failure() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-
-
+    use crate::ai::agent::conversation::LocalChildRestorationStatus;
+    use crate::server::server_api::ai::MockAIClient;
 
     App::test((), |mut app| async move {
         initialize_app(&mut app);
@@ -440,8 +451,10 @@ fn restored_local_child_subtree_setup_failure() {
 
 #[test]
 fn restored_local_child_subtree_message() {
-
-
+    use crate::ai::agent::conversation::LocalChildRestorationStatus;
+    use crate::server::server_api::ai::{
+        AIClient, MockAIClient, ReadAgentMessageResponse, SendAgentMessageRequest,
+    };
 
     App::test((), |mut app| async move {
         let child_run = new_ambient_agent_task_id();
@@ -1247,6 +1260,7 @@ fn create_already_fullscreen_parent_pane_data(
         None,
         HashMap::new(),
         IsSharedSessionCreator::No,
+        None,
         None,
         ctx,
     );

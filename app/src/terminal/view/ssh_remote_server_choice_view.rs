@@ -1,5 +1,5 @@
 //! Inline block view that asks the user whether they want to install
-//! Cadence's SSH extension on the remote host the shell just connected to,
+//! Warp's SSH extension on the remote host the shell just connected to,
 //! or continue without installing (falling back to the existing
 //! ControlMaster warpification path).
 //!
@@ -19,16 +19,15 @@ use settings::Setting;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
 use warpui::elements::{
-    Border, Container, CornerRadius, CrossAxisAlignment, Flex, Hoverable,
-    MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement, Radius, Text,
+    Border, Container, CornerRadius, CrossAxisAlignment, Flex, Hoverable, MainAxisAlignment,
+    MainAxisSize, MouseStateHandle, ParentElement, Radius, Text,
 };
 use warpui::platform::Cursor;
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
-use warpui::{
-    AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext,
-};
+use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use crate::Appearance;
+
 use crate::terminal::model::session::SessionId;
 use crate::terminal::warpify::settings::{SshExtensionInstallMode, WarpifySettings};
 use crate::ui_components::blended_colors;
@@ -81,36 +80,38 @@ impl SshRemoteServerChoiceView {
     }
 
     fn render_header(&self, appearance: &Appearance) -> Box<dyn Element> {
+        let theme = appearance.theme();
         Container::new(
             Text::new(
                 "Choose your experience for this remote session:",
                 appearance.ui_font_family(),
                 appearance.monospace_font_size(),
             )
-            .with_color(appearance.theme().active_ui_text_color().into_solid())
+            .with_color(theme.main_text_color(theme.background()).into_solid())
             .finish(),
         )
-        .with_padding_top(12.)
-        .with_padding_left(HORIZONTAL_PADDING)
-        .with_padding_right(HORIZONTAL_PADDING)
+        .with_vertical_padding(10.)
+        .with_horizontal_padding(HORIZONTAL_PADDING)
+        .with_background(theme.surface_2())
+        .with_corner_radius(CornerRadius::with_top(Radius::Pixels(PROMPT_BORDER_RADIUS)))
         .finish()
     }
 
     fn render_option(
-        &self,
-        mouse_state: &MouseStateHandle,
         title: &'static str,
         description: &'static str,
+        mouse_state: MouseStateHandle,
         action: SshRemoteServerChoiceViewAction,
         appearance: &Appearance,
     ) -> Box<dyn Element> {
         let theme = appearance.theme();
         let font_family = appearance.ui_font_family();
         let font_size = appearance.monospace_font_size();
-        let title_color = theme.active_ui_text_color().into_solid();
+        let title_color = theme.main_text_color(theme.background()).into_solid();
         let description_color = internal_colors::neutral_5(theme);
-        let hover_background = blended_colors::neutral_2(theme);
-        Hoverable::new(mouse_state.clone(), move |state| {
+        let hover_background = internal_colors::fg_overlay_2(theme);
+        let border_color = blended_colors::neutral_2(theme);
+        Hoverable::new(mouse_state, move |state| {
             let content = Flex::column()
                 .with_child(
                     Text::new(title, font_family, font_size)
@@ -118,19 +119,23 @@ impl SshRemoteServerChoiceView {
                         .finish(),
                 )
                 .with_child(
-                    Text::new(description, font_family, font_size - 2.)
-                        .with_color(description_color)
-                        .finish(),
+                    Container::new(
+                        Text::new(description, font_family, font_size - 2.)
+                            .with_color(description_color)
+                            .finish(),
+                    )
+                    .with_margin_top(4.)
+                    .finish(),
                 )
                 .finish();
-            let mut container = Container::new(content)
-                .with_uniform_padding(8.)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)))
-                .with_border(Border::all(1.).with_border_fill(hover_background));
+            let mut card = Container::new(content)
+                .with_uniform_padding(12.)
+                .with_border(Border::all(1.).with_border_fill(border_color))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.)));
             if state.is_hovered() {
-                container = container.with_background(hover_background);
+                card = card.with_background(hover_background);
             }
-            container.finish()
+            card.finish()
         })
         .with_cursor(Cursor::PointingHand)
         .on_click(move |ctx, _, _| ctx.dispatch_typed_action(action.clone()))
@@ -138,26 +143,29 @@ impl SshRemoteServerChoiceView {
     }
 
     fn render_buttons(&self, appearance: &Appearance) -> Box<dyn Element> {
-        let options = Flex::column()
-            .with_spacing(8.)
-            .with_child(self.render_option(
-                &self.install_mouse_state,
-                "Install Cadence's SSH extension",
-                "Enables file browsing, code review, and smarter completions in this session.",
-                SshRemoteServerChoiceViewAction::Install,
-                appearance,
-            ))
-            .with_child(self.render_option(
-                &self.skip_mouse_state,
-                "Continue without installing",
-                "You'll still get a Cadencified experience, just without the coding features.",
-                SshRemoteServerChoiceViewAction::Skip,
-                appearance,
-            ))
-            .finish();
-        Container::new(options)
-            .with_uniform_padding(HORIZONTAL_PADDING)
-            .finish()
+        Container::new(
+            Flex::column()
+                .with_spacing(8.)
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_child(Self::render_option(
+                    "Install Cadence's SSH extension (recommended)",
+                    "Enables file browsing, code review, and intelligent command completions in \
+                     this session.",
+                    self.install_mouse_state.clone(),
+                    SshRemoteServerChoiceViewAction::Install,
+                    appearance,
+                ))
+                .with_child(Self::render_option(
+                    "Continue without installing",
+                    "You'll still get a Cadencified experience, just without the coding features.",
+                    self.skip_mouse_state.clone(),
+                    SshRemoteServerChoiceViewAction::Skip,
+                    appearance,
+                ))
+                .finish(),
+        )
+        .with_uniform_padding(HORIZONTAL_PADDING)
+        .finish()
     }
 
     fn render_footer(&self, appearance: &Appearance) -> Box<dyn Element> {
@@ -231,8 +239,7 @@ impl SshRemoteServerChoiceView {
         Container::new(row)
             .with_padding_top(8.)
             .with_padding_bottom(8.)
-            .with_padding_left(HORIZONTAL_PADDING)
-            .with_padding_right(HORIZONTAL_PADDING)
+            .with_horizontal_padding(HORIZONTAL_PADDING)
             .with_border(Border::top(1.).with_border_fill(border_color))
             .finish()
     }

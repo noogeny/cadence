@@ -200,7 +200,6 @@ pub enum ContextChipKind {
     #[serde(alias = "RemoteLogin")]
     Ssh,
     Subshell,
-
 }
 
 impl ContextChipKind {
@@ -363,7 +362,6 @@ impl ContextChipKind {
         }
     }
 
-
     /// Returns a generator to be used for the first fetch of
     /// a periodic generator. Is mostly used to use the PreCmd value
     /// of git-branch for ShellGitBranch, while using a shell command
@@ -414,14 +412,7 @@ impl ContextChipKind {
         }
     }
 
-    pub fn default_styles(
-        &self,
-        appearance: &Appearance,
-        is_in_agent_view: bool,
-    ) -> RendererStyles {
-        if is_in_agent_view {
-            return RendererStyles::new(agent_view_chip_color(appearance), Properties::default());
-        }
+    pub fn default_styles(&self, appearance: &Appearance) -> RendererStyles {
         let prompt_colors: PromptColors = appearance.theme().clone().into();
 
         let color = match self {
@@ -539,7 +530,6 @@ impl ContextChipKind {
         }
     }
 }
-
 
 /// TODO: this needs to also fetch the custom chips from sqlite
 pub fn available_chips() -> Vec<ContextChipKind> {
@@ -661,10 +651,9 @@ pub fn render_text_from_kind(
     text: &mut Text,
     kind: ContextChipKind,
     value: String,
-    is_in_agent_view: bool,
     appearance: &Appearance,
 ) {
-    let styles = kind.default_styles(appearance, is_in_agent_view);
+    let styles = kind.default_styles(appearance);
     let prompt_colors: PromptColors = appearance.theme().clone().into();
 
     // Keep in sync with `ContextChipKind::display_value`
@@ -672,49 +661,29 @@ pub fn render_text_from_kind(
         ContextChipKind::ShellGitBranch | ContextChipKind::GitBranchStatus => {
             text.add_text_with_highlights(
                 "git:(",
-                if is_in_agent_view {
-                    styles.value_color
-                } else {
-                    prompt_colors.input_prompt_git
-                },
+                prompt_colors.input_prompt_git,
                 styles.font_properties,
             );
         }
         ContextChipKind::SvnBranch => {
             text.add_text_with_highlights(
                 "svn:(",
-                if is_in_agent_view {
-                    styles.value_color
-                } else {
-                    prompt_colors.input_prompt_svn
-                },
+                prompt_colors.input_prompt_svn,
                 styles.font_properties,
             );
         }
         ContextChipKind::SvnDirtyItems => {
             text.add_text_with_highlights(
                 "±",
-                if is_in_agent_view {
-                    styles.value_color
-                } else {
-                    prompt_colors.input_prompt_svn
-                },
+                prompt_colors.input_prompt_svn,
                 styles.font_properties,
             );
         }
         ContextChipKind::KubernetesContext => {
             text.add_text_with_highlights(
                 "⎈ ",
-                if is_in_agent_view {
-                    styles.value_color
-                } else {
-                    prompt_colors.input_prompt_kubernetes
-                },
-                if is_in_agent_view {
-                    styles.font_properties
-                } else {
-                    Properties::default().weight(Weight::Thin)
-                },
+                prompt_colors.input_prompt_kubernetes,
+                Properties::default().weight(Weight::Thin),
             );
         }
         _ => (),
@@ -726,22 +695,14 @@ pub fn render_text_from_kind(
         ContextChipKind::ShellGitBranch | ContextChipKind::GitBranchStatus => {
             text.add_text_with_highlights(
                 ")",
-                if is_in_agent_view {
-                    styles.value_color
-                } else {
-                    prompt_colors.input_prompt_git
-                },
+                prompt_colors.input_prompt_git,
                 styles.font_properties,
             );
         }
         ContextChipKind::SvnBranch => {
             text.add_text_with_highlights(
                 ")",
-                if is_in_agent_view {
-                    styles.value_color
-                } else {
-                    prompt_colors.input_prompt_svn
-                },
+                prompt_colors.input_prompt_svn,
                 styles.font_properties,
             );
         }

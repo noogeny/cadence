@@ -18,18 +18,6 @@ pub enum CommandSearchItemAction {
     /// The user requested the re-execution of a history search item. The
     /// contained string is the command they accepted.
     ExecuteHistory(String),
-
-    /// The user accepted the AI query search item with this query text.
-    AcceptAIQuery(String),
-
-    /// The user requested to run the AI query search item with this query text.
-    RunAIQuery(String),
-
-    /// The user accepted the search item to open Warp AI.
-    OpenWarpAI,
-
-    /// The user accepted the search item to translate the query to a command using Warp AI.
-    TranslateUsingWarpAI,
 }
 
 #[cfg(test)]

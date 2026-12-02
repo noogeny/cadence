@@ -3,7 +3,7 @@ use std::sync::Arc;
 use pathfinder_geometry::vector::vec2f;
 use vim::vim::{VimMode, VimState};
 use warp_completer::completer::Description;
-use warp_core::features::FeatureFlag;
+use warpui::AppContext;
 use warpui::elements::{
     AnchorPair, Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     DispatchEventResult, Element, EventHandler, Flex, OffsetPositioning, OffsetType, ParentAnchor,
@@ -12,30 +12,11 @@ use warpui::elements::{
 };
 use warpui::fonts::Weight;
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
-use warpui::{AppContext, EntityId, SingletonEntity};
 
 use crate::appearance::Appearance;
-use crate::settings::{AISettings, InputSettings};
 use crate::terminal::input::{Input, InputAction, InputSuggestionsMode, MenuPositioning};
-use crate::terminal::model::TerminalModel;
 use crate::terminal::view::{PADDING_LEFT, TerminalAction};
 use crate::ui_components::icons::Icon;
-use crate::workspaces::user_workspaces::TeamScope;
-
-/// Whether the terminal input message bar should be shown.
-///
-/// The message bar is hidden when AI is disabled, the user has turned it off in settings,
-/// or the session is a shared ambient agent session.
-pub(super) fn should_show_terminal_input_message_bar(
-    model: &TerminalModel,
-    app: &AppContext,
-) -> bool {
-    FeatureFlag::AgentView.is_enabled()
-        && !FeatureFlag::AgentViewPromptChip.is_enabled()
-        && InputSettings::as_ref(app).is_terminal_input_message_bar_enabled()
-        && AISettings::as_ref(app).is_any_ai_enabled(app)
-        && !model.is_shared_ambient_agent_session()
-}
 
 /// Renders vim status bar
 /// Used by: agent.rs, terminal.rs, universal.rs, legacy.rs
@@ -249,25 +230,18 @@ pub(super) fn add_input_suggestions_overlays(
                 ),
             );
         }
-        InputSuggestionsMode::AIContextMenu { .. } => {        }
         // SlashCommandsMenu is rendered separately via inline_slash_commands_menu_view
         InputSuggestionsMode::SlashCommands => {}
         // Conversation menu is rendered separately via inline_conversation_menu_view
-        InputSuggestionsMode::ConversationMenu => {}
         // Model selector is rendered separately via inline_model_selector_view
-        InputSuggestionsMode::ModelSelector => {}
         // Profile selector is rendered separately via inline_profile_selector_view
-        InputSuggestionsMode::ProfileSelector => {}
         // Skill menu is rendered separately via inline_skill_selector_view
         InputSuggestionsMode::SkillMenu => {}
         // User query menu is rendered separately via user_query_menu_view
-        InputSuggestionsMode::UserQueryMenu { .. } => {}
         // Inline history menu is rendered separately via inline_history_menu_view
-        InputSuggestionsMode::InlineHistoryMenu { .. } => {}
+        InputSuggestionsMode::InlineHistoryMenu => {}
         // Repos menu is rendered separately via inline_repos_menu_view
-        InputSuggestionsMode::IndexedReposMenu => {}
         // Plan menu is rendered separately via inline_plan_menu_view
-        InputSuggestionsMode::PlanMenu { .. } => {}
         InputSuggestionsMode::Closed => {}
     }
 }
@@ -409,25 +383,4 @@ fn render_command_token_description(
     )
     .with_width(TOKEN_DESCRIPTION_WIDTH)
     .finish()
-}
-
-/// Conditionally adds the "buy credits" banner overlay.
-/// The overlay only is shown if all of the following is true:
-/// - The workspace's purchase policy allows buying addon credits
-/// - The user is out of credits (or at their auto-reload limit)
-/// - The input is focused
-/// - There is not a BYO API key for the current model
-/// - On WASM, this pane is not merely viewing a shared session or conversation
-///   transcript (e.g. a factory-onboarding link), since the credits upsell isn't
-///   relevant to someone just observing a session
-#[allow(clippy::too_many_arguments)]
-pub(super) fn maybe_add_buy_credits_banner(
-    _stack: &mut Stack,
-    _is_focused: bool,
-    _terminal_view_id: EntityId,
-    _is_input_at_top: bool,
-    _scope: &dyn TeamScope,
-    _model: &TerminalModel,
-    _app: &AppContext,
-) {
 }

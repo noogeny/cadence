@@ -13,13 +13,11 @@ use warpui::event::{DispatchedEvent, InBoundsExt, KeyState, ModifiersState};
 use warpui::fonts::Properties;
 use warpui::geometry::rect::RectF;
 use warpui::geometry::vector::Vector2F;
-use warpui::platform::keyboard::KeyCode;
 use warpui::text::SelectionType;
 use warpui::units::{IntoLines, IntoPixels, Lines, Pixels};
 use warpui::{
-    AfterLayoutContext, AppContext, ClipBounds, Element, EntityId, Event, EventContext,
-    LayoutContext, ModelHandle, PaintContext, SizeConstraint, end_trace, record_trace_event,
-    start_trace,
+    AfterLayoutContext, AppContext, Element, EntityId, Event, EventContext, LayoutContext,
+    ModelHandle, PaintContext, SizeConstraint, end_trace, record_trace_event, start_trace,
 };
 
 use super::should_intercept_mouse;
@@ -49,9 +47,6 @@ use crate::terminal::{
     SizeInfo, TerminalModel, grid_renderer, heights_approx_eq, should_right_click_paste,
 };
 
-const CLI_SUBAGENT_HORIZONTAL_MARGIN: f32 = 8.;
-const CLI_SUBAGENT_VERTICAL_MARGIN: f32 = 8.;
-
 pub struct AltScreenElement {
     model: Arc<FairMutex<TerminalModel>>,
     find_model: ModelHandle<TerminalFindModel>,
@@ -74,20 +69,12 @@ pub struct AltScreenElement {
     active_session_state: ActiveSessionState,
     selection_range: Option<Vec1<Range<Point>>>,
 
-
-
     // Fields needed for vertical scrolling for shared session viewer when window is smaller than sharer's
     scroll_top: Lines,
     max_scroll_top: Option<Lines>,
     visible_lines: Option<Lines>,
 
     cursor_hint_text: Option<Box<dyn Element>>,
-
-    cli_subagent_view: Option<Box<dyn Element>>,
-
-    /// Voice input toggle key code for CLI agent footer integration.
-    #[cfg_attr(not(feature = "voice_input"), allow(unused))]
-    voice_input_toggle_key_code: Option<KeyCode>,
 }
 
 impl AltScreenElement {
@@ -101,7 +88,6 @@ impl AltScreenElement {
         appearance: &Appearance,
         scroll_top: Lines,
         cursor_hint_text: Option<Box<dyn Element>>,
-        cli_subagent_view: Option<Box<dyn Element>>,
     ) -> Self {
         let highlighted_url = terminal_view_render_context
             .highlighted_url
@@ -150,13 +136,10 @@ impl AltScreenElement {
                 use_ligature_rendering: false,
                 hide_cursor_cell: false,
             },
-            
             scroll_top,
             visible_lines: None,
             max_scroll_top: None,
             cursor_hint_text,
-            cli_subagent_view,
-            voice_input_toggle_key_code: None,
         }
     }
 
@@ -167,14 +150,6 @@ impl AltScreenElement {
 
     pub fn with_hide_cursor_cell(mut self) -> Self {
         self.grid_render_params.hide_cursor_cell = true;
-        self
-    }
-
-
-    /// Sets the voice input toggle key code for CLI agent footer integration.
-    #[cfg(feature = "voice_input")]
-    pub fn with_voice_input_toggle_key(mut self, key_code: Option<KeyCode>) -> Self {
-        self.voice_input_toggle_key_code = key_code;
         self
     }
 
@@ -453,7 +428,6 @@ impl AltScreenElement {
             delta.y().into_lines()
         };
 
-
         ctx.dispatch_typed_action(TerminalAction::MaybeDismissToolTip {
             from_keybinding: false,
         });
@@ -525,49 +499,12 @@ impl AltScreenElement {
         };
     }
 
-    /// Renders any shared session participants' selections.
-    fn render_participant_selections(
-        &self,
-        size_info: &SizeInfo,
-        origin: Vector2F,
-        ctx: &mut PaintContext,
-        app: &AppContext,
-    ) {    }
-
     fn total_lines(&self) -> Lines {
         self.grid_render_params.size_info.rows().into_lines()
     }
 
     fn line_height(&self) -> Pixels {
         self.grid_render_params.size_info.cell_height_px()
-    }
-
-    #[cfg(feature = "voice_input")]
-    fn maybe_handle_voice_toggle(
-        &self,
-        key_code: &KeyCode,
-        state: &KeyState,
-        ctx: &mut EventContext,
-    ) -> bool {
-        if let Some(voice_input_toggle_key_code) = self.voice_input_toggle_key_code
-            && *key_code == voice_input_toggle_key_code
-        {
-            ctx.dispatch_typed_action(TerminalAction::ToggleCLIAgentVoiceInput(
-                voice_input::VoiceInputToggledFrom::Key { state: *state },
-            ));
-            return true;
-        }
-        false
-    }
-
-    #[cfg(not(feature = "voice_input"))]
-    fn maybe_handle_voice_toggle(
-        &self,
-        _key_code: &KeyCode,
-        _state: &KeyState,
-        _ctx: &mut EventContext,
-    ) -> bool {
-        false
     }
 }
 
@@ -584,37 +521,16 @@ impl Element for AltScreenElement {
             cursor_hint_text.layout(constraint, ctx, app);
         }
 
-        if let Some(cli_subagent_view) = &mut self.cli_subagent_view {
-            cli_subagent_view.layout(
-                SizeConstraint {
-                    min: vec2f(0., 0.),
-                    max: vec2f(
-                        constraint.max.x() * 0.3 - CLI_SUBAGENT_HORIZONTAL_MARGIN,
-                        constraint.max.y() - CLI_SUBAGENT_VERTICAL_MARGIN * 3.,
-                    ),
-                },
-                ctx,
-                app,
-            );
-        }
-
         constraint.max
     }
 
-    fn after_layout(&mut self, ctx: &mut AfterLayoutContext, app: &AppContext) {
+    fn after_layout(&mut self, _: &mut AfterLayoutContext, _: &AppContext) {
         let size = self.size.expect("Size should be set in `layout()`");
         self.visible_lines = Some(size.y().into_pixels().to_lines(self.line_height()).floor());
         self.max_scroll_top = Some(self.total_lines() - self.visible_lines.unwrap());
         // After resizing the window to be larger, the max_scroll_top could have decreased,
         // so we need to make sure scroll_top is in bounds.
         self.scroll_top = self.scroll_top.min(self.max_scroll_top.unwrap());
-
-        // We want to make sure to call after_layout on each of the elements that were actually laid out.
-        if let Some(cli_subagent_view) = &mut self.cli_subagent_view
-            && cli_subagent_view.size().is_some()
-        {
-            cli_subagent_view.after_layout(ctx, app);
-        }
     }
 
     fn paint(&mut self, origin: Vector2F, ctx: &mut PaintContext, app: &AppContext) {
@@ -726,32 +642,6 @@ impl Element for AltScreenElement {
             adjusted_grid_origin,
             ctx,
         );
-        self.render_participant_selections(
-            &self.grid_render_params.size_info,
-            adjusted_grid_origin,
-            ctx,
-            app,
-        );
-
-        if let Some(cli_subagent_view) = &mut self.cli_subagent_view {
-            ctx.scene.start_layer(ClipBounds::ActiveLayer);
-            let size = cli_subagent_view
-                .size()
-                .expect("Subagent output was laid out already.");
-            cli_subagent_view.paint(
-                vec2f(
-                    self.bounds.expect("bounds set during paint.").max_x()
-                        - CLI_SUBAGENT_HORIZONTAL_MARGIN
-                        - size.x(),
-                    self.bounds.expect("bounds set during paint.").max_y()
-                        - CLI_SUBAGENT_VERTICAL_MARGIN
-                        - size.y(),
-                ),
-                ctx,
-                app,
-            );
-            ctx.scene.stop_layer();
-        }
 
         record_trace_event!("alt_screen_element:paint:selection_rendered");
         end_trace!();
@@ -767,12 +657,6 @@ impl Element for AltScreenElement {
         ctx: &mut EventContext,
         app: &AppContext,
     ) -> bool {
-        if let Some(cli_subagent_view) = &mut self.cli_subagent_view
-            && cli_subagent_view.dispatch_event(event, ctx, app)
-        {
-            return true;
-        }
-
         let bounds = self
             .bounds
             .expect("Bounds should be set before event dispatching");
@@ -905,7 +789,7 @@ impl Element for AltScreenElement {
                         ctx.dispatch_typed_action(TerminalAction::ControlSequence(escape_sequence));
                         return true;
                     }
-                    self.maybe_handle_voice_toggle(key_code, state, ctx)
+                    false
                 } else {
                     false
                 }
@@ -962,5 +846,7 @@ impl ScrollableElement for AltScreenElement {
     fn scroll(&mut self, delta: Pixels, ctx: &mut EventContext) {
         self.scroll_top = (self.scroll_top - delta.to_lines(self.line_height()))
             .max(Lines::zero())
-            .min(self.max_scroll_top.unwrap());    }
+            .min(self.max_scroll_top.unwrap());
+        ctx.notify();
+    }
 }

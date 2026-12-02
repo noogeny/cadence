@@ -18,16 +18,6 @@ impl AntivirusInfo {
 
         Self(None)
     }
-
-    /// Returns the currently running antivirus software if any.
-    /// If called before the antivirus is computed (i.e. before
-    /// [`AntivirusInfoEvent::ScannedComplete`] is emitted), this function returns [`None`].
-    ///
-    /// ## Platform-specific
-    /// This function always returns `None` on non-Windows platforms.
-    pub fn get(&self) -> Option<&str> {
-        self.0.as_deref()
-    }
 }
 
 pub enum AntivirusInfoEvent {

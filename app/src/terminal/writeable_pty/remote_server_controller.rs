@@ -1,11 +1,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use instant::Instant;
 use remote_server::auth::RemoteServerAuthContext;
-use remote_server::setup::{
-    PreinstallCheckResult, PreinstallStatus, RemoteLibc, RemotePlatform, UnsupportedReason,
-};
+use remote_server::setup::{PreinstallCheckResult, PreinstallStatus, RemotePlatform};
 use remote_server::transport::Error;
 use settings::Setting;
 use warp_core::SessionId;
@@ -25,22 +22,17 @@ use crate::terminal::warpify::settings::{SshExtensionInstallMode, WarpifySetting
 /// Per-SSH-init state machine. Encoding the state as an enum makes invalid
 /// transitions unrepresentable and ensures the `SessionInfo` stash cannot be
 /// accessed after it has been consumed.
-///
-/// Every active state carries `setup_start` so that the total setup duration
-/// can be measured when the flow reaches `SessionConnected`.
 enum SshInitState {
     Idle,
     /// Stash held, `check_binary` in flight.
     AwaitingCheck {
         session_info: SessionInfo,
         transport: SshTransport,
-        setup_start: Instant,
     },
     /// Stash held, choice block showing.
     AwaitingUserChoice {
         session_info: SessionInfo,
         transport: SshTransport,
-        setup_start: Instant,
     },
     /// Stash held, `install_binary` in flight.
     /// `for_update` is `true` when reinstalling over an existing install
@@ -49,7 +41,6 @@ enum SshInitState {
         session_id: SessionId,
         session_info: SessionInfo,
         transport: SshTransport,
-        setup_start: Instant,
         #[allow(dead_code)]
         for_update: bool,
     },
@@ -58,7 +49,6 @@ enum SshInitState {
     AwaitingConnect {
         session_id: SessionId,
         session_info: SessionInfo,
-        setup_start: Instant,
     },
 }
 
@@ -142,9 +132,6 @@ impl<T: EventLoopSender> RemoteServerController<T> {
             | RemoteServerManagerEvent::RepoMetadataSnapshot { .. }
             | RemoteServerManagerEvent::RepoMetadataUpdated { .. }
             | RemoteServerManagerEvent::RepoMetadataDirectoryLoaded { .. }
-            | RemoteServerManagerEvent::CodebaseIndexStatusesSnapshot { .. }
-            | RemoteServerManagerEvent::CodebaseIndexStatusUpdated { .. }
-            | RemoteServerManagerEvent::CodebaseIndexMutationFailed { .. }
             | RemoteServerManagerEvent::SetupStateChanged { .. }
             | RemoteServerManagerEvent::ClientRequestFailed { .. }
             | RemoteServerManagerEvent::ServerMessageDecodingError { .. }
@@ -157,7 +144,6 @@ impl<T: EventLoopSender> RemoteServerController<T> {
             | RemoteServerManagerEvent::CommitChainResponse { .. }
             | RemoteServerManagerEvent::GitPushResponse { .. }
             | RemoteServerManagerEvent::CreatePrResponse { .. }
-            | RemoteServerManagerEvent::GenerateCommitMessageResponse { .. }
             | RemoteServerManagerEvent::GetCommittedBranchFilesResponse { .. }
             | RemoteServerManagerEvent::GitStatusPushReceived { .. }
             | RemoteServerManagerEvent::GitHubPrInfoPushReceived { .. }
@@ -234,7 +220,6 @@ impl<T: EventLoopSender> RemoteServerController<T> {
         self.state = SshInitState::AwaitingCheck {
             session_info: info,
             transport: transport.clone(),
-            setup_start: Instant::now(),
         };
         RemoteServerManager::handle(ctx).update(ctx, |mgr, ctx| {
             mgr.check_binary(session_id, transport, ctx);
@@ -262,18 +247,15 @@ impl<T: EventLoopSender> RemoteServerController<T> {
         let SshInitState::AwaitingCheck {
             session_info,
             transport,
-            setup_start,
         } = std::mem::replace(&mut self.state, SshInitState::Idle)
         else {
             unreachable!("just matched AwaitingCheck above");
         };
         if let Some(PreinstallCheckResult {
-            status: PreinstallStatus::Unsupported { reason },
-            libc,
+            status: PreinstallStatus::Unsupported { .. },
             ..
         }) = preinstall_check.as_ref()
         {
-            send_unsupported_telemetry(self.remote_platform.as_ref(), reason, Some(libc), ctx);
             self.flush_stashed_bootstrap(session_info, ctx);
             return;
         }
@@ -286,7 +268,6 @@ impl<T: EventLoopSender> RemoteServerController<T> {
                 self.state = SshInitState::AwaitingConnect {
                     session_id,
                     session_info,
-                    setup_start,
                 };
                 self.connect_session_for_current_identity(
                     session_id,
@@ -304,7 +285,6 @@ impl<T: EventLoopSender> RemoteServerController<T> {
                     session_id,
                     session_info,
                     transport: transport.clone(),
-                    setup_start,
                     for_update: true,
                 };
                 RemoteServerManager::handle(ctx).update(ctx, |mgr, ctx| {
@@ -320,7 +300,6 @@ impl<T: EventLoopSender> RemoteServerController<T> {
                         self.state = SshInitState::AwaitingUserChoice {
                             session_info,
                             transport,
-                            setup_start,
                         };
                         self.model_event_dispatcher.update(ctx, |d, ctx| {
                             d.request_remote_server_block(session_id, ctx);
@@ -332,7 +311,6 @@ impl<T: EventLoopSender> RemoteServerController<T> {
                             session_id,
                             session_info,
                             transport: transport.clone(),
-                            setup_start,
                             for_update: false,
                         };
                         RemoteServerManager::handle(ctx).update(ctx, |mgr, ctx| {
@@ -366,7 +344,6 @@ impl<T: EventLoopSender> RemoteServerController<T> {
         let SshInitState::AwaitingUserChoice {
             session_info,
             transport,
-            setup_start,
         } = std::mem::replace(&mut self.state, SshInitState::Idle)
         else {
             unreachable!("just matched AwaitingUserChoice above");
@@ -381,7 +358,6 @@ impl<T: EventLoopSender> RemoteServerController<T> {
             session_id,
             session_info,
             transport: transport.clone(),
-            setup_start,
             for_update: false,
         };
         RemoteServerManager::handle(ctx).update(ctx, |mgr, ctx| {
@@ -390,8 +366,7 @@ impl<T: EventLoopSender> RemoteServerController<T> {
     }
 
     /// Called when the remote server session is connected. Flushes the
-    /// stashed bootstrap (so the session initializes with a live client)
-    /// and emits the `RemoteServerSetupDuration` telemetry event.
+    /// stashed bootstrap so the session initializes with a live client.
     fn on_session_connected(&mut self, session_id: SessionId, ctx: &mut ModelContext<Self>) {
         let SshInitState::AwaitingConnect {
             session_id: expected,
@@ -404,11 +379,8 @@ impl<T: EventLoopSender> RemoteServerController<T> {
             return;
         }
 
-        let SshInitState::AwaitingConnect {
-            session_info,
-            setup_start,
-            ..
-        } = std::mem::replace(&mut self.state, SshInitState::Idle)
+        let SshInitState::AwaitingConnect { session_info, .. } =
+            std::mem::replace(&mut self.state, SshInitState::Idle)
         else {
             unreachable!("just matched AwaitingConnect above");
         };
@@ -417,25 +389,6 @@ impl<T: EventLoopSender> RemoteServerController<T> {
         // `client_for_session` will return `Some` when the session
         // subsequently initializes, so it picks `RemoteServerCommandExecutor`.
         self.flush_stashed_bootstrap(session_info, ctx);
-
-        let duration_ms = Instant::now()
-            .duration_since(setup_start)
-            .as_millis()
-            .min(u64::MAX as u128) as u64;
-        let (remote_os, remote_arch) = self
-            .remote_platform
-            .as_ref()
-            .map(|p| {
-                (
-                    Some(p.os.as_str().to_owned()),
-                    Some(p.arch.as_str().to_owned()),
-                )
-            })
-            .unwrap_or((None, None));
-        let remote_libc = self
-            .preinstall_check
-            .as_ref()
-            .map(|check| describe_libc(&check.libc));
     }
 
     /// Called when the remote server connection failed. Flushes the stashed
@@ -493,16 +446,15 @@ impl<T: EventLoopSender> RemoteServerController<T> {
             return;
         }
 
-        let (session_info, transport, setup_start) =
-            match std::mem::replace(&mut self.state, SshInitState::Idle) {
-                SshInitState::AwaitingInstall {
-                    session_info,
-                    transport,
-                    setup_start,
-                    ..
-                } => (session_info, transport, setup_start),
-                _ => unreachable!("just matched AwaitingInstall above"),
-            };
+        let (session_info, transport) = match std::mem::replace(&mut self.state, SshInitState::Idle)
+        {
+            SshInitState::AwaitingInstall {
+                session_info,
+                transport,
+                ..
+            } => (session_info, transport),
+            _ => unreachable!("just matched AwaitingInstall above"),
+        };
         match result {
             Ok(()) => {
                 let socket_path = transport.socket_path().clone();
@@ -511,7 +463,6 @@ impl<T: EventLoopSender> RemoteServerController<T> {
                 self.state = SshInitState::AwaitingConnect {
                     session_id,
                     session_info,
-                    setup_start,
                 };
                 self.connect_session_for_current_identity(
                     session_id,
@@ -606,33 +557,6 @@ fn connection_label_from_ssh_host(host: &str) -> String {
     host.rsplit_once('@')
         .map_or(host, |(_user, host)| host)
         .to_string()
-}
-/// Describes a [`RemoteLibc`] as a short string for telemetry.
-fn describe_libc(libc: &RemoteLibc) -> String {
-    match libc {
-        RemoteLibc::Glibc(version) => format!("glibc {version}"),
-        RemoteLibc::NonGlibc { name } => name.clone(),
-        RemoteLibc::Unknown => "unknown".to_string(),
-    }
-}
-
-fn send_unsupported_telemetry<T: EventLoopSender>(
-    remote_platform: Option<&RemotePlatform>,
-    unsupported_reason: &UnsupportedReason,
-    detected_libc: Option<&RemoteLibc>,
-    ctx: &mut ModelContext<RemoteServerController<T>>,
-) {
-    let (remote_os, remote_arch) = remote_platform
-        .map(|p| {
-            (
-                Some(p.os.as_str().to_owned()),
-                Some(p.arch.as_str().to_owned()),
-            )
-        })
-        .unwrap_or((None, None));
-    let detected_libc = detected_libc
-        .map(describe_libc)
-        .unwrap_or_else(|| "unknown".to_string());
 }
 
 #[cfg(test)]

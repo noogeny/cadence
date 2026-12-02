@@ -70,7 +70,6 @@ fn remote_text_file_read_request(
                 let remote = path.as_remote()?;
                 Some(ReadFileContextFile {
                     path: remote.path.as_str().to_string(),
-                    line_ranges: Vec::new(),
                 })
             })
             .collect(),
@@ -86,9 +85,7 @@ fn pair_remote_text_file_contents(
     let content_by_path = file_contexts
         .into_iter()
         .filter_map(|file_context| {
-            let file_context_proto::Content::TextContent(content) = file_context.content? else {
-                return None;
-            };
+            let file_context_proto::Content::TextContent(content) = file_context.content?;
             Some((file_context.file_name, content))
         })
         .collect::<HashMap<_, _>>();

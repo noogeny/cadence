@@ -278,20 +278,10 @@ impl ModelEventDispatcher {
                 image_protocol,
             },
             Event::BootstrapPrecmdDone => ModelEvent::BootstrapPrecmdDone,
-            Event::AgentTaggedInChanged {
-                block_id,
-                is_tagged_in,
-            } => ModelEvent::AgentTaggedInChanged {
-                block_id,
-                is_tagged_in,
-            },
             Event::PluggableNotification { title, body } => {
                 ModelEvent::PluggableNotification { title, body }
             }
             Event::ExitShell { session_id } => ModelEvent::ExitShell { session_id },
-            Event::LifecycleRecovery(record) => {
-                return;
-            }
             _ => return,
         };
 
@@ -319,7 +309,6 @@ impl ModelEventDispatcher {
             session_info,
             spawning_command,
             restored_block_commands,
-            rcfiles_duration_seconds,
         } = event;
 
         let (is_ssh_wrapper_session, session_id, shell_type_name, shell_path) = (
@@ -352,7 +341,6 @@ impl ModelEventDispatcher {
                 *session_info,
                 spawning_command,
                 restored_block_commands,
-                rcfiles_duration_seconds,
                 ctx,
             );
         });
@@ -464,10 +452,6 @@ pub enum ModelEvent {
         image_protocol: ImageProtocol,
     },
     BootstrapPrecmdDone,
-    AgentTaggedInChanged {
-        block_id: BlockId,
-        is_tagged_in: bool,
-    },
     /// A pluggable notification triggered via OSC 9 or OSC 777 escape sequences.
     PluggableNotification {
         title: Option<String>,

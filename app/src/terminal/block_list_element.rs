@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::ops::{Deref, Range, RangeInclusive};
@@ -7,14 +6,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use enum_iterator::Sequence;
-use itertools::Itertools;
 use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
-use session_sharing_protocol::common::{ParticipantId, Selection};
 use vec1::Vec1;
 use warp_core::semantic_selection::SemanticSelection;
 use warp_core::ui::builder::UiBuilder;
-use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_util::user_input::UserInput;
 use warpui::elements::new_scrollable::{NewScrollableElement, ScrollableAxis};
 use warpui::elements::{
@@ -28,7 +24,6 @@ use warpui::fonts::{FamilyId, Properties, Weight};
 use warpui::geometry::rect::RectF;
 use warpui::geometry::vector::{Vector2F, vec2f};
 use warpui::platform::Cursor;
-use warpui::platform::keyboard::KeyCode;
 use warpui::text::SelectionType;
 use warpui::ui_components::components::UiComponent;
 use warpui::units::{IntoLines, IntoPixels, Lines, Pixels};
@@ -44,7 +39,6 @@ use super::grid_renderer::CellGlyphCache;
 use super::meta_shortcuts::handle_keystroke_despite_composing;
 use super::model::SecretHandle;
 use super::model::ansi::CursorShape;
-use super::model::block::BlockId;
 use super::model::blocks::{RichContentItem, SelectionRange};
 use super::model::grid::grid_handler::Link;
 use super::model::image_map::StoredImageMetadata;
@@ -52,24 +46,22 @@ use super::model::mouse::{MouseAction, MouseButton, MouseState};
 use super::model::session::SessionId;
 use super::model::terminal_model::{SelectedBlocks, WithinBlock, WithinModel};
 
-
 use super::view::{
-    BLOCK_BANNER_HEIGHT, InlineBannerId, RichContentMetadata,
-    SeparatorId, TerminalEditor, TerminalViewRenderContext,
+    BLOCK_BANNER_HEIGHT, InlineBannerId, RichContentMetadata, SeparatorId, TerminalEditor,
+    TerminalViewRenderContext,
 };
 use super::warpify::render::{draw_flag_pole, render_subshell_flag};
 use super::{HEIGHT_FUDGE_FACTOR_LINES, TerminalModel, heights_approx_eq};
 
-
 use crate::appearance::Appearance;
 use crate::features::FeatureFlag;
 use crate::pane_group::SplitPaneState;
-use crate::settings::{AISettings, DebugSettings, EnforceMinimumContrast, TerminalSpacing};
+use crate::settings::{DebugSettings, EnforceMinimumContrast, TerminalSpacing};
 use crate::terminal::alt_screen::{should_intercept_mouse, should_intercept_scroll};
 use crate::terminal::block_list_viewport::AutoscrollBehavior;
 use crate::terminal::blockgrid_renderer::BlockGridParams;
 use crate::terminal::input::inline_menu::InlineMenuPositioner;
-use crate::terminal::model::block::{Block, BlockSection, TranscriptScope};
+use crate::terminal::model::block::{Block, BlockSection};
 use crate::terminal::model::blocks::{
     BlockHeight, BlockHeightItem, BlockHeightSummary, BlockList, BlockListPoint, TotalIndex,
 };
@@ -83,7 +75,7 @@ use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::terminal::view::TerminalAction;
 use crate::terminal::warpify::SubshellSource;
 use crate::terminal::{SizeInfo, grid_renderer, should_right_click_paste};
-use crate::themes::theme::{Fill, WarpTheme};
+use crate::themes::theme::WarpTheme;
 use crate::ui_components::icons as UIIcon;
 use crate::util::color::Opacity;
 
@@ -122,8 +114,6 @@ impl Default for SelectionBorderWidth {
     }
 }
 
-const SHARED_SESSION_PARTICIPANT_SELECTION_BORDER_WIDTH: f32 = 1.5;
-
 const SNACKBAR_HOVER_OPACITY: Opacity = 60;
 
 // If the header is more than SNACKBAR_HEADER_MAX_RATIO percent of the entire
@@ -144,8 +134,6 @@ const LINEAR_SCROLLING: ScrollingAcceleration = ScrollingAcceleration::Polynomia
 /// have a height that extends down to the bottom of the window when there's a horizontal scroll bar, which messes with the on-hover behavior.
 const BLOCK_HOVER_BUTTON_HEIGHT: f32 = 28.;
 
-const TAG_AGENT_FOR_ASSISTANCE_TEXT: &str = "Tag agent for assistance";
-
 enum ScrollingAcceleration {
     Polynomial(f32),
 }
@@ -160,8 +148,6 @@ impl ScrollingAcceleration {
 
 enum SelectionCursorRenderLocation {
     None,
-    Start,
-    End,
 }
 
 const OVERFLOW_BUTTON_ICON_PATH: &str = "bundled/svg/overflow.svg";
@@ -170,16 +156,6 @@ const OVERFLOW_BUTTON_ICON_PATH: &str = "bundled/svg/overflow.svg";
 const SNACKBAR_TOGGLE_BUTTON_HOVER_LINES: f32 = 4.;
 const SNACKBAR_TOGGLE_BUTTON_WIDTH: f32 = 30.;
 const SNACKBAR_TOGGLE_BUTTON_HEIGHT: f32 = 16.;
-
-/// How far away from the right edge of the blocklist the selected block avatar should be
-const SELECTED_BLOCK_AVATAR_EDGE_OFFSET: f32 = 25.;
-/// Space between multiple avatars on a selected block.
-const SPACE_BETWEEN_SELECTED_BLOCK_AVATARS: f32 = 2.;
-
-const CLI_SUBAGENT_HORIZONTAL_MARGIN: f32 = 8.;
-const CLI_SUBAGENT_VERTICAL_MARGIN: f32 = 8.;
-const CLI_SUBAGENT_MAX_WIDTH_RATIO: f32 = 0.75;
-const CLI_SUBAGENT_MAX_HEIGHT_RATIO: f32 = 0.75;
 
 pub type LabelBuilderFn = dyn Fn(
     Vec<BlockIndex>,
@@ -630,14 +606,12 @@ pub struct BlockListElement {
     hovered_block_index: Option<BlockIndex>,
     overflow_menu_button: Option<Box<dyn Element>>,
     snackbar_toggle_button: Option<Box<dyn Element>>,
-    ask_ai_assistant_button: Option<Box<dyn Element>>,
     restored_session_separator: Option<Box<dyn Element>>,
     inline_banners: HashMap<InlineBannerId, Box<dyn Element>>,
     /// Subshell separators are similar to banners, except they are smaller and only meant to show
     /// in compact mode. Setting Self::subshell_separator_height to 0 will effectively hide the
     /// flags.
     subshell_separators: HashMap<SeparatorId, Box<dyn Element>>,
-    cli_subagent_views: HashMap<BlockId, Box<dyn Element>>,
     subshell_separator_height: f32,
 
     selected_blocks: SelectedBlocks,
@@ -713,11 +687,7 @@ pub struct BlockListElement {
     rich_content_elements: HashMap<EntityId, Box<dyn Element>>,
     rich_content_metadata: HashMap<EntityId, RichContentMetadata>,
 
-
-    presence_avatars: HashMap<ParticipantId, Box<dyn Element>>,
-
     horizontal_clipped_scroll_state: ClippedScrollStateHandle,
-
 
     /// The last laid out size of the input view.
     input_size_at_last_frame: Vector2F,
@@ -728,10 +698,6 @@ pub struct BlockListElement {
 
     /// If `Some()`, lays out and renders the element next to the cursor.
     cursor_hint_text_element: Option<Box<dyn Element>>,
-
-    /// Voice input toggle key code for CLI agent footer integration.
-    #[cfg(feature = "voice_input")]
-    voice_input_toggle_key_code: Option<KeyCode>,
 
     inline_menu_positioner: ModelHandle<InlineMenuPositioner>,
 }
@@ -849,7 +815,6 @@ pub struct BlockListMouseStates {
     pub label_mouse_states: HashMap<BlockIndex, MouseStateHandle>,
     pub bookmark_mouse_states: HashMap<BlockIndex, MouseStateHandle>,
     pub overflow_menu_button_mouse_state: MouseStateHandle,
-    pub ai_assistant_button_mouse_state: MouseStateHandle,
     pub filter_mouse_states: HashMap<BlockIndex, MouseStateHandle>,
     pub snackbar_toggle_button_mouse_state: MouseStateHandle,
 }
@@ -871,7 +836,6 @@ impl BlockListElement {
         filter_elements_builder: Box<FilterBuilderFn>,
         inline_banners: HashMap<InlineBannerId, Box<dyn Element>>,
         subshell_separators: HashMap<SeparatorId, Box<dyn Element>>,
-        cli_subagent_views: HashMap<BlockId, Box<dyn Element>>,
         selection_ranges: Option<Vec1<SelectionRange>>,
         block_banner: Option<Box<dyn Element>>,
         input_size_at_last_frame: Vector2F,
@@ -915,7 +879,6 @@ impl BlockListElement {
             subshell_separator_height: terminal_spacing.subshell_separator_height,
             hovered_block_index: None,
             overflow_menu_button: None,
-            ask_ai_assistant_button: None,
             snackbar_toggle_button: None,
             restored_session_separator: None,
             inline_banners,
@@ -948,25 +911,13 @@ impl BlockListElement {
             filtered_blocks: None,
             rich_content_elements: HashMap::new(),
             rich_content_metadata: HashMap::new(),
-            
-            presence_avatars: HashMap::new(),
             horizontal_clipped_scroll_state: terminal_view_render_context
                 .horizontal_clipped_scroll_state,
             input_size_at_last_frame,
             block_footer_elements: HashMap::new(),
             cursor_hint_text_element,
-            cli_subagent_views,
             inline_menu_positioner,
-            #[cfg(feature = "voice_input")]
-            voice_input_toggle_key_code: None,
         }
-    }
-
-    /// Sets the voice input toggle key code for CLI agent footer integration.
-    #[cfg(feature = "voice_input")]
-    pub fn with_voice_input_toggle_key(mut self, key_code: Option<KeyCode>) -> Self {
-        self.voice_input_toggle_key_code = key_code;
-        self
     }
 
     pub fn with_ligature_rendering(mut self) -> Self {
@@ -1034,13 +985,7 @@ impl BlockListElement {
     }
 
     /// Returns an updated version of the [`BlockListElement`] that renders the toolbelt on top of the hovered block.
-    pub fn with_hovered_index(
-        mut self,
-        block_index: BlockIndex,
-        model: &TerminalModel,
-        should_render_tooltip_below_button: bool,
-        app: &AppContext,
-    ) -> Self {
+    pub fn with_hovered_index(mut self, block_index: BlockIndex) -> Self {
         self.hovered_block_index = Some(block_index);
         let icon_color = self
             .warp_theme
@@ -1113,74 +1058,8 @@ impl BlockListElement {
             .finish(),
         );
 
-        if AISettings::as_ref(app).is_any_ai_enabled(app) {
-            let icon = Container::new(
-                ConstrainedBox::new(if FeatureFlag::AgentView.is_enabled() {
-                    UIIcon::Icon::Paperclip
-                        .to_warpui_icon(icon_color.into())
-                        .finish()
-                } else if FeatureFlag::AgentMode.is_enabled() {
-                    UIIcon::Icon::Stars
-                        .to_warpui_icon(icon_color.into())
-                        .finish()
-                } else {
-                    Icon::new(AI_ASSISTANT_SVG_PATH, icon_color).finish()
-                })
-                .with_height(16.)
-                .with_width(16.)
-                .finish(),
-            )
-            .with_vertical_padding(5.)
-            .with_padding_left(6.)
-            .with_padding_right(4.);
-
-            let (ai_button_action, ai_button_tooltip) = if FeatureFlag::AgentMode.is_enabled() {
-                let active_block = model.block_list().active_block();
-                let has_active_long_running_command = active_block.is_active_and_long_running();
-
-                if has_active_long_running_command && active_block.index() == block_index {
-                    (
-                        Some(TerminalAction::SetInputModeAgent),
-                        TAG_AGENT_FOR_ASSISTANCE_TEXT,
-                    )
-                } else {
-                    (
-                        Some(TerminalAction::AskAIAssistant { block_index }),
-                        *ATTACH_AS_AGENT_MODE_CONTEXT_TEXT,
-                    )
-                }
-            } else {
-                (
-                    Some(TerminalAction::AskAIAssistant { block_index }),
-                    ASK_AI_ASSISTANT_TEXT,
-                )
-            };
-
-            let tooltip = ToolbeltButtonTooltip {
-                label: ai_button_tooltip.to_owned(),
-                tool_tip_below_button: should_render_tooltip_below_button,
-            };
-
-            let element = render_hoverable_block_button(
-                icon,
-                Some(tooltip),
-                false,
-                true,
-                self.mouse_states.ai_assistant_button_mouse_state.clone(),
-                &self.warp_theme,
-                &self.ui_builder,
-                move |ctx: &mut EventContext, _, _| {
-                    if let Some(action) = ai_button_action.clone() {
-                        ctx.dispatch_typed_action(action);
-                    }
-                },
-            );
-            self.ask_ai_assistant_button = Some(element);
-        }
-
         self
     }
-
 
     /// We only want to process control characters here and return `false` for everything else.
     /// That way, we'll receive a `warpui::Event::TypedCharacters` event for printable characters.
@@ -1473,7 +1352,7 @@ impl BlockListElement {
 
         if self.is_mouse_position_within_bounds(position) {
             ctx.dispatch_typed_action(TerminalAction::CloseContextMenu);
-            let mut should_redetermine_focus = true;
+            let should_redetermine_focus = true;
 
             match self.coord_to_point(
                 SnackbarPoint::within_snackbar(position),
@@ -1581,7 +1460,7 @@ impl BlockListElement {
                         }
                         // While rich content blocks can't be selected like command blocks,
                         // text selections can still originate in them (i.e. with AI blocks)
-                        Some(BlockHeightItem::RichContent(RichContentItem { view_id, .. })) => {
+                        Some(BlockHeightItem::RichContent(RichContentItem { .. })) => {
                             let bounds = self
                                 .bounds
                                 .expect("Bounds should be set before event dispatching");
@@ -1594,16 +1473,6 @@ impl BlockListElement {
 
                             if self.snackbar_header_state().mouse_down(position, ctx) {
                                 return true;
-                            }
-
-                            if matches!(
-                                self.rich_content_metadata.get(view_id),
-                                Some(
-                                    RichContentMetadata::AIBlock(_)
-                                        | RichContentMetadata::PendingUserQuery { .. }
-                                )
-                            ) {
-                                should_redetermine_focus = false;
                             }
 
                             ctx.dispatch_typed_action(TerminalAction::BlockSelect {
@@ -2024,32 +1893,6 @@ impl BlockListElement {
             ctx,
         );
         match selection_cursor_render_location {
-            SelectionCursorRenderLocation::Start => {
-                let mut cursor_color = color;
-                cursor_color.a = crate::util::color::OPAQUE;
-                grid_renderer::render_selection_cursor(
-                    &start,
-                    &self.size_info,
-                    viewport.scroll_top_in_lines(),
-                    selection_origin,
-                    cursor_color,
-                    false,
-                    ctx,
-                );
-            }
-            SelectionCursorRenderLocation::End => {
-                let mut cursor_color = color;
-                cursor_color.a = crate::util::color::OPAQUE;
-                grid_renderer::render_selection_cursor(
-                    &end,
-                    &self.size_info,
-                    viewport.scroll_top_in_lines(),
-                    selection_origin,
-                    cursor_color,
-                    true,
-                    ctx,
-                );
-            }
             _ => (),
         }
         if rendered_snackbar_selection {
@@ -2058,223 +1901,20 @@ impl BlockListElement {
         }
     }
 
-    fn render_shared_session_participants_selections(
-        &self,
-        origin: Vector2F,
-        block_list: &BlockList,
-        app: &AppContext,
-        ctx: &mut PaintContext<'_>,
-    ) {
-        // Render other shared session participants'
-        if let Some(presence_manager) = &self.presence_manager {
-            let is_self_reconnecting = presence_manager.as_ref(app).is_reconnecting();
-            for participant in presence_manager.as_ref(app).all_present_participants() {
-                let Selection::BlockText {
-                    start,
-                    end,
-                    is_reversed,
-                } = &participant.info.selection
-                else {
-                    continue;
-                };
-
-                // TODO: if either of these are None, we should probably find the closest, relevant point.
-                // For example, if there is displayed output in our grid and a remote selection is made
-                // starting at an undisplayed row and ends somewhere in a displayed row, the selection should
-                // probably be from the start of the displayed row to its end, rather than no selection at all.
-                let Some((start, end)) = start.zip(end) else {
-                    continue;
-                };
-                let start_block_index = start.block_index;
-                let end_block_index = end.block_index;
-
-                // Don't show highlight ui if this block is hidden.
-                let mut any_hidden = false;
-                for block_index in
-                    BlockIndex::range_as_iter(start_block_index..end_block_index.next())
-                {
-                    if block_list
-                        .block_at(block_index)
-                        .map(|block| block.should_hide_block(block_list.transcript_scope()))
-                        .unwrap_or(true)
-                    {
-                        any_hidden = true;
-                        break;
-                    }
-                }
-                if any_hidden {
-                    continue;
-                }
-
-                let start_block_list_point =
-                    BlockListPoint::from_within_block_point(&start, block_list);
-                let end_block_list_point =
-                    BlockListPoint::from_within_block_point(&end, block_list);
-                let range = SelectionRange::new(start_block_list_point, end_block_list_point);
-                let participant_color = if is_self_reconnecting {
-                    MUTED_PARTICIPANT_COLOR
-                } else {
-                    participant.color
-                };
-                let viewport = self.viewport_state_after_layout(block_list);
-                if viewport.is_range_in_order_in_viewport(&range) {
-                    let selection_cursor_render_location = if *is_reversed {
-                        SelectionCursorRenderLocation::Start
-                    } else {
-                        SelectionCursorRenderLocation::End
-                    };
-                } else {
-                    // The start is always before the end from the participant's perspective before it's sent to the server.
-                    // If the start is after the end for us, it means our blocklist is inverted relative to the participant's.
-                    // For example, this happens if the selection spans multiple blocks and they are using waterfall mode but we are not, or vice versa.
-                    self.render_shared_session_participant_selection_relative_inverted_blocklist(
-                        start_block_list_point,
-                        start_block_index,
-                        end_block_list_point,
-                        end_block_index,
-                        *is_reversed,
-                        participant_color,
-                        origin,
-                        block_list,
-                        ctx,
-                    );
-                }
-            }
-        }
-    }
-
-    /// Render a participant's selection when it spans multiple blocks and their blocklist is inverted relative to ours.
-    /// Say the participant selected from S to E across 4 blocks on their screen:
-    ///
-    /// 1.  [ ][ ][S][X][X]
-    ///     [X][X][X][X][X]
-    /// 2.  [X][X][X][X][X]
-    ///     [X][X][X][X][X]
-    /// 3.  [X][X][X][X][X]
-    ///     [X][X][X][X][X]
-    /// 4.  [X][X][E][ ][ ]
-    ///     [ ][ ][ ][ ][ ]
-    ///
-    /// But our blocklist is inverted relative to the participant's. On our screen, the selection should appear like:
-    ///
-    /// 4.  [X][X][E][ ][ ]
-    ///     [ ][ ][ ][ ][ ]
-    /// 3.  [X][X][X][X][X]
-    ///     [X][X][X][X][X]
-    /// 2.  [X][X][X][X][X]
-    ///     [X][X][X][X][X]
-    /// 1.  [ ][ ][S][X][X]
-    ///     [X][X][X][X][X]
-    ///
-    /// Returns Some(()) if the selection was rendered, which will happen as long as the block indices are in bounds.
-    #[allow(clippy::too_many_arguments)]
-    fn render_shared_session_participant_selection_relative_inverted_blocklist(
-        &self,
-        start_block_list_point: BlockListPoint,
-        start_block_index: BlockIndex,
-        end_block_list_point: BlockListPoint,
-        end_block_index: BlockIndex,
-        is_reversed: bool,
-        participant_color: ColorU,
-        origin: Vector2F,
-        block_list: &BlockList,
-        ctx: &mut PaintContext<'_>,
-    ) -> Option<()> {
-        // Render a selection from the start point of the same block that the end point is in, to the end point.
-        // 4.  [X][X][E][ ][ ]
-        //     [ ][ ][ ][ ][ ]
-        let block_start = block_list
-            .block_at(end_block_index)
-            .map(|b| b.start_point().to_within_block_point(end_block_index))?;
-        let range = SelectionRange::new(
-            BlockListPoint::from_within_block_point(&block_start, block_list),
-            end_block_list_point,
-        );
-        let selection_cursor_render_location = if is_reversed {
-            SelectionCursorRenderLocation::None
-        } else {
-            SelectionCursorRenderLocation::End
-        };
-
-        // Any intermediate blocks between start and end points are fully selected.
-        // 3.  [X][X][X][X][X]
-        //     [X][X][X][X][X]
-        // 2.  [X][X][X][X][X]
-        //     [X][X][X][X][X]
-        let (larger_block_index, smaller_block_index) = if start_block_index > end_block_index {
-            (start_block_index, end_block_index)
-        } else {
-            (end_block_index, start_block_index)
-        };
-        if larger_block_index - smaller_block_index > 1.into() {
-            // The intermediate start block index should be whichever is on top in the viewport.
-            // The intermediate end block index is whichever is on bottom in the viewport.
-            let (intermediate_start_block_index, intermediate_end_block_index) =
-                if !self.input_mode.is_inverted_blocklist() {
-                    (
-                        smaller_block_index + 1.into(),
-                        larger_block_index - 1.into(),
-                    )
-                } else {
-                    (
-                        larger_block_index - 1.into(),
-                        smaller_block_index + 1.into(),
-                    )
-                };
-            let intermediate_start =
-                block_list
-                    .block_at(intermediate_start_block_index)
-                    .map(|b| {
-                        b.start_point()
-                            .to_within_block_point(intermediate_start_block_index)
-                    })?;
-
-            let intermediate_end = block_list.block_at(intermediate_end_block_index).map(|b| {
-                b.end_point()
-                    .to_within_block_point(intermediate_end_block_index)
-            })?;
-
-            let range = SelectionRange::new(
-                BlockListPoint::from_within_block_point(&intermediate_start, block_list),
-                BlockListPoint::from_within_block_point(&intermediate_end, block_list),
-            );
-        }
-
-        // Render a selection from the start point to the end of the block that the start point is in.
-        // 1.  [ ][ ][S][X][X]
-        //     [X][X][X][X][X]
-        let block_end = block_list
-            .block_at(start_block_index)
-            .map(|b| b.end_point().to_within_block_point(start_block_index))?;
-        let range = SelectionRange::new(
-            start_block_list_point,
-            BlockListPoint::from_within_block_point(&block_end, block_list),
-        );
-        let selection_cursor_render_location = if is_reversed {
-            SelectionCursorRenderLocation::Start
-        } else {
-            SelectionCursorRenderLocation::None
-        };
-        Some(())
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn draw_block_background(
         cell_size: Vector2F,
         grid_origin: Vector2F,
         block: &Block,
-        is_selected_by_anyone: bool,
+        is_selected: bool,
         bounds: RectF,
         warp_theme: &WarpTheme,
         block_borders_enabled: bool,
         snackbar_header: &Option<SnackbarHeader>,
-        transcript_scope: &TranscriptScope,
         ctx: &mut PaintContext,
     ) {
-        let block_height = block.height(transcript_scope).as_f64() as f32 * cell_size.y();
-        if block.is_restored()
-            && (!FeatureFlag::AgentView.is_enabled() || !transcript_scope.is_conversation())
-        {
+        let block_height = block.height().as_f64() as f32 * cell_size.y();
+        if block.is_restored() {
             ctx.scene
                 .draw_rect_with_hit_recording(RectF::new(
                     grid_origin,
@@ -2291,7 +1931,7 @@ impl BlockListElement {
                 ))
                 .with_background(warp_theme.failed_block_color().with_opacity(10));
 
-            if !is_selected_by_anyone {
+            if !is_selected {
                 draw_flag_pole(
                     grid_origin,
                     block_height,
@@ -2356,14 +1996,13 @@ impl BlockListElement {
         footer_element: Option<&mut Box<dyn Element>>,
         block_index: BlockIndex,
         block_borders_enabled: bool,
-        is_current_block_selected_by_anyone: bool,
+        is_current_block_selected: bool,
         block_grid_params: &BlockGridParams,
         snackbar_header: &Option<SnackbarHeader>,
         terminal_view_id: EntityId,
         draw_border_between_blocks: bool,
         cursor_hint_text: Option<&mut Box<dyn Element>>,
         image_metadata: &HashMap<u32, StoredImageMetadata>,
-        transcript_scope: &TranscriptScope,
         ctx: &mut PaintContext,
         app: &AppContext,
     ) {
@@ -2371,12 +2010,11 @@ impl BlockListElement {
             block_grid_params.grid_render_params.cell_size,
             *grid_origin,
             block,
-            is_current_block_selected_by_anyone,
+            is_current_block_selected,
             block_grid_params.bounds,
             &block_grid_params.grid_render_params.warp_theme,
             block_borders_enabled,
             snackbar_header,
-            transcript_scope,
             ctx,
         );
 
@@ -2593,13 +2231,11 @@ impl BlockListElement {
                     ctx,
                     terminal_view_id,
                     cursor_hint_text,
-                    {
-                        block_grid_params
-                            .grid_render_params
-                            .warp_theme
-                            .cursor()
-                            .into()
-                    },
+                    block_grid_params
+                        .grid_render_params
+                        .warp_theme
+                        .cursor()
+                        .into(),
                     app,
                 );
             }
@@ -2921,36 +2557,6 @@ impl BlockListElement {
 
         result
     }
-
-    #[cfg(feature = "voice_input")]
-    fn maybe_handle_voice_toggle(
-        &self,
-        key_code: &KeyCode,
-        state: &KeyState,
-        ctx: &mut EventContext,
-    ) -> bool {
-        use crate::terminal::view::TerminalAction;
-
-        if let Some(voice_input_toggle_key_code) = self.voice_input_toggle_key_code
-            && *key_code == voice_input_toggle_key_code
-        {
-            ctx.dispatch_typed_action(TerminalAction::ToggleCLIAgentVoiceInput(
-                voice_input::VoiceInputToggledFrom::Key { state: *state },
-            ));
-            return true;
-        }
-        false
-    }
-
-    #[cfg(not(feature = "voice_input"))]
-    fn maybe_handle_voice_toggle(
-        &self,
-        _key_code: &KeyCode,
-        _state: &KeyState,
-        _ctx: &mut EventContext,
-    ) -> bool {
-        false
-    }
 }
 
 fn command_grid_visible_cursor_shape(block: &Block) -> Option<CursorShape> {
@@ -3005,16 +2611,6 @@ impl Element for BlockListElement {
                     SNACKBAR_TOGGLE_BUTTON_WIDTH,
                     SNACKBAR_TOGGLE_BUTTON_HEIGHT,
                 )),
-                ctx,
-                app,
-            );
-        }
-        if let Some(ask_ai_assistant_button) = &mut self.ask_ai_assistant_button {
-            ask_ai_assistant_button.layout(
-                SizeConstraint::new(
-                    vec2f(BLOCK_HOVER_BUTTON_HEIGHT, BLOCK_HOVER_BUTTON_HEIGHT),
-                    vec2f(150., 150.),
-                ),
                 ctx,
                 app,
             );
@@ -3214,26 +2810,6 @@ impl Element for BlockListElement {
                                     prev_block_subshell_session_id = None;
                                 }
                             }
-
-                            if let Some(cli_subagent_view) =
-                                self.cli_subagent_views.get_mut(block.id())
-                            {
-                                let block_height = (height.as_f64() as f32) * cell_size.y();
-                                let max_width = (constraint.max.x() * CLI_SUBAGENT_MAX_WIDTH_RATIO
-                                    - CLI_SUBAGENT_HORIZONTAL_MARGIN)
-                                    .max(0.);
-                                let max_height = (block_height - CLI_SUBAGENT_VERTICAL_MARGIN * 2.)
-                                    .min(constraint.max.y() * CLI_SUBAGENT_MAX_HEIGHT_RATIO)
-                                    .max(0.);
-                                cli_subagent_view.layout(
-                                    SizeConstraint {
-                                        min: vec2f(0., 0.),
-                                        max: vec2f(max_width, max_height),
-                                    },
-                                    ctx,
-                                    app,
-                                );
-                            }
                         }
 
                         visible_items.push(VisibleItem::Block {
@@ -3376,17 +2952,6 @@ impl Element for BlockListElement {
                     self.size_info.pane_width_px().as_f32(),
                     BLOCK_HOVER_BUTTON_HEIGHT,
                 )),
-                ctx,
-                app,
-            );
-        }
-
-        for avatar_element in self.presence_avatars.values_mut() {
-            avatar_element.layout(
-                SizeConstraint::new(
-                    vec2f(constraint.min.x(), BLOCK_HOVER_BUTTON_HEIGHT),
-                    vec2f(constraint.max.x(), BLOCK_HOVER_BUTTON_HEIGHT),
-                ),
                 ctx,
                 app,
             );
@@ -3537,14 +3102,6 @@ impl Element for BlockListElement {
             rich_content.after_layout(ctx, app);
         }
 
-        for cli_subagent_view in self
-            .cli_subagent_views
-            .values_mut()
-            .filter(|e| e.size().is_some())
-        {
-            cli_subagent_view.after_layout(ctx, app);
-        }
-
         let model = self.model.lock();
         let viewport = self.viewport_state_after_layout(model.block_list());
 
@@ -3637,15 +3194,6 @@ impl Element for BlockListElement {
         // the next block to be drawn.
         let mut draw_border_above_block = true;
 
-        struct CLISubagentRenderParams {
-            block_id: BlockId,
-            view_origin: Option<Vector2F>,
-            should_clip_view: bool,
-        }
-
-        let mut cli_subagent_views_to_paint = vec![];
-        let transcript_scope = model.block_list().transcript_scope();
-
         let items = self
             .visible_items
             .as_ref()
@@ -3697,8 +3245,7 @@ impl Element for BlockListElement {
                     }
 
                     // TODO(vorporeal): should probably use `Pixels` here
-                    let block_pixel_height =
-                        block.height(transcript_scope).as_f64() as f32 * cell_size.y();
+                    let block_pixel_height = block.height().as_f64() as f32 * cell_size.y();
 
                     let block_bottom_y = grid_origin.y() + block_pixel_height;
                     let selection_bottom_y = snackbar_header
@@ -3720,8 +3267,6 @@ impl Element for BlockListElement {
                             is_bottom_of_continuous_selection,
                         );
 
-                        let can_be_ai_context = false;
-
                         ctx.scene
                             .draw_rect_with_hit_recording(RectF::new(
                                 header_origin,
@@ -3732,12 +3277,7 @@ impl Element for BlockListElement {
                                     selection_height,
                                 ),
                             ))
-                            .with_background(if can_be_ai_context {
-                                self.warp_theme
-                                    .block_selection_as_context_background_color()
-                            } else {
-                                self.warp_theme.block_selection_color()
-                            })
+                            .with_background(self.warp_theme.block_selection_color())
                             .with_border(
                                 Border::new(border_info.border_width)
                                     .with_sides(
@@ -3746,11 +3286,7 @@ impl Element for BlockListElement {
                                         border_info.has_bottom_border,
                                         true,
                                     )
-                                    .with_border_fill(if can_be_ai_context {
-                                        self.warp_theme.block_selection_as_context_border_color()
-                                    } else {
-                                        self.warp_theme.accent()
-                                    }),
+                                    .with_border_fill(self.warp_theme.accent()),
                             );
                     }
 
@@ -3758,75 +3294,6 @@ impl Element for BlockListElement {
                     // the gray border at the top of the block.
                     if is_top_of_continuous_selection {
                         draw_border_above_block = false;
-                    }
-
-                    // Current block is selected by ourselves or by another shared session participant
-                    let mut is_current_block_selected_by_anyone = is_current_block_selected;
-                    let mut participant_ids_for_avatar_render = vec![];
-                    if let Some(presence_manager) = &self.presence_manager {
-                        let is_self_reconnecting = presence_manager.as_ref(app).is_reconnecting();
-                        // Sort participants by reverse participant ID so we construct participant_ids_for_avatar_render in an ordering that's consistent with the pane header (avatars get rendered from right to left below).
-                        // Sorting here before rendering borders also ensures that the border color that gets rendered is always the color of participant on the furthest left,
-                        // since that is the color that gets rendered last.
-                        for participant in presence_manager
-                            .as_ref(app)
-                            .get_participants_at_selected_block(*block_index, block_list)
-                            .into_iter()
-                            .sorted_by(|a, b| b.participant.info.id.cmp(&a.participant.info.id))
-                        {
-                            if participant.should_show_avatar {
-                                participant_ids_for_avatar_render
-                                    .push(participant.participant.info.id.clone());
-                            }
-                            // Don't render any shared session participant background or border if we're rendering our own selection background and border.
-                            if is_current_block_selected {
-                                continue;
-                            }
-                            let color: Fill = if is_self_reconnecting {
-                                MUTED_PARTICIPANT_COLOR
-                            } else {
-                                participant.participant.color
-                            }
-                            .into();
-                            ctx.scene
-                                .draw_rect_with_hit_recording(RectF::new(
-                                    header_origin,
-                                    Vector2F::new(
-                                        self.bounds
-                                            .expect("bounds must be set at paint time")
-                                            .width(),
-                                        selection_height,
-                                    ),
-                                ))
-                                .with_background(color.with_opacity(10))
-                                .with_border(
-                                    Border::new(SHARED_SESSION_PARTICIPANT_SELECTION_BORDER_WIDTH)
-                                        .with_sides(
-                                            participant.is_top_of_continuous_selection,
-                                            true,
-                                            participant.is_bottom_of_continuous_selection,
-                                            true,
-                                        )
-                                        .with_border_fill(color),
-                                );
-                            // If we drew a colored top border here due to a participant's selection, don't also draw a gray border at the top.
-                            if participant.is_top_of_continuous_selection {
-                                draw_border_above_block = false;
-                            }
-                            is_current_block_selected_by_anyone = true;
-                        }
-                    }
-                    // participant_ids_for_avatar_render is already sorted in reverse order,
-                    // so the ordering will be consistent with the pane header as we go right to left.
-                    for participant_id in participant_ids_for_avatar_render {
-                        if let Some(avatar_element) = self.presence_avatars.get_mut(&participant_id)
-                        {
-                            avatar_element.paint(avatar_origin, ctx, app);
-                        } else {
-                            log::warn!(
-                                "Should show avatar for shared session participant at selected block but avatar element was not found"
-                            )
-                        }
                     }
 
                     // Check if this block is in a subshell. If it is, draw a gray stripe on the
@@ -3901,15 +3368,13 @@ impl Element for BlockListElement {
                         self.block_footer_elements.get_mut(block_index),
                         *block_index,
                         self.block_borders_enabled,
-                        is_current_block_selected_by_anyone,
+                        is_current_block_selected,
                         &block_grid_params,
                         &snackbar_header,
                         self.terminal_view_id,
                         draw_border_above_block,
-                        self.ai_render_context.borrow().deref(),
                         self.cursor_hint_text_element.as_mut(),
                         &model.image_id_to_metadata,
-                        transcript_scope,
                         ctx,
                         app,
                     );
@@ -3932,7 +3397,6 @@ impl Element for BlockListElement {
                     );
 
                     // We add in increments of 30 as each icon is 26px wide + 4px gap between icons
-                    let ask_ai_assistant_button_origin = block_menu_items_start_origin;
                     let bookmark_button_origin = block_menu_items_start_origin + vec2f(30., 0.);
                     let overflow_menu_button_origin =
                         block_menu_items_start_origin + vec2f(90., 0.);
@@ -4029,42 +3493,11 @@ impl Element for BlockListElement {
                         if let Some(overflow_icon) = self.overflow_menu_button.as_mut() {
                             overflow_icon.paint(overflow_menu_button_origin, ctx, app);
                         }
-
-                        if let Some(ask_ai_assistant_button) = self.ask_ai_assistant_button.as_mut()
-                        {
-                            ask_ai_assistant_button.paint(ask_ai_assistant_button_origin, ctx, app);
-                        }
                     }
 
                     // When a block has an active filter on it, we want the filter icon to show even when the block is not hovered over.
                     if let Some(filter_element) = self.filter_elements.get_mut(block_index) {
                         filter_element.paint(filter_button_origin, ctx, app);
-                    }
-
-                    // Paint the CLI subagent view on top of everything else for this block
-                    let mut render_params = CLISubagentRenderParams {
-                        block_id: block.id().clone(),
-                        view_origin: None,
-                        should_clip_view: !block.is_agent_blocked(),
-                    };
-
-                    if let Some(cli_subagent_view) = self.cli_subagent_views.get_mut(block.id()) {
-                        // Only paint if the element was laid out; the business logic that decides to render this element is done at layout time.
-                        if let Some(cli_subagent_view_size) = cli_subagent_view.size() {
-                            render_params.view_origin = Some(
-                                vec2f(
-                                    grid_origin.x() + block_grid_params.bounds.width(),
-                                    grid_origin.y(),
-                                ) - vec2f(
-                                    CLI_SUBAGENT_HORIZONTAL_MARGIN,
-                                    CLI_SUBAGENT_VERTICAL_MARGIN,
-                                ) - cli_subagent_view_size,
-                            );
-                        }
-                    }
-
-                    if render_params.view_origin.is_some() {
-                        cli_subagent_views_to_paint.push(render_params);
                     }
 
                     draw_border_above_block = true;
@@ -4127,16 +3560,7 @@ impl Element for BlockListElement {
                     if let Some(banner) = self.inline_banners.get_mut(banner_id) {
                         banner.paint(grid_origin, ctx, app);
                     }
-
-                    // Since the shared session banner gives a border effect,
-                    // we want to avoid drawing a border between the banner and the next block.
-                    // Specifically, if there is a banner, we want to draw the border
-                    // iff it's not a shared session banner.
-                    draw_border_above_block = match self.shared_session_banner_state {
-                        
-                        
-                        
-                    };
+                    draw_border_above_block = true;
 
                     grid_origin += vec2f(0., *height);
                 }
@@ -4155,32 +3579,11 @@ impl Element for BlockListElement {
                 VisibleItem::RichContent {
                     view_id, height_px, ..
                 } => {
-                    let block_origin = grid_origin;
                     if let Some(rich_content) = self.rich_content_elements.get_mut(view_id) {
                         rich_content.paint(grid_origin, ctx, app);
                     }
 
-                    if !FeatureFlag::AgentView.is_enabled() {
-                        let ai_render_context = self.ai_render_context.borrow();
-                        if let Some(ai_context_color) = self
-                            .rich_content_metadata
-                            .get(view_id)
-                            .and_then(|metadata| {
-                                ai_render_context
-                                    .context_color_for_rich_content(metadata, &self.warp_theme)
-                            })
-                        {
-                            ctx.scene.start_layer(ClipBounds::ActiveLayer);
-                            draw_flag_pole(block_origin, *height_px, ai_context_color, ctx);
-                            ctx.scene.stop_layer();
-                        }
-                    }
-
-                    // Don't draw a border below session headers (i.e. above the next block).
-                    draw_border_above_block = !matches!(
-                        self.rich_content_metadata.get(view_id),
-                        Some(RichContentMetadata::HarnessSessionHeader)
-                    );
+                    draw_border_above_block = true;
 
                     grid_origin += vec2f(0., *height_px);
                 }
@@ -4200,9 +3603,7 @@ impl Element for BlockListElement {
                 .iter()
                 .flat_map(|selection| self.segment_blocklist_selection(selection, block_list));
 
-            let text_selection_color = {
-                self.warp_theme.text_selection_color().into_solid()
-            };
+            let text_selection_color = self.warp_theme.text_selection_color().into_solid();
 
             for current_range in selection_ranges {
                 self.render_selection(
@@ -4215,31 +3616,6 @@ impl Element for BlockListElement {
                 );
             }
         };
-        self.render_shared_session_participants_selections(origin, block_list, app, ctx);
-
-        if !cli_subagent_views_to_paint.is_empty() {
-            for CLISubagentRenderParams {
-                block_id,
-                view_origin,
-                should_clip_view,
-            } in cli_subagent_views_to_paint.into_iter()
-            {
-                if let (Some(cli_subagent_view), Some(view_origin)) =
-                    (self.cli_subagent_views.get_mut(&block_id), view_origin)
-                {
-                    ctx.scene.start_layer(if should_clip_view {
-                        ClipBounds::BoundedBy(
-                            self.bounds
-                                .expect("Bounds were set at beginning of paint()"),
-                        )
-                    } else {
-                        ClipBounds::None
-                    });
-                    cli_subagent_view.paint(view_origin, ctx, app);
-                    ctx.scene.stop_layer();
-                }
-            }
-        }
 
         ctx.scene.stop_layer();
         self.child_max_z_index = Some(ctx.scene.max_active_z_index());
@@ -4313,13 +3689,6 @@ impl Element for BlockListElement {
         );
 
         if events_to_propagate_on {
-            for cli_subagent_view in self.cli_subagent_views.values_mut() {
-                // If the event is handled by the CLI subagent view, do not propagate it down to the blocklist.
-                if cli_subagent_view.dispatch_event(event, ctx, app) {
-                    return true;
-                }
-            }
-
             // The floating buttons are a group of buttons that are on top of the blocklist elements.
             // If the event is handled by any of them, we do not propagate it down to the blocklist.
             // Note that this is in violation of the dispatch_event contract: we are not
@@ -4329,11 +3698,6 @@ impl Element for BlockListElement {
 
             if let Some(overflow_menu_button) = &mut self.overflow_menu_button {
                 handled_by_floating_button |= overflow_menu_button.dispatch_event(event, ctx, app);
-            }
-
-            if let Some(ask_ai_assistant_button) = &mut self.ask_ai_assistant_button {
-                handled_by_floating_button |=
-                    ask_ai_assistant_button.dispatch_event(event, ctx, app);
             }
 
             for bookmark_element in self.bookmark_elements.values_mut() {
@@ -4347,10 +3711,6 @@ impl Element for BlockListElement {
             if let Some(snackbar_toggle_button) = &mut self.snackbar_toggle_button {
                 handled_by_floating_button |=
                     snackbar_toggle_button.dispatch_event(event, ctx, app);
-            }
-
-            for avatar_element in self.presence_avatars.values_mut() {
-                handled_by_floating_button |= avatar_element.dispatch_event(event, ctx, app);
             }
 
             if handled_by_floating_button {
@@ -4501,7 +3861,7 @@ impl Element for BlockListElement {
                         ctx.dispatch_typed_action(TerminalAction::ControlSequence(escape_sequence));
                         return true;
                     }
-                    self.maybe_handle_voice_toggle(key_code, state, ctx)
+                    false
                 } else {
                     false
                 }

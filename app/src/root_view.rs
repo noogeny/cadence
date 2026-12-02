@@ -9,14 +9,9 @@ use parking_lot::Mutex;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
 use serde::{Deserialize, Serialize};
-use session_sharing_protocol::common::SessionId;
 use settings::Setting as _;
 use url::Url;
 use warp_core::context_flag::ContextFlag;
-use warp_errors::report_error;
-use warpui::elements::{
-    Border, ChildAnchor, OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, Stack,
-};
 use warpui::keymap::{EditableBinding, FixedBinding};
 use warpui::platform::{WindowBounds, WindowStyle};
 use warpui::presenter::ChildView;
@@ -28,15 +23,12 @@ use warpui::{
     ViewContext, ViewHandle, WindowId, id,
 };
 
-
-
-
-
 use crate::app_state::{AppState, PaneUuid, WindowSnapshot};
 use crate::appearance::Appearance;
 use crate::features::FeatureFlag;
 use crate::interval_timer::IntervalTimer;
 use crate::launch_configs::launch_config;
+
 use crate::pane_group::{NewTerminalOptions, PanesLayout};
 use crate::persistence::ModelEvent;
 use crate::server::ids::ServerId;
@@ -48,20 +40,16 @@ use crate::settings_view::{SettingsSection, flags};
 use crate::terminal::available_shells::AvailableShell;
 use crate::terminal::general_settings::GeneralSettings;
 use crate::terminal::keys_settings::KeysSettings;
+use crate::terminal::model::block::SerializedBlockListItem;
 use crate::terminal::shell::ShellType;
-use crate::terminal::view::{TerminalAction, cell_size_and_padding};
-use crate::themes::theme::{AnsiColorIdentifier, Blend, Fill};
+use crate::terminal::view::cell_size_and_padding;
+use crate::themes::theme::AnsiColorIdentifier;
 use crate::uri::OpenSettingsArgs;
 use crate::util::bindings::{self, is_binding_pty_compliant};
-use crate::util::traffic_lights::{TrafficLightData, TrafficLightMouseStates, traffic_light_data};
-use crate::view_components::DismissibleToast;
 use crate::window_settings::WindowSettings;
-use crate::workspace::{
-    OneTimeModalModel, PaneViewLocator, Workspace, WorkspaceAction, WorkspaceRegistry,
-};
+use crate::workspace::{PaneViewLocator, Workspace, WorkspaceAction, WorkspaceRegistry};
 use crate::workspaces::team_tester::TeamTesterStatus;
-use crate::workspaces::update_manager::TeamUpdateManager;
-use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
+use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{
     ChannelState, GlobalResourceHandles, GlobalResourceHandlesProvider, UpdateQuakeModeEventArg,
 };
@@ -71,44 +59,6 @@ const WINDOW_TITLE: &str = "Cadence";
 lazy_static! {
     static ref FALLBACK_WINDOW_SIZE: Vector2F = vec2f(800.0, 600.0);
     static ref QUAKE_STATE: Arc<Mutex<Option<QuakeModeState>>> = Arc::new(Mutex::new(None));
-}
-
-/// This is the color of the border wrapping the whole window.
-///
-/// On MacOS, this is drawn for us by the OS. On other platforms, we must draw it ourselves. Note
-/// that this is hard-coded for the default Dark theme. This is because it is only used by the
-/// AuthView and OnboardingSurveyModal which do not respect the chosen theme. So, do not use this for Views
-/// which respect themes.
-pub(crate) fn unthemed_window_border() -> Border {
-    if cfg!(all(not(target_os = "macos"), not(target_family = "wasm"))) {
-        // The 15% blend of fg into bg is the "ui surface" color.
-        Border::all(1.).with_border_fill(Fill::black().blend(&Fill::white().with_opacity(15)))
-    } else {
-        Border::all(1.).with_border_fill(Fill::black().with_opacity(0))
-    }
-}
-
-/// Lets app-level models react to this window's workspace becoming visible, e.g. to surface
-/// one-time modals that were deferred while auth or onboarding covered it.
-fn notify_workspace_shown(ctx: &mut ViewContext<RootView>) {
-    let window_id = ctx.window_id();
-    OneTimeModalModel::handle(ctx).update(ctx, |model, ctx| {
-        model.on_workspace_shown(window_id, ctx);
-    });
-}
-
-/// Re-reads the account state onboarding decides on once the user has been out
-/// in the browser: whether they can now use AI, which models they may pick, and
-/// their billing plan. The AI availability read is what the offer slide
-/// advances off, so every path that could follow a purchase goes through here
-/// rather than refreshing its own subset.
-fn refresh_onboarding_account_state(ctx: &mut ViewContext<RootView>) {
-    let scope = ResolvedTeamScope::from_scope(
-        &UserWorkspaces::as_ref(ctx).team_context(&ctx.handle(), ctx),
-    );
-    TeamUpdateManager::handle(ctx).update(ctx, |manager, ctx| {
-        drop(manager.refresh_workspace_metadata(ctx));
-    });
 }
 
 #[derive(Debug, Clone)]
@@ -206,7 +156,40 @@ pub struct SubshellCommandArg {
 }
 
 // Arguments for creating an ambient agent environment.
+pub struct CreateEnvironmentArg {
+    pub repos: Vec<String>,
+}
 
+impl CreateEnvironmentArg {
+    /// Formats the `/create-environment` slash command invocation.
+    pub fn to_query(&self) -> String {
+        // Filter repos to accept either valid URLs or POSIX portable pathnames for security.
+        //
+        // Note: we also allow *absolute* POSIX paths (e.g., /Users/me/repo) as long as every
+        // component is portable. This is important for local indexed repos.
+        let safe_repos = self
+            .repos
+            .iter()
+            .filter(|repo| {
+                // Accept valid URLs (e.g., https://github.com/user/repo)
+                Url::parse(repo).is_ok()
+                    // Or valid POSIX portable pathnames (e.g., user/repo)
+                    || warp_util::path::is_posix_portable_pathname(repo)
+                    // Or absolute POSIX paths with portable components (e.g., /Users/me/repo)
+                    || repo
+                        .strip_prefix('/')
+                        .is_some_and(warp_util::path::is_posix_portable_pathname)
+            })
+            .join(" ");
+
+        if safe_repos.is_empty() {
+            // Include a trailing space to trigger slash command syntax highlighting and ghost text.
+            "/create-environment ".to_string()
+        } else {
+            format!("/create-environment {}", safe_repos)
+        }
+    }
+}
 
 pub fn init(app: &mut AppContext) {
     app.register_binding_validator::<RootView>(is_binding_pty_compliant);
@@ -236,16 +219,22 @@ pub fn init(app: &mut AppContext) {
         "root_view:move_quake_mode_window_from_screen_change",
         move_quake_mode_window_from_screen_change,
     );
-    #[cfg(feature = "voice_input")]
-    app.add_global_action("root_view:abort_voice_input", abort_voice_input);
-    #[cfg(feature = "voice_input")]
+    app.add_action("root_view:log_out", RootView::log_out);
     app.add_action(
-        "root_view:maybe_stop_active_voice_input",
-        RootView::maybe_stop_active_voice_input,
+        "root_view:handle_incoming_auth_url",
+        RootView::handle_incoming_auth_url,
     );
     app.add_action(
         "root_view:add_session_at_path",
         RootView::add_session_at_path,
+    );
+    app.add_action(
+        "root_view:handle_team_intent_link_action",
+        RootView::handle_team_intent_link_action,
+    );
+    app.add_action(
+        "root_view:open_team_settings_page",
+        RootView::open_team_settings_page,
     );
     app.add_action(
         "root_view:handle_notification_click",
@@ -284,9 +273,6 @@ pub fn init(app: &mut AppContext) {
         "root_view:open_settings_in_existing_window",
         RootView::open_settings_in_existing_window,
     );
-
-
-
 
     app.add_action("root_view:add_file_pane", RootView::add_file_pane);
     app.add_global_action(
@@ -428,15 +414,6 @@ fn open_launch_config(arg: &OpenLaunchConfigArg, ctx: &mut AppContext) {
     }
 }
 
-fn requires_post_onboarding_login(
-    is_logged_in: bool,
-    ai_enabled: bool,
-    warp_drive_enabled: bool,
-) -> bool {
-    !is_logged_in
-        && (FeatureFlag::AccountFirstOnboarding.is_enabled() || ai_enabled || warp_drive_enabled)
-}
-
 fn send_feedback(_: &(), ctx: &mut AppContext) {
     match active_workspace(ctx) {
         Some(workspace) => {
@@ -526,14 +503,6 @@ pub fn create_transferred_window(
     new_window_id
 }
 
-#[cfg(feature = "crash_reporting")]
-fn on_gpu_driver_selected_callback() -> Option<Box<OnGPUDeviceSelected>> {
-    Some(Box::new(|gpu_device_info| {
-        crate::crash_reporting::set_gpu_device_info(gpu_device_info)
-    }))
-}
-
-#[cfg(not(feature = "crash_reporting"))]
 fn on_gpu_driver_selected_callback() -> Option<Box<OnGPUDeviceSelected>> {
     None
 }
@@ -595,7 +564,7 @@ fn open_from_restored(arg: &OpenFromRestoredArg, ctx: &mut AppContext) {
                                 global_resource_handles.clone(),
                                 NewWorkspaceSource::Restored {
                                     window_snapshot: window.clone(),
-                                    
+                                    block_lists: app_state.block_lists.clone(),
                                 },
                                 ctx,
                             );
@@ -635,7 +604,7 @@ fn open_from_restored(arg: &OpenFromRestoredArg, ctx: &mut AppContext) {
                                     global_resource_handles.clone(),
                                     NewWorkspaceSource::Restored {
                                         window_snapshot: window.clone(),
-                                        
+                                        block_lists: app_state.block_lists.clone(),
                                     },
                                     ctx,
                                 );
@@ -687,7 +656,7 @@ fn open_from_restored(arg: &OpenFromRestoredArg, ctx: &mut AppContext) {
                             global_resource_handles,
                             NewWorkspaceSource::Restored {
                                 window_snapshot: window.clone(),
-                                
+                                block_lists: app_state.block_lists.clone(),
                             },
                             ctx,
                         );
@@ -739,23 +708,16 @@ pub(crate) fn open_new_from_path(
     )
 }
 
-
-
-
-
 fn open_settings_page_in_new_window(section: &SettingsSection, ctx: &mut AppContext) {
     let root_handle = open_new_window_get_handles(None, ctx).1;
     root_handle.update(ctx, |root_view, ctx| {
-        if let AuthOnboardingState::Terminal(workspace_view_handle) =
-            &root_view.auth_onboarding_state
-        {
-            let window_id = ctx.window_id();
-            ctx.dispatch_typed_action_for_view(
-                window_id,
-                workspace_view_handle.id(),
-                &WorkspaceAction::ShowSettingsPage(*section),
-            );
-        }
+        let workspace_view_handle = &root_view.workspace;
+        let window_id = ctx.window_id();
+        ctx.dispatch_typed_action_for_view(
+            window_id,
+            workspace_view_handle.id(),
+            &WorkspaceAction::ShowSettingsPage(*section),
+        );
     });
 }
 
@@ -778,22 +740,9 @@ fn open_settings_in_new_window(args: &OpenSettingsArgs, ctx: &mut AppContext) {
     let action = workspace_action_for_open_settings(args);
     let root_handle = open_new_window_get_handles(None, ctx).1;
     root_handle.update(ctx, |root_view, ctx| {
-        if let AuthOnboardingState::Terminal(workspace_view_handle) =
-            &root_view.auth_onboarding_state
-        {
-            let window_id = ctx.window_id();
-            ctx.dispatch_typed_action_for_view(window_id, workspace_view_handle.id(), &action);
-        }
-    });
-}
-
-
-
-
-fn display_object_missing_error_in_window(window_id: WindowId, ctx: &mut AppContext) {
-    crate::workspace::ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-        let toast = DismissibleToast::error(String::from("Resource not found or access denied"));
-        toast_stack.add_ephemeral_toast(toast, window_id, ctx);
+        let workspace_view_handle = &root_view.workspace;
+        let window_id = ctx.window_id();
+        ctx.dispatch_typed_action_for_view(window_id, workspace_view_handle.id(), &action);
     });
 }
 
@@ -849,13 +798,10 @@ fn open_new_tab_insert_subshell_command_and_bootstrap_if_supported(
     let root_view_handle = match root_view_handle {
         Some(root_view_handle) => {
             root_view_handle.update(ctx, |root_view, ctx| {
-                if let AuthOnboardingState::Terminal(workspace_view_handle) =
-                    &root_view.auth_onboarding_state
-                {
-                    workspace_view_handle.update(ctx, |workspace, ctx| {
-                        workspace.add_terminal_tab(false /* hide_homepage */, ctx);
-                    });
-                }
+                let workspace_view_handle = &root_view.workspace;
+                workspace_view_handle.update(ctx, |workspace, ctx| {
+                    workspace.add_terminal_tab(false /* hide_homepage */, ctx);
+                });
             });
             root_view_handle
         }
@@ -1155,16 +1101,6 @@ fn show_or_hide_non_quake_mode_windows(_: &(), ctx: &mut AppContext) {
     };
 }
 
-#[cfg(feature = "voice_input")]
-fn abort_voice_input(_: &(), ctx: &mut AppContext) {
-    let voice_input = voice_input::VoiceInput::handle(ctx);
-    if voice_input.as_ref(ctx).is_listening() {
-        voice_input.update(ctx, |voice_input, _| {
-            voice_input.abort_listening();
-        });
-    }
-}
-
 #[derive(Clone)]
 pub enum NewWorkspaceSource {
     Empty {
@@ -1176,28 +1112,16 @@ pub enum NewWorkspaceSource {
     },
     Restored {
         window_snapshot: WindowSnapshot,
-        
+        block_lists: Arc<HashMap<PaneUuid, Vec<SerializedBlockListItem>>>,
     },
     Session {
         options: Box<NewTerminalOptions>,
         initial_team_uid: Option<ServerId>,
     },
-    SharedSessionAsViewer {
-        session_id: SessionId,
-    },
-    FromCloudConversationId {
-        
-    },
     NotebookFromFilePath {
         file_path: Option<PathBuf>,
     },
 
-    AgentSession {
-        options: Box<NewTerminalOptions>,
-        initial_query: Option<String>,
-    },
-    /// Starts the workspace with the Cloud Agent setup tab.
-    AmbientAgent,
     /// Opens a new window pre-scoped to a specific team, chosen via the title-bar team switcher.
     TeamSwitched {
         team_uid: ServerId,
@@ -1263,11 +1187,7 @@ impl NewWorkspaceSource {
             } => Some(*source_window_id),
             Self::FromTemplate { .. }
             | Self::Session { .. }
-            | Self::SharedSessionAsViewer { .. }
-            | Self::FromCloudConversationId { .. }
-            | Self::NotebookFromFilePath { .. }
-            | Self::AgentSession { .. }
-            | Self::AmbientAgent => None,
+            | Self::NotebookFromFilePath { .. } => None,
             Self::TeamSwitched { team_uid } => return Some(*team_uid),
             Self::Restored {
                 window_snapshot, ..
@@ -1281,17 +1201,6 @@ impl NewWorkspaceSource {
 
         UserWorkspaces::as_ref(ctx).inherited_or_default_team_uid(source_window_id)
     }
-
-    /// Whether this source points at specific content (e.g. a shared session or a cloud
-    /// conversation) that a new window should reach directly, rather than being deferred
-    /// behind product onboarding.
-    pub(crate) fn is_content_deep_link(&self) -> bool {
-        matches!(
-            self,
-            NewWorkspaceSource::SharedSessionAsViewer { .. }
-                | NewWorkspaceSource::FromCloudConversationId { .. }
-        )
-    }
 }
 
 /// Args needed to construct a `Workspace`.
@@ -1302,26 +1211,11 @@ struct WorkspaceArgs {
     workspace_setting: NewWorkspaceSource,
 }
 
-/// User preferences key to track whether local setup has completed.
-const HAS_COMPLETED_ONBOARDING_KEY: &str = "HasCompletedOnboarding";
-
-/// Returns true in local-only Cadence (no cloud onboarding flow).
-pub(crate) fn has_completed_local_onboarding(_ctx: &AppContext) -> bool {
-    true
-}
-
 /// Active window root state — always boots directly into the local `Workspace`.
-enum AuthOnboardingState {
-    Terminal(ViewHandle<Workspace>),
-}
-
 pub struct RootView {
-    auth_onboarding_state: AuthOnboardingState,
-    server_time: Option<Arc<ServerTime>>,
+    workspace: ViewHandle<Workspace>,
     pub server_api: Arc<ServerApi>,
     pub model_event_sender: Option<SyncSender<ModelEvent>>,
-    mouse_states: TrafficLightMouseStates,
-    window_id: WindowId,
 }
 
 impl RootView {
@@ -1343,24 +1237,22 @@ impl RootView {
             workspace_setting,
         };
 
-        let auth_onboarding_state =
-            AuthOnboardingState::Terminal(workspace_args.create_workspace(ctx));
-
         Self {
-            auth_onboarding_state,
-            server_time: None,
+            workspace: workspace_args.create_workspace(ctx),
             server_api,
             model_event_sender,
-            mouse_states: Default::default(),
-            window_id,
         }
     }
 
     pub fn workspace_view(&self) -> Option<&ViewHandle<Workspace>> {
-        let AuthOnboardingState::Terminal(workspace) = &self.auth_onboarding_state;
+        let workspace = &self.workspace;
         Some(workspace)
     }
 
+    fn log_out(&mut self, _: &(), _ctx: &mut ViewContext<Self>) -> bool {
+        // Local-only Cadence has no login or logout flow.
+        true
+    }
 
     fn close_window(&mut self, _: &(), ctx: &mut ViewContext<Self>) -> bool {
         if ContextFlag::CloseWindow.is_enabled() {
@@ -1406,11 +1298,11 @@ impl RootView {
         ctx.windows().show_window_and_focus_app(window_id);
 
         // Focus the appropriate tab/pane.
-        if let AuthOnboardingState::Terminal(workspace) = &self.auth_onboarding_state {
-            workspace.update(ctx, |view, ctx| {
-                view.focus_pane(*pane_view_locator, ctx);
-            });
-        }
+        let workspace = &self.workspace;
+        workspace.update(ctx, |view, ctx| {
+            view.focus_pane(*pane_view_locator, ctx);
+        });
+
         true
     }
 
@@ -1420,11 +1312,11 @@ impl RootView {
         ctx: &mut ViewContext<Self>,
     ) -> bool {
         ctx.windows().show_window_and_focus_app(ctx.window_id());
-        if let AuthOnboardingState::Terminal(workspace) = &self.auth_onboarding_state {
-            workspace.update(ctx, |view, ctx| {
-                view.activate_tab_by_pane_group_id(*pane_group_id, ctx);
-            });
-        }
+        let workspace = &self.workspace;
+        workspace.update(ctx, |view, ctx| {
+            view.activate_tab_by_pane_group_id(*pane_group_id, ctx);
+        });
+
         true
     }
 
@@ -1438,36 +1330,41 @@ impl RootView {
         true
     }
 
+    #[allow(clippy::ptr_arg)]
+    fn handle_incoming_auth_url(&mut self, _url: &Url, _ctx: &mut ViewContext<Self>) -> bool {
+        true
+    }
 
     #[allow(clippy::ptr_arg)]
     fn add_session_at_path(&mut self, path: &PathBuf, ctx: &mut ViewContext<Self>) -> bool {
         let window_id = ctx.window_id();
-        if let AuthOnboardingState::Terminal(handle) = &self.auth_onboarding_state {
-            handle.update(ctx, |view, ctx| {
-                ctx.windows().show_window_and_focus_app(window_id);
-                ctx.notify();
-            })
-        } else {
-            log::warn!("Auth not complete before trying to add new session at path");
-        }
+        let handle = &self.workspace;
+        handle.update(ctx, |view, ctx| {
+            view.add_tab_with_pane_layout(
+                PanesLayout::SingleTerminal(Box::new(
+                    NewTerminalOptions::default()
+                        .with_initial_directory_opt(path_if_directory(path).map(Into::into)),
+                )),
+                Arc::new(HashMap::new()),
+                None,
+                ctx,
+            );
+            ctx.windows().show_window_and_focus_app(window_id);
+            ctx.notify();
+        });
+
         true
     }
 
-
-
-
-
     pub fn add_file_pane(&mut self, path: &PathBuf, ctx: &mut ViewContext<Self>) -> bool {
-        if let AuthOnboardingState::Terminal(handle) = &self.auth_onboarding_state {
-            handle.update(ctx, |workspace, ctx| {
-                workspace.add_tab_for_file_notebook(Some(path.to_owned()), ctx);
-            });
-            let window_id = ctx.window_id();
-            ctx.windows().show_window_and_focus_app(window_id);
-            ctx.notify();
-        } else {
-            log::warn!("Auth not complete before trying to open file pane");
-        }
+        let handle = &self.workspace;
+        handle.update(ctx, |workspace, ctx| {
+            workspace.add_tab_for_file_notebook(Some(path.to_owned()), ctx);
+        });
+        let window_id = ctx.window_id();
+        ctx.windows().show_window_and_focus_app(window_id);
+        ctx.notify();
+
         true
     }
 
@@ -1480,22 +1377,43 @@ impl RootView {
         ctx: &mut ViewContext<Self>,
     ) -> bool {
         let window_id = ctx.window_id();
-        if let AuthOnboardingState::Terminal(handle) = &self.auth_onboarding_state {
-            handle.update(ctx, |workspace, ctx| {
-                workspace.insert_subshell_command_and_bootstrap_if_supported(
-                    &arg.command,
-                    arg.shell_type,
-                    ctx,
-                );
-                ctx.windows().show_window_and_focus_app(window_id);
-            })
-        } else {
-            log::warn!("Auth not complete before trying to fill input");
-        }
+        let handle = &self.workspace;
+        handle.update(ctx, |workspace, ctx| {
+            workspace.insert_subshell_command_and_bootstrap_if_supported(
+                &arg.command,
+                arg.shell_type,
+                ctx,
+            );
+            ctx.windows().show_window_and_focus_app(window_id);
+        });
+
         true
     }
 
+    /// Shows the user the settings view of their newly joined team
+    /// within the app.
+    pub fn handle_team_intent_link_action(&mut self, _: &(), ctx: &mut ViewContext<Self>) -> bool {
+        ctx.windows().show_window_and_focus_app(ctx.window_id());
 
+        // Use the team tester model to notify relevant subscribers to refresh their data.
+        TeamTesterStatus::handle(ctx).update(ctx, |model, ctx| {
+            model.initiate_data_pollers(true, ctx);
+        });
+        true
+    }
+
+    pub fn open_team_settings_page(&mut self, _: &(), ctx: &mut ViewContext<Self>) -> bool {
+        let window_id = ctx.window_id();
+        let handle = &self.workspace;
+        ctx.dispatch_typed_action_for_view(
+            window_id,
+            handle.id(),
+            &WorkspaceAction::ShowSettingsPage(SettingsSection::Teams),
+        );
+        ctx.windows().show_window_and_focus_app(window_id);
+
+        true
+    }
 
     pub fn open_settings_page_in_existing_window(
         &mut self,
@@ -1503,18 +1421,12 @@ impl RootView {
         ctx: &mut ViewContext<Self>,
     ) -> bool {
         let window_id = ctx.window_id();
-        if let AuthOnboardingState::Terminal(handle) = &self.auth_onboarding_state {
-            let handle = handle.clone();
-            ctx.dispatch_typed_action_for_view(
-                window_id,
-                handle.id(),
-                &WorkspaceAction::ShowSettingsPage(*section),
-            );
-            ctx.windows().show_window_and_focus_app(window_id);
-            return true;
-        }
-
-        let _ = section;
+        ctx.dispatch_typed_action_for_view(
+            window_id,
+            self.workspace.id(),
+            &WorkspaceAction::ShowSettingsPage(*section),
+        );
+        ctx.windows().show_window_and_focus_app(window_id);
         true
     }
 
@@ -1524,73 +1436,19 @@ impl RootView {
         ctx: &mut ViewContext<Self>,
     ) -> bool {
         let window_id = ctx.window_id();
-        if let AuthOnboardingState::Terminal(handle) = &self.auth_onboarding_state {
-            let action = workspace_action_for_open_settings(args);
-            ctx.dispatch_typed_action_for_view(window_id, handle.id(), &action);
-            ctx.windows().show_window_and_focus_app(window_id);
-        } else {
-            report_error!("Auth not complete before trying to open settings");
-        }
+        let handle = &self.workspace;
+        let action = workspace_action_for_open_settings(args);
+        ctx.dispatch_typed_action_for_view(window_id, handle.id(), &action);
+        ctx.windows().show_window_and_focus_app(window_id);
+
         true
     }
 
-
-
-
     pub fn focus(&mut self, ctx: &mut ViewContext<Self>) -> bool {
-        let AuthOnboardingState::Terminal(workspace) = &self.auth_onboarding_state;
+        let workspace = &self.workspace;
         ctx.focus(workspace);
         ctx.notify();
         true
-    }
-
-    /// Stops active voice input, if the configured voice input toggle key is released.
-    #[cfg(feature = "voice_input")]
-    fn maybe_stop_active_voice_input(
-        &mut self,
-        key_code: &warpui::platform::keyboard::KeyCode,
-        ctx: &mut ViewContext<Self>,
-    ) -> bool {
-        use voice_input::{VoiceInput, VoiceInputState, VoiceInputToggledFrom};
-        use warpui::event::KeyState;
-
-        use crate::settings::AISettings;
-
-        // Check that the released key matches the configured voice input toggle key.
-        let ai_settings = AISettings::as_ref(ctx);
-        if let Some(configured_key_code) = ai_settings.voice_input_toggle_key.value().to_key_code()
-            && configured_key_code == *key_code
-        {
-            let voice_input = VoiceInput::handle(ctx);
-            // Check if we're actively listening and it was started from a key press.
-            if let VoiceInputState::Listening { enabled_from, .. } = voice_input.as_ref(ctx).state()
-                && matches!(
-                    enabled_from,
-                    VoiceInputToggledFrom::Key {
-                        state: KeyState::Pressed
-                    }
-                )
-            {
-                log::debug!("Voice input key release detected: {key_code:?}");
-                // Stop listening and proceed to transcription (don't abort).
-                voice_input.update(ctx, |voice_input, ctx| {
-                    if let Err(e) = voice_input.stop_listening(ctx) {
-                        report_error!(e.context("Failed to stop voice input on key release"));
-                    }
-                });
-            }
-        }
-        true
-    }
-
-    fn traffic_light_data(&self, ctx: &AppContext) -> Option<TrafficLightData> {
-        // The workspace view will handle rendering of the traffic lights (so
-        // that they can be hidden when the tab bar is hidden).
-        if matches!(self.auth_onboarding_state, AuthOnboardingState::Terminal(_)) {
-            return None;
-        }
-
-        traffic_light_data(ctx, self.window_id)
     }
 }
 
@@ -1614,44 +1472,8 @@ impl View for RootView {
         }
     }
 
-    fn render(&self, app: &AppContext) -> Box<dyn Element> {
-        let AuthOnboardingState::Terminal(workspace) = &self.auth_onboarding_state;
-        let mut stack = Stack::new();
-        stack.add_child(ChildView::new(workspace).finish());
-
-        if let Some(traffic_light_data) = self.traffic_light_data(app) {
-            let theme = Appearance::as_ref(app).theme();
-            let fullscreen_state = app
-                .windows()
-                .platform_window(self.window_id)
-                .map(|window| window.fullscreen_state())
-                .unwrap_or_default();
-            stack.add_positioned_child(
-                traffic_light_data.render(fullscreen_state, &self.mouse_states, theme, app),
-                OffsetPositioning::offset_from_parent(
-                    vec2f(0., 0.),
-                    ParentOffsetBounds::WindowByPosition,
-                    ParentAnchor::TopRight,
-                    ChildAnchor::TopRight,
-                ),
-            );
-        }
-
-        cfg_if::cfg_if! {
-            if #[cfg(feature = "voice_input")] {
-                use warpui::elements::{EventHandler, DispatchEventResult};
-                EventHandler::new(stack.finish())
-                    .on_modifier_state_changed(|ctx, _app, key_code, key_state| {
-                        if matches!(key_state, warpui::event::KeyState::Released) {
-                            ctx.dispatch_action("root_view:maybe_stop_active_voice_input", *key_code);
-                        }
-                        DispatchEventResult::PropagateToParent
-                    })
-                    .finish()
-            } else {
-                stack.finish()
-            }
-        }
+    fn render(&self, _: &AppContext) -> Box<dyn Element> {
+        ChildView::new(&self.workspace).finish()
     }
 
     fn keymap_context(&self, app: &AppContext) -> warpui::keymap::Context {
@@ -1712,4 +1534,3 @@ impl WorkspaceArgs {
         })
     }
 }
-

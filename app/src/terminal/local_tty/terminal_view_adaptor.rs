@@ -52,7 +52,7 @@ pub(crate) fn create_terminal_view_surface(
             ctx,
         )
     });
-    let prompt_type = ctx.add_model(|ctx| PromptType::new_dynamic(current_prompt.clone(), ctx));
+    let prompt_type = ctx.add_model(|ctx| PromptType::new_dynamic(current_prompt, ctx));
     let view = ctx.add_typed_action_view(window_id, |ctx| {
         TerminalView::new(
             resources,
@@ -63,7 +63,7 @@ pub(crate) fn create_terminal_view_surface(
             size_info,
             colors,
             model_event_sender,
-            prompt_type.clone(),
+            prompt_type,
             Some(inactive_pty_reads_rx),
             ctx,
         )
@@ -103,7 +103,6 @@ impl TerminalManagerTrait for TerminalManager<TerminalView> {
     fn model(&self) -> Arc<FairMutex<TerminalModel>> {
         self.model.clone()
     }
-
     fn replace_shell(
         &mut self,
         request: crate::terminal::shell_recovery::ShellReplacementRequest,
@@ -120,7 +119,7 @@ impl TerminalManagerTrait for TerminalManager<TerminalView> {
         TerminalManager::on_session_bootstrapped(self, session_id, ctx);
     }
 
-    fn as_any(&self) -> &dyn Any {
+    fn as_any(&self) -> &dyn std::any::Any {
         self
     }
 
@@ -135,8 +134,6 @@ impl TerminalManagerTrait for TerminalManager<TerminalView> {
 /// cleaned up before the main thread exits.
 #[cfg(windows)]
 pub fn shutdown_all_pty_event_loops(ctx: &mut AppContext) {
-    use warpui::ModelHandle;
-
     let terminal_managers: Vec<ModelHandle<Box<dyn TerminalManagerTrait>>> = ctx.models_of_type();
     terminal_managers.into_iter().for_each(|terminal_manager| {
         terminal_manager.update(ctx, |terminal_manager, _ctx| {

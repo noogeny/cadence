@@ -9,7 +9,6 @@ use itertools::Itertools;
 use serde::de::DeserializeOwned;
 use walkdir::{DirEntry, WalkDir};
 
-
 use crate::launch_configs::launch_config::LaunchConfig;
 use crate::tab_configs::{TabConfig, TabConfigError};
 use crate::themes::theme::{ThemeKind, WarpTheme, WarpThemeConfig};
@@ -181,7 +180,6 @@ pub(super) fn parse_tab_config_dir_entry(
             }),
     )
 }
-
 
 /// Runs the given function on each `DirEntry` within the `Path`. If the path is not a directory,
 /// an empty `Vector` is returned. It works recursively, covering directories within a given path.

@@ -1,6 +1,3 @@
-use crate::persisted_workspace::PersistedWorkspace;
-use crate::skills::SkillManager;
-use crate::agent_status::ConversationStatus;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -33,24 +30,24 @@ use watcher::HomeDirectoryWatcher;
 use workflows::workflow::{Argument, ArgumentType, Workflow};
 
 use super::*;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+use crate::ai::AIRequestUsageModel;
+use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
+use crate::ai::agent::conversation::ConversationStatus;
+use crate::ai::agent::task::TaskId;
+use crate::ai::agent::{
+    AIAgentActionId, AIAgentExchange, AIAgentInput, AIAgentOutputStatus, UserQueryMode,
+};
+use crate::ai::agent_conversations_model::AgentConversationsModel;
+use crate::ai::blocklist::{AIQueryHistory, BlocklistAIPermissions, ResponseStreamId};
+use crate::ai::cloud_agent_settings::{AuthSecretPreference, CloudAgentSettings};
+use crate::ai::connected_self_hosted_workers::ConnectedSelfHostedWorkersModel;
+use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
+use crate::ai::harness_availability::HarnessAvailabilityModel;
+use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::mcp::gallery::MCPGalleryManager;
+use crate::ai::mcp::templatable_manager::TemplatableMCPServerManager;
+use crate::ai::outline::RepoOutlines;
+use crate::ai::restored_conversations::RestoredAgentConversations;
 use crate::auth::auth_manager::AuthManager;
 use crate::auth::{AuthStateProvider, UserUid};
 use crate::changelog_model::ChangelogModel;
@@ -58,6 +55,7 @@ use crate::context_chips::prompt::Prompt;
 use crate::editor::{DisplayPoint, EditorAction, Point, TextStyleOperation};
 use crate::input_suggestions::{HistoryOrder, Item};
 use crate::network::NetworkStatus;
+use crate::persisted_workspace::PersistedWorkspace;
 use crate::pricing::PricingInfoModel;
 use crate::search::files::model::FileSearchModel;
 use crate::search::slash_command_menu::static_commands::commands;
@@ -69,6 +67,7 @@ use crate::settings::{
     PrivacySettings, PromptSubmissionMode,
 };
 use crate::settings_view::keybindings::KeybindingChangedNotifier;
+use crate::skills::SkillManager;
 #[cfg(windows)]
 use crate::system::SystemInfo;
 use crate::system::SystemStats;
@@ -100,11 +99,11 @@ use crate::terminal::model::session::{BootstrapSessionType, SessionInfo};
 use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::model_events::ModelEvent;
 use crate::terminal::resizable_data::ResizableData;
-
-
-
+use crate::terminal::shared_session::SharedSessionSource;
+use crate::terminal::shared_session::permissions_manager::SessionPermissionsManager;
+use crate::terminal::shared_session::presence_manager::PresenceManager;
 use crate::terminal::shell::{Shell, ShellType};
-
+use crate::terminal::universal_developer_input::UniversalDeveloperInputButtonBarEvent;
 use crate::terminal::view::Event as TerminalViewEvent;
 use crate::terminal::writeable_pty::command_history::update_command_history;
 use crate::test_util::assert_eventually;
@@ -820,14 +819,12 @@ fn bootstrap_terminal(
             let BootstrappedEvent {
                 session_info,
                 restored_block_commands,
-                rcfiles_duration_seconds,
                 spawning_command,
             } = bootstrapped_event;
             sessions.initialize_bootstrapped_session(
                 *session_info,
                 spawning_command,
                 restored_block_commands,
-                rcfiles_duration_seconds,
                 ctx,
             );
         });
@@ -889,7 +886,6 @@ pub async fn add_window_with_bootstrapped_terminal_and_window_id(
             .into_iter()
             .map(|command| HistoryEntry::command_at_time(command, Local::now(), None, true))
             .collect_vec(),
-        rcfiles_duration_seconds: None,
         spawning_command: "test command".to_string(),
     };
     bootstrap_terminal(&terminal, bootstrapped_event, app);
@@ -3116,7 +3112,7 @@ fn local_steering_captures_attachments_without_changing_full_response_queueing()
 
 #[test]
 fn local_steering_does_not_capture_interrupt_slash_idle_or_external_prompts() {
-
+    use crate::ai::agent::conversation_driver::ConversationDriver;
     App::test((), |mut app| async move {
         let _queue = FeatureFlag::QueueSlashCommand.override_enabled(true);
         let _agent_view = FeatureFlag::AgentView.override_enabled(false);
@@ -4257,7 +4253,6 @@ fn aborting_native_completions_after_empty_specs_cancels_session_commands() {
                 session_info,
                 "test command".to_string(),
                 Vec::new(),
-                None,
                 ctx,
             );
         });
@@ -10254,7 +10249,7 @@ fn test_agent_view_terminal_only_initial_input_config_unlocked_when_autodetectio
 
 #[test]
 fn test_terminal_only_ai_enter_enters_agent_view_and_clears_buffer() {
-
+    use crate::ai::blocklist::InputConfig;
 
     App::test((), |mut app| async move {
         let _am_flag = FeatureFlag::AgentMode.override_enabled(true);
@@ -10312,7 +10307,7 @@ fn test_terminal_only_ai_enter_enters_agent_view_and_clears_buffer() {
 
 #[test]
 fn test_terminal_only_escape_locks_shell_mode() {
-
+    use crate::ai::blocklist::InputConfig;
 
     App::test((), |mut app| async move {
         let _am_flag = FeatureFlag::AgentMode.override_enabled(true);

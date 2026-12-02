@@ -14,16 +14,15 @@ use selection::BlockListSelection;
 pub use selection::SelectionRange;
 use sum_tree::{Dimension, Item, SeekBias, SumTree};
 use warp_core::command::ExitCode;
-use warp_core::features::FeatureFlag;
 use warp_terminal::event::ObservedExitStatus;
 use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
 use warpui::r#async::executor::Background;
 use warpui::color::ColorU;
 use warpui::units::{IntoLines, IntoPixels, Lines};
-use warpui::{AppContext, EntityId, ViewHandle, record_trace_event};
+use warpui::{EntityId, record_trace_event};
 
 use super::ansi::{Handler, InputBufferValue};
-use super::block::{BlockId, BlockSize, BlockState, SerializedAIMetadata};
+use super::block::{BlockId, BlockSize, BlockState};
 use super::early_output::EarlyOutput;
 use super::grid::RespectDisplayedOutput;
 use super::grid::grid_handler::{FragmentBoundary, GridHandler, Link, PossiblePath};
@@ -34,8 +33,6 @@ use super::rich_content::RichContentType;
 use super::secrets::RespectObfuscatedSecrets;
 use super::selection::ScrollDelta;
 use super::terminal_model::RangeInModel;
-
-
 
 use crate::terminal::block_filter::BlockFilterQuery;
 use crate::terminal::block_list_element::GridType;
@@ -48,9 +45,7 @@ use crate::terminal::model::ansi::{
     CursorShape, CursorStyle, LineClearMode, Mode, PrecmdValue, PreexecValue, Processor,
     PromptMetadata, StandardCharset, TabulationClearMode,
 };
-use crate::terminal::model::block::{
-    AgentViewVisibility, Block, SerializedBlock, TranscriptScope,
-};
+use crate::terminal::model::block::{Block, SerializedBlock};
 use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::model::bootstrap::BootstrapStage;
 use crate::terminal::model::grid::Dimensions;
@@ -60,7 +55,6 @@ use crate::terminal::model::secrets::ObfuscateSecrets;
 use crate::terminal::model::terminal_model::{BlockIndex, WithinBlock};
 use crate::terminal::view::{InlineBannerId, InlineBannerItem, SeparatorId, WithinBlockBanner};
 use crate::terminal::{BlockPadding, ShellHost, SizeInfo, SizeUpdate};
-use crate::terminal::model::block::SerializedBlockListItem;
 
 #[cfg(feature = "local_fs")]
 const RESTORED_BLOCK_SEPARATOR_HEIGHT: f64 = 1.5;
@@ -71,12 +65,6 @@ pub(super) enum ActiveBlockCompletion {
     NewlyFinished,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct ActiveConversationContext {
-
-    is_cloud: bool,
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RichContentItem {
     /// TODO: Right now, most rich content is not typed. We should consider
@@ -84,51 +72,26 @@ pub struct RichContentItem {
     pub content_type: Option<RichContentType>,
     pub view_id: EntityId,
     pub last_laid_out_height: BlockHeight,
-
     pub should_hide: bool,
-    /// Whether this AI rich-content item is a navigable user-query/prompt segment for
-    /// agent-view Cmd-Up/Cmd-Down. Agent-reply / tool-result AI blocks mount as separate
-    /// `RichContentType::AIBlock` items and must leave this false.
-    pub is_agent_transcript_user_query: bool,
 }
 
 impl RichContentItem {
-
-
-
     pub fn new(
         content_type: Option<RichContentType>,
         view_id: EntityId,
-        agent_view_conversation_id: Option<AIConversationId>,
         should_hide: bool,
     ) -> Self {
-        Self::new_with_agent_transcript_user_query(
+        Self {
             content_type,
             view_id,
-            agent_view_conversation_id,
+            last_laid_out_height: BlockHeight::from(1.0),
             should_hide,
-            false,
-        )
+        }
     }
+
     #[cfg(test)]
-    pub fn new_for_test(
-        content_type: Option<RichContentType>,
-        view_id: EntityId,
-        agent_view_conversation_id: Option<AIConversationId>,
-    ) -> Self {
-        Self::new(content_type, view_id, agent_view_conversation_id, false)
-    }
-
-    pub fn should_hide_for_transcript_scope(&self, transcript_scope: &TranscriptScope) -> bool {
-        if !FeatureFlag::AgentView.is_enabled() {
-            return false;
-        }
-
-        match transcript_scope {
-            TranscriptScope::Unfiltered => false,
-            TranscriptScope::Terminal => self.agent_view_conversation_id.is_some(),
-            
-        }
+    pub fn new_for_test(content_type: Option<RichContentType>, view_id: EntityId) -> Self {
+        Self::new(content_type, view_id, false)
     }
 }
 
@@ -237,18 +200,6 @@ pub enum RemovableBlocklistItem {
     RichContent(EntityId),
 }
 
-/// A chronologically ordered, keyboard-navigable item in an agent-view transcript.
-///
-/// Used by Cmd-Up / Cmd-Down to move across user prompts (AI blocks) and eligible
-/// user-executed shell blocks while skipping agent tool-call/result command blocks.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub enum AgentTranscriptNavigableItem {
-    /// A mounted AI rich-content block (user query / agent exchange prompt).
-    AiBlock { view_id: EntityId },
-    /// A visible user-executed shell command block.
-    ShellBlock(BlockIndex),
-}
-
 pub struct BlockList {
     blocks: Vec<Block>,
     block_heights: SumTree<BlockHeightItem>,
@@ -355,9 +306,6 @@ pub struct BlockList {
 
     obfuscate_secrets: ObfuscateSecrets,
 
-    /// `true` if client-side telemetry for user-generated AI data is enabled.
-    is_ai_ugc_telemetry_enabled: bool,
-
     /// Persisted info about the scroll position before a filter is applied. This
     /// data is used return users to their original scroll position after a
     /// filter is removed.
@@ -370,14 +318,10 @@ pub struct BlockList {
     /// relevant wherever we're traversing the blocklist's sumtree (i.e. in clamp_to_grid_points)
     is_inverted: bool,
 
-    transcript_scope: TranscriptScope,
-    active_conversation_context: Option<ActiveConversationContext>,
-
     /// The view ID of a rich content item that should always remain at the bottom
     /// of the blocklist. After any other insertion, this item is automatically
     /// removed and re-appended so it stays last.
     pinned_to_bottom: Option<EntityId>,
-    is_executing_oz_environment_startup_commands: bool,
 }
 
 #[cfg(debug_assertions)]
@@ -402,9 +346,9 @@ pub struct BlockFilter {
 
 impl BlockFilter {
     /// Tests if a block matches this filter.
-    pub fn matches(self, block: &Block, transcript_scope: &TranscriptScope) -> bool {
+    pub fn matches(self, block: &Block) -> bool {
         (self.include_background || !block.is_background())
-            && (self.include_hidden || !block.is_empty(transcript_scope))
+            && (self.include_hidden || !block.is_empty())
     }
 
     /// Block filter for visible command blocks. This excludes background output
@@ -572,29 +516,7 @@ enum BlockHeightUpdate {
     Removal(TotalIndex),
 }
 
-struct SharedSessionScrollbackBlocks<'a> {
-    completed_blocks: &'a [SerializedBlock],
-    active_block: Option<&'a SerializedBlock>,
-}
-
-impl<'a> SharedSessionScrollbackBlocks<'a> {
-    fn new(scrollback: &'a [SerializedBlock]) -> Self {
-        match scrollback.split_last() {
-            Some((active_block, completed_blocks)) if active_block.completed_ts.is_none() => Self {
-                completed_blocks,
-                active_block: Some(active_block),
-            },
-            _ => Self {
-                completed_blocks: scrollback,
-                active_block: None,
-            },
-        }
-    }
-}
-
 impl BlockList {
-
-
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         restored_blocks: Option<&[SerializedBlockListItem]>,
@@ -607,7 +529,6 @@ impl BlockList {
         honor_ps1: bool,
         is_inverted: bool,
         obfuscate_secrets: ObfuscateSecrets,
-        is_ai_ugc_telemetry_enabled: bool,
     ) -> Self {
         let mut block_list = Self::new_internal(
             sizes,
@@ -619,11 +540,11 @@ impl BlockList {
             honor_ps1,
             is_inverted,
             obfuscate_secrets,
-            is_ai_ugc_telemetry_enabled,
         );
         block_list.initialize(restored_blocks);
         block_list
     }
+
     /// Creates a `BlockList` ready to add restored blocks.
     /// Note that at this point, there is no default block yet.
     ///
@@ -655,7 +576,6 @@ impl BlockList {
         honor_ps1: bool,
         is_inverted: bool,
         obfuscate_secrets: ObfuscateSecrets,
-        is_ai_ugc_telemetry_enabled: bool,
     ) -> Self {
         let bootstrap_stage = BootstrapStage::RestoreBlocks;
         let block_heights = SumTree::new();
@@ -690,13 +610,9 @@ impl BlockList {
             last_populated_precmd_payload: None,
             cached_prompt_data: None,
             obfuscate_secrets,
-            is_ai_ugc_telemetry_enabled,
             scroll_position_before_filter: None,
             is_inverted,
-            transcript_scope: TranscriptScope::Terminal,
-            active_conversation_context: None,
             pinned_to_bottom: None,
-            is_executing_oz_environment_startup_commands: false,
         }
     }
 
@@ -709,103 +625,30 @@ impl BlockList {
             let mut processor = Processor::new();
 
             self.restored_session_ts = restored_blocks.last().and_then(|item| match item {
-                
+                SerializedBlockListItem::Command { block } => block.completed_ts,
             });
 
             for block in restored_blocks {
                 match block {
-                    
+                    SerializedBlockListItem::Command { block } => {
+                        // For session-restoration, we only want to restore blocks
+                        // that were completed.
+                        if block.start_ts.is_some() && block.completed_ts.is_some() {
+                            self.restore_block(
+                                block,
+                                BootstrapStage::RestoreBlocks,
+                                &mut processor,
+                            );
+                        } else {
+                            log::warn!(
+                                "Tried to restore a block that was either not started or not completed"
+                            );
+                        }
+                    }
                 }
             }
         }
         self.create_warp_input_block();
-    }
-
-
-    pub(super) fn load_shared_session_scrollback(&mut self, scrollback: &[SerializedBlock]) {
-        let scrollback_blocks = SharedSessionScrollbackBlocks::new(scrollback);
-        // If the snapshot will restore any blocks, finish the placeholder active block first.
-        // For an empty snapshot, keep the existing placeholder active block instead of replacing
-        // it with another hidden block.
-        if !scrollback.is_empty() && !self.active_block().finished() {
-            self.active_block_mut().finish(0);
-        }
-
-        // Simulate finishing bootstrapping once we get the scrollback.
-        self.set_bootstrapped();
-        let mut processor: Processor = Processor::new();
-
-        for block in scrollback_blocks.completed_blocks {
-            if block.start_ts.is_some() && block.completed_ts.is_some() {
-                self.restore_block(block, BootstrapStage::PostBootstrapPrecmd, &mut processor);
-            } else {
-                log::warn!("A non-active scrollback block was either not started or not completed");
-            }
-        }
-        if let Some(active_block) = scrollback_blocks.active_block {
-            self.restore_block(
-                active_block,
-                BootstrapStage::PostBootstrapPrecmd,
-                &mut processor,
-            );
-        } else {
-            self.ensure_active_block_after_shared_session_scrollback();
-        }
-    }
-
-    pub(super) fn append_followup_shared_session_scrollback(
-        &mut self,
-        scrollback: &[SerializedBlock],
-    ) {
-        self.set_bootstrapped();
-        let mut processor = Processor::new();
-        let scrollback_blocks = SharedSessionScrollbackBlocks::new(scrollback);
-
-        for block in scrollback_blocks.completed_blocks {
-            if self.block_index_for_id(&block.id).is_some() {
-                continue;
-            }
-            if block.start_ts.is_some() && block.completed_ts.is_some() {
-                self.finish_active_block_before_followup_append();
-                self.restore_block(block, BootstrapStage::PostBootstrapPrecmd, &mut processor);
-            } else {
-                log::warn!(
-                    "A non-active follow-up scrollback block was either not started or not completed"
-                );
-            }
-        }
-
-        match scrollback_blocks.active_block {
-            Some(active_block) if self.block_index_for_id(&active_block.id).is_none() => {
-                self.finish_active_block_before_followup_append();
-                self.restore_block(
-                    active_block,
-                    BootstrapStage::PostBootstrapPrecmd,
-                    &mut processor,
-                );
-            }
-            Some(_) | None => {
-                self.ensure_active_block_after_shared_session_scrollback();
-            }
-        }
-    }
-
-    fn finish_active_block_before_followup_append(&mut self) {
-        if !self.active_block().finished() {
-            self.active_block_mut().finish(0);
-            self.update_active_block_height();
-        }
-    }
-
-    fn ensure_active_block_after_shared_session_scrollback(&mut self) {
-        if self.active_block().finished() {
-            self.create_new_block(
-                BlockId::new(),
-                BootstrapStage::PostBootstrapPrecmd,
-                None,
-                None,
-            );
-        }
     }
 
     /// This is an important function in the block list lifecycle. After this
@@ -943,8 +786,7 @@ impl BlockList {
         };
 
         let gap = BlockHeightItem::Gap(gap_height.into());
-        let transcript_scope = self.transcript_scope;
-        let active_block_height = self.active_block_mut().height(&transcript_scope).into();
+        let active_block_height = self.active_block_mut().height().into();
 
         if active_block_height > BlockHeight::zero() {
             self.block_heights
@@ -1100,12 +942,6 @@ impl BlockList {
         self.pinned_to_bottom = Some(view_id);
     }
 
-    pub(in crate::terminal) fn unpin_rich_content_from_bottom(&mut self, view_id: EntityId) {
-        if self.pinned_to_bottom == Some(view_id) {
-            self.pinned_to_bottom = None;
-        }
-    }
-
     /// If a rich content item is pinned to the bottom, removes it from its
     /// current position and re-appends it so it remains last in the blocklist.
     fn maintain_pinned_to_bottom(&mut self) {
@@ -1171,7 +1007,6 @@ impl BlockList {
             self.pinned_to_bottom = None;
         }
     }
-
 
     /// Marks the rich content item with the given view ID as needing its height
     /// to be remeasured on the next layout.
@@ -1367,27 +1202,6 @@ impl BlockList {
         self.event_proxy.send_wakeup_event();
     }
 
-    pub fn is_executing_oz_environment_startup_commands(&self) -> bool {
-        self.is_executing_oz_environment_startup_commands
-    }
-
-    pub fn set_is_executing_oz_environment_startup_commands(
-        &mut self,
-        is_executing_startup_commands: bool,
-    ) {
-        self.is_executing_oz_environment_startup_commands = is_executing_startup_commands;
-        if is_executing_startup_commands {
-            self.active_block_mut().hide();
-            self.active_block_mut()
-                .set_is_oz_environment_startup_command(true);
-        } else {
-            self.active_block_mut().unhide();
-            self.active_block_mut()
-                .set_is_oz_environment_startup_command(false);
-        }
-    }
-
-
     /// Resets the internal block object's index to its actual index in the block list.
     /// This does not move the block, but is necessary to be called after a move (inserting or removing blocks).
     /// Also updates the block ID to block index mapping.
@@ -1429,57 +1243,6 @@ impl BlockList {
 
         Some(block)
     }
-
-    fn remove_block_at_index(&mut self, block_index: BlockIndex) -> Option<Block> {
-        debug_assert!(block_index != self.active_block_index());
-
-        let block = self.blocks.remove(block_index.0);
-        self.block_id_to_block_index.remove(block.id());
-
-        // Shift down the index of any blocks after the removed one.
-        for index in BlockIndex::range_as_iter(block_index..BlockIndex(self.blocks.len())) {
-            self.reset_internal_block_index(index);
-        }
-
-        let (new_heights, removed_index) = {
-            let mut cursor = self.block_heights.cursor::<BlockIndex, TotalIndex>();
-            let mut tree_before_block =
-                cursor.slice(&(block_index + BlockIndex(1)), SeekBias::Left);
-            let removed_index = *cursor.start();
-            // Skip past the block being removed.
-            cursor.next();
-            tree_before_block.push_tree(cursor.suffix());
-            (tree_before_block, removed_index)
-        };
-        self.block_heights = new_heights;
-
-        // It's unlikely that they exist, but if there are any non-block items
-        // after the removed block, we must update tracking information for them.
-        self.update_block_height_indices(BlockHeightUpdate::Removal(removed_index), true);
-
-        Some(block)
-    }
-
-
-    /// Removes command blocks at stable pre-removal indices.
-    fn remove_command_blocks_at_indices(&mut self, indices_to_remove: Vec<BlockIndex>) {
-        if indices_to_remove.is_empty() {
-            return;
-        }
-
-        self.clear_selection();
-        self.clear_smart_select_override();
-        self.clear_scroll_position_before_filter();
-
-        // Remove in reverse order so indices remain valid.
-        for index in indices_to_remove.into_iter().rev() {
-            self.remove_block_at_index(index);
-        }
-
-        // Force a re-draw since the blocklist has changed.
-        self.event_proxy.send_wakeup_event();
-    }
-
 
     /// Gets the active background block, if one exists.
     pub(super) fn background_block_mut(&mut self) -> Option<&mut Block> {
@@ -1541,71 +1304,6 @@ impl BlockList {
         }
     }
 
-    pub fn transcript_scope(&self) -> &TranscriptScope {
-        &self.transcript_scope
-    }
-
-
-    /// Returns whether the active conversation executes in a cloud context.
-    pub fn is_cloud_conversation_context(&self) -> bool {
-        self.active_conversation_context
-            .is_some_and(|context| context.is_cloud)
-    }
-
-    /// Updates the transcript membership used by the cached block-height layout.
-    pub fn set_transcript_scope(&mut self, scope: TranscriptScope) {
-        if self.transcript_scope == scope {
-            return;
-        }
-        self.transcript_scope = scope;
-        self.mark_agent_view_rich_content_dirty();
-        self.update_blocks_and_sumtree(None, None, |_| {}, |_| {});
-    }
-
-
-    /// Clears the active conversation association without changing transcript scope.
-    pub fn clear_active_conversation_context(&mut self) {
-        self.active_conversation_context = None;
-        if !self.active_block().finished()
-            && matches!(
-                self.active_block().agent_view_visibility(),
-                AgentViewVisibility::Agent { .. }
-            )
-        {
-            self.active_block_mut().clear_conversation_id();
-        }
-    }
-
-
-    /// Clears the active conversation association and returns to terminal scope.
-    pub fn exit_conversation_context(&mut self) {
-        self.clear_active_conversation_context();
-        self.set_transcript_scope(TranscriptScope::Terminal);
-    }
-
-    /// Marks AI / agent-view rich content as dirty so heights get re-laid out. Call this after
-    /// any change that affects which rich content is visible for the current agent view state.
-    fn mark_agent_view_rich_content_dirty(&mut self) {
-        for (item, index) in &self.removable_blocklist_item_positions {
-            if let RemovableBlocklistItem::RichContent(view_id) = item {
-                let mut cursor = self.block_heights.cursor::<TotalIndex, ()>();
-                cursor.seek(index, SeekBias::Right);
-                if let Some(BlockHeightItem::RichContent(rich_content)) = cursor.item()
-                    && rich_content.content_type.is_some_and(|content_type| {
-                        matches!(
-                            content_type,
-                            RichContentType::AIBlock
-                                | RichContentType::EnterAgentView
-                                | RichContentType::InlineAgentViewHeader
-                        )
-                    })
-                {
-                    self.dirty_rich_content_items.insert(*view_id);
-                }
-            }
-        }
-    }
-
     pub fn refresh_heights_for_loaded_passive_code_diff(
         &mut self,
         passive_code_diff_block_id: EntityId,
@@ -1615,10 +1313,6 @@ impl BlockList {
     }
 
     pub fn refresh_block_heights_for_passive_code_diff(&mut self) {}
-
-
-
-
 
     /// Update the height of an active block in the block heights SumTree. In general,
     /// blocks are immutable once finished. Only the active block and the most
@@ -1656,7 +1350,7 @@ impl BlockList {
         };
         let mut previous_block_height = BlockHeight::zero();
         let block_height = if let Some(block) = self.block_at(block_index) {
-            block.height(&self.transcript_scope).into()
+            block.height().into()
         } else {
             report_error!(
                 "Tried to update height of block, but no such block exists",
@@ -1772,7 +1466,6 @@ impl BlockList {
         self.block_id_to_block_index.get(id).copied()
     }
 
-
     /// Scans the block at `block_index` for secrets.
     pub fn scan_block_for_secrets(&mut self, block_index: BlockIndex) {
         if let Some(block) = self.blocks.get_mut(block_index.0) {
@@ -1783,7 +1476,6 @@ impl BlockList {
     pub fn block_heights(&self) -> &SumTree<BlockHeightItem> {
         &self.block_heights
     }
-
 
     /// Finds the first block out of the given indices that matches the filter.
     /// This function respects the blocklist ordering, regardless of whether it renders as inverted.
@@ -1797,7 +1489,7 @@ impl BlockList {
     {
         block_indices.into_iter().find(|index| {
             self.block_at(*index)
-                .is_some_and(|block| filter.matches(block, &self.transcript_scope))
+                .is_some_and(|block| filter.matches(block))
         })
     }
 
@@ -1868,87 +1560,6 @@ impl BlockList {
         }
 
         None
-    }
-
-    /// Chronological navigable targets for Cmd-Up/Cmd-Down in the active agent view.
-    ///
-    /// Includes mounted AI blocks that represent user prompts/queries and eligible
-    /// user-executed shell command blocks. Skips agent-reply AI segments, tool-call
-    /// results mounted as AI blocks, agent-requested/monitored shell commands, hidden
-    /// items, gaps, banners, and other non-navigable rich content.
-    pub fn agent_transcript_navigable_items(&self) -> Vec<AgentTranscriptNavigableItem> {
-        let mut items = Vec::new();
-        // Match production block_heights traversal: seek left to the first item, then
-        // read `item`/`start` before advancing with `next`. Do not call `next` before the
-        // loop (that invalidates `start` and panics with "Must seek before calling...").
-        let mut cursor = self
-            .block_heights
-            .cursor::<TotalIndex, BlockHeightSummary>();
-        cursor.seek(&TotalIndex(0), SeekBias::Left);
-        while let Some(item) = cursor.item() {
-            match item {
-                BlockHeightItem::RichContent(rich_content)
-                    if !rich_content.should_hide
-                        && rich_content.last_laid_out_height > BlockHeight::zero()
-                        && rich_content
-                            .content_type
-                            .is_some_and(|content_type| content_type.is_ai_block())
-                        // Only user-query AI segments are stops. A single Agent Mode
-                        // tool-call exchange mounts multiple AIBlock rich-content items
-                        // (query + post-tool agent reply); the reply must not stop Cmd-Up.
-                        && rich_content.is_agent_transcript_user_query =>
-                {
-                    items.push(AgentTranscriptNavigableItem::AiBlock {
-                        view_id: rich_content.view_id,
-                    });
-                }
-                BlockHeightItem::Block(_) => {
-                    // `start().block_count` is the index of the current block item.
-                    let block_index = BlockIndex::from(cursor.start().block_count);
-                    
-                }
-                BlockHeightItem::RichContent(_)
-                | BlockHeightItem::Gap(_)
-                | BlockHeightItem::RestoredBlockSeparator { .. }
-                | BlockHeightItem::InlineBanner { .. }
-                | BlockHeightItem::SubshellSeparator { .. } => {}
-            }
-            cursor.next();
-        }
-        items
-    }
-
-    /// Updates whether an AI rich-content item is a navigable user-query segment.
-    /// Used when streaming exchange inputs become renderable after initial mount.
-    pub fn set_agent_transcript_user_query_for_rich_content(
-        &mut self,
-        rich_content_view_id: EntityId,
-        is_agent_transcript_user_query: bool,
-    ) {
-        let Some(&index) = self
-            .removable_blocklist_item_positions
-            .get(&RemovableBlocklistItem::RichContent(rich_content_view_id))
-        else {
-            return;
-        };
-
-        self.block_heights = {
-            let mut cursor = self.block_heights.cursor::<TotalIndex, ()>();
-            let mut new_tree = cursor.slice(&index, SeekBias::Right);
-
-            if let Some(BlockHeightItem::RichContent(item)) = cursor.item() {
-                new_tree.push(BlockHeightItem::RichContent(RichContentItem {
-                    is_agent_transcript_user_query,
-                    ..*item
-                }));
-                cursor.next();
-            }
-
-            new_tree.push_tree(cursor.suffix());
-            new_tree
-        };
-
-        self.event_proxy.send_wakeup_event();
     }
 
     /// Return the height of the last non hidden rich content block after a block index. If there is no non hidden rich content block, return None.
@@ -2042,7 +1653,6 @@ impl BlockList {
         F: Fn(&mut Block),
         G: Fn(&mut Gap),
     {
-        let transcript_scope = &self.transcript_scope;
         self.block_heights = {
             let mut new_sum_tree = SumTree::new();
 
@@ -2059,9 +1669,7 @@ impl BlockList {
                         let block_index = block_heights_cursor.start().block_count;
                         if let Some(block) = self.blocks.get_mut(block_index) {
                             block_update_fn(block);
-                            new_sum_tree.push(BlockHeightItem::Block(
-                                block.height(transcript_scope).into(),
-                            ));
+                            new_sum_tree.push(BlockHeightItem::Block(block.height().into()));
                         } else {
                             report_error!("invalid block index in block heights");
                         }
@@ -2087,15 +1695,10 @@ impl BlockList {
                         new_sum_tree.push(BlockHeightItem::SubshellSeparator {
                             separator_id: *separator_id,
                             height_when_visible,
-                            is_hidden: transcript_scope.is_conversation(),
+                            is_hidden: false,
                         });
                     }
                     BlockHeightItem::RichContent(item) => {
-                        let should_hide = RichContentItem {
-                            should_hide: false,
-                            ..*item
-                        }
-                        .should_hide_for_transcript_scope(transcript_scope);
                         let updated_height = rich_content_heights
                             .and_then(|heights| heights.get(&item.view_id))
                             .copied()
@@ -2103,7 +1706,6 @@ impl BlockList {
 
                         new_sum_tree.push(BlockHeightItem::RichContent(RichContentItem {
                             last_laid_out_height: updated_height,
-                            should_hide,
                             ..*item
                         }));
                     }
@@ -2116,8 +1718,7 @@ impl BlockList {
                             height_when_visible: *height_when_visible,
                             is_historical_conversation_restoration:
                                 *is_historical_conversation_restoration,
-                            // Don't show restored block separators in the agent view.
-                            is_hidden: transcript_scope.is_conversation(),
+                            is_hidden: false,
                         });
                     }
                     BlockHeightItem::InlineBanner {
@@ -2125,12 +1726,10 @@ impl BlockList {
                         height_when_visible: height,
                         ..
                     } => {
-                        let is_hidden = transcript_scope.is_conversation()
-                            ;
                         new_sum_tree.push(BlockHeightItem::InlineBanner {
                             banner: *banner,
                             height_when_visible: *height,
-                            is_hidden,
+                            is_hidden: false,
                         });
                     }
                 }
@@ -2163,7 +1762,6 @@ impl BlockList {
             |_| {},
         );
     }
-
 
     pub fn toggle_visibility_of_block_for_env_var(&mut self, block_id: &str) {
         let block_id = block_id.to_owned();
@@ -2534,7 +2132,21 @@ impl BlockList {
         restored_block_was_local: Option<bool>,
     ) {
         let honor_ps1 = self.honor_ps1;
+        let mut block = Block::new(
+            block_id,
+            self.block_size(),
+            self.event_proxy.clone(),
+            self.background_executor.clone(),
+            bootstrap_stage,
+            self.show_warp_bootstrap_block,
+            self.show_in_band_command_blocks,
+            self.show_memory_stats,
+            self.blocks.len().into(),
+            honor_ps1,
+            self.obfuscate_secrets,
+        );
         if let Some(is_local) = restored_block_was_local {
+            block.set_restored_block_was_local(is_local);
         }
         if !self.blocks.is_empty()
             && self.active_block().is_for_in_band_command
@@ -2547,11 +2159,14 @@ impl BlockList {
             let prompt_grid = prompt_grid.clone();
             let rprompt_grid = rprompt_grid.clone();
             log::debug!("Initializing new block using cached prompt grids");
+            block.set_prompt_grids_from_cached_data(prompt_grid, rprompt_grid);
         }
 
-        if self.is_executing_oz_environment_startup_commands {
-        }
-
+        self.block_heights
+            .push(BlockHeightItem::Block(block.height().into()));
+        self.block_id_to_block_index
+            .insert(block.id().clone(), block.index());
+        self.blocks.push(block);
 
         if let Some(prompt_metadata) = prompt_metadata {
             delegate_to_block!(self.prompt_only_precmd(prompt_metadata));
@@ -2575,8 +2190,6 @@ impl BlockList {
             BlockIndex::zero(),
             false,
             self.obfuscate_secrets,
-            self.is_ai_ugc_telemetry_enabled,
-            None,
         )
     }
 
@@ -2588,16 +2201,6 @@ impl BlockList {
         for block in self.blocks.iter_mut() {
             block.set_obfuscate_secrets(obfuscate_secrets);
         }
-    }
-
-    /// Sets whether subsequent blocks (including the active block) have their grids obfuscated.
-    pub(super) fn set_obfuscate_secrets_for_subsequent_blocks(
-        &mut self,
-        obfuscate_secrets: ObfuscateSecrets,
-    ) {
-        self.obfuscate_secrets = obfuscate_secrets;
-        self.active_block_mut()
-            .set_obfuscate_secrets(obfuscate_secrets);
     }
 
     /// Sets whether the grids of the specified block should be obfuscated.
@@ -2851,24 +2454,6 @@ impl BlockList {
             self.active_block_mut().disable_reset_grid_checks();
         }
 
-        if let Some(serialized_ai_metadata) = block.ai_metadata.as_ref().and_then(|ai_metadata| {
-            serde_json::from_str::<Option<SerializedAIMetadata>>(ai_metadata)
-                .ok()
-                .flatten()
-        }) {
-        }
-
-        // For whatever reason, the pattern here in restore_block() is to create a block and then
-        // mutate it to set each restored property that isn't set via constructor.
-        //
-        // Don't love this.
-        if let Some(visibility) = block.agent_view_visibility.clone() {
-            self.active_block_mut()
-                .set_agent_view_visibility(visibility.into());
-        } else {
-            self.active_block_mut().clear_conversation_id();
-        }
-
         // Set the start_ts to the saved start_ts _after_ `start`ing the block (which would have set its own start_ts).
         self.active_block_mut().override_start_ts(start_ts);
 
@@ -3071,14 +2656,13 @@ impl BlockList {
         let num_secrets_obfuscated = self
             .background_block_mut()
             .map(|block| block.num_secrets_obfuscated());
-        let transcript_scope = self.transcript_scope;
         if let Some(background_block) = self.background_block_mut() {
             background_block.finish(0);
             let block_index = background_block.index();
 
             // It's common to have empty background blocks (because they only contained
             // typeahead), so we skip serializing them.
-            if !background_block.is_empty(&transcript_scope) {
+            if !background_block.is_empty() {
                 // This is similar to send_after_block_completed_event, but we can't
                 // call it because background_block mutably borrows self.
                 let block_type = background_block.into();
@@ -3128,7 +2712,7 @@ impl BlockList {
     /// Updates the sumtree with the block's new height.
     fn update_block_height_at_idx(&mut self, block_index: BlockIndex) {
         if let Some(block) = self.block_at(block_index) {
-            let new_block_height = block.height(&self.transcript_scope).into();
+            let new_block_height = block.height().into();
 
             self.block_heights = {
                 let mut cursor = self.block_heights.cursor::<BlockIndex, ()>();
@@ -3164,7 +2748,7 @@ impl BlockList {
         let block_to_filter = self
             .blocks
             .get_mut(block_index.0)
-            .filter(|block| !block.is_empty(&self.transcript_scope));
+            .filter(|block| !block.is_empty());
         if let Some(block) = block_to_filter {
             block.filter_output(filter_query);
             self.update_block_height_at_idx(block_index);
@@ -3183,7 +2767,7 @@ impl BlockList {
         let block_to_clear = self
             .blocks
             .get_mut(block_index.0)
-            .filter(|block| !block.is_empty(&self.transcript_scope));
+            .filter(|block| !block.is_empty());
         if let Some(block) = block_to_clear {
             block.clear_filter();
             self.update_block_height_at_idx(block_index);
@@ -3212,14 +2796,14 @@ impl BlockList {
     pub fn filter_for_block(&self, block_index: BlockIndex) -> Option<&BlockFilterQuery> {
         self.blocks
             .get(block_index.0)
-            .filter(|block| !block.is_empty(&self.transcript_scope))
+            .filter(|block| !block.is_empty())
             .and_then(|block| block.current_filter())
     }
 
     pub fn num_matched_lines_in_filter_for_block(&self, block_index: BlockIndex) -> Option<usize> {
         self.blocks
             .get(block_index.0)
-            .filter(|block| !block.is_empty(&self.transcript_scope))
+            .filter(|block| !block.is_empty())
             .and_then(|block| {
                 block
                     .output_grid()
@@ -3318,12 +2902,6 @@ impl BlockList {
         active_block.clear_marked_text();
     }
 
-
-    pub fn has_active_ai_block(&self, app: &AppContext) -> bool {
-        self.last_non_hidden_ai_block_handle(app)
-            .is_some_and(|handle| !handle.as_ref(app).is_finished())
-    }
-
     /// Returns the contents of all blocks associated with bootstrap.
     pub fn bootstrap_block_contents(&self) -> String {
         let mut contents = String::new();
@@ -3340,13 +2918,6 @@ impl BlockList {
         }
 
         contents.trim().to_string()
-    }
-
-    pub(crate) fn removable_blocklist_item_position(
-        &self,
-        item: &RemovableBlocklistItem,
-    ) -> Option<&TotalIndex> {
-        self.removable_blocklist_item_positions.get(item)
     }
 
     /// Returns the current absolute row range for one rich-content view.
@@ -3565,9 +3136,8 @@ impl ansi::Handler for BlockList {
                 self.reset_internal_block_index(BlockIndex::zero());
 
                 if let Some(block) = self.blocks.last() {
-                    self.block_heights = SumTree::from_item(BlockHeightItem::Block(
-                        block.height(&self.transcript_scope).into(),
-                    ));
+                    self.block_heights =
+                        SumTree::from_item(BlockHeightItem::Block(block.height().into()));
                 } else {
                     self.block_heights = SumTree::new();
                 }
@@ -3896,6 +3466,7 @@ impl ToTotalIndex for BlockIndex {
 #[cfg(test)]
 #[path = "blocks_tests.rs"]
 mod tests;
+use crate::terminal::model::block::SerializedBlockListItem;
 use warp_errors::report_error;
 
 #[cfg(test)]

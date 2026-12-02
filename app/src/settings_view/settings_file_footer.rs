@@ -87,7 +87,6 @@ impl SettingsFooterKind {
 pub struct SettingsFooterMouseStates {
     pub open_settings_file_button: MouseStateHandle,
     pub alert_open_file_button: MouseStateHandle,
-    pub alert_fix_with_oz_button: MouseStateHandle,
     /// Scroll state for the error alert's text region (heading +
     /// description), so scroll position survives renders.
     pub alert_text_scroll_state: ClippedScrollStateHandle,
@@ -157,7 +156,6 @@ pub fn render_open_settings_file_button(
 pub fn render_settings_error_alert(
     appearance: &Appearance,
     error: &SettingsFileError,
-    ai_enabled: bool,
     mouse_states: &SettingsFooterMouseStates,
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
@@ -237,13 +235,12 @@ pub fn render_settings_error_alert(
     // Use a `Wrap` flex as a graceful fallback: if the sidebar is narrower
     // than the buttons' combined natural width, they wrap onto a second
     // row instead of pushing the alert container wider than the sidebar.
-    let mut buttons_row = Wrap::row()
+    let buttons_row = Wrap::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(ALERT_BUTTON_SPACING)
         .with_run_spacing(ALERT_BUTTON_SPACING)
         .with_child(open_file_button);
-
 
     // ── Assemble ─────────────────────────────────────────────────────────
     // Left-align the buttons with the start of the text (past the icon + gap).
@@ -274,7 +271,6 @@ pub fn render_footer(
     kind: SettingsFooterKind,
     appearance: &Appearance,
     error: Option<&SettingsFileError>,
-    ai_enabled: bool,
     mouse_states: &SettingsFooterMouseStates,
 ) -> Box<dyn Element> {
     let inner: Box<dyn Element> = match kind {
@@ -284,7 +280,7 @@ pub fn render_footer(
             mouse_states.open_settings_file_button.clone(),
         ),
         SettingsFooterKind::ErrorAlert => match error {
-            Some(error) => render_settings_error_alert(appearance, error, ai_enabled, mouse_states),
+            Some(error) => render_settings_error_alert(appearance, error, mouse_states),
             // Defensive fallback: if the error disappears between `choose` and
             // `render_footer`, fall back to the plain button rather than
             // rendering an empty alert shell.

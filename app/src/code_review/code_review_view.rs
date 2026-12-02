@@ -1,13 +1,10 @@
-use crate::persisted_workspace::PersistedWorkspace;
-use crate::persisted_workspace::PersistedWorkspaceEvent;
-use crate::persisted_workspace::LspTask;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
+use ai::project_context::model::ProjectContextModel;
 use indexmap::IndexMap;
 use itertools::Itertools;
 #[cfg(feature = "local_fs")]
@@ -63,7 +60,6 @@ use super::diff_size_limits::DiffSize;
 use super::git_dialog::{GitDialog, GitDialogEvent, GitDialogKind};
 use super::{GlobalCodeReviewEvent, GlobalCodeReviewModel};
 
-
 use crate::appearance::Appearance;
 use crate::code::ShowCommentEditorProvider;
 #[cfg(not(target_family = "wasm"))]
@@ -85,13 +81,10 @@ use crate::code::local_code_editor::{
 use crate::code::view::PendingSaveIntent;
 use crate::code_review::DiffSetScope;
 use crate::code_review::comments::{
-    AttachedReviewCommentTarget, CommentId, ReviewCommentBatch, ReviewCommentBatchEvent,
+    AgentReviewCommentBatch, AttachedReviewCommentTarget, CommentId, CurrentHead,
+    ReviewCommentBatch, ReviewCommentBatchEvent,
 };
-
-use crate::code_review::context::{
-    AgentReviewCommentBatch, DiffSetHunk, convert_file_diffs_to_diffset_hunks,
-};
-
+use crate::code_review::context::{DiffSetHunk, convert_file_diffs_to_diffset_hunks};
 use crate::code_review::diff_selector::{DiffSelector, DiffSelectorEvent, DiffTarget};
 use crate::code_review::diff_state::{
     DiffHunk, DiffLineType, DiffMode, DiffState, DiffStateModel, DiffStateModelEvent, DiffStats,
@@ -102,9 +95,6 @@ use crate::code_review::find_model::CodeReviewFindModel;
 use crate::code_review::git_repo_model::{GitRepoModels, GitRepoStatusEvent, GitRepoStatusModel};
 use crate::code_review::github_repo_model::{GitHubRepoEvent, GitHubRepoModel};
 use crate::code_review::hidden_lines::calculate_hidden_lines;
-#[cfg(feature = "local_fs")]
-use crate::code_review::telemetry_event::DiffSetContextScope;
-use crate::code_review::telemetry_event::{CodeReviewContextDestination, PaneStateChange};
 use crate::coding_panel_enablement_state::CodingPanelEnablementState;
 use crate::editor::InteractionState;
 use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuItemFields};
@@ -112,13 +102,13 @@ use crate::pane_group::PaneId;
 use crate::pane_group::focus_state::{PaneFocusHandle, PaneGroupFocusEvent};
 use crate::pane_group::pane::{BackingView, PaneEvent, view};
 use crate::quit_warning::UnsavedStateSummary;
-use crate::settings::{AISettings, CodeSettings};
+use crate::settings::CodeSettings;
 use crate::settings_view::SettingsSection;
 use crate::terminal::cli_agent::{
     build_selection_line_range_prompt, build_selection_substring_prompt,
 };
 use crate::terminal::input::MenuPositioning;
-use crate::terminal::view::{CliAgentRouting, TerminalAction, TerminalView};
+use crate::terminal::view::{TerminalAction, TerminalView};
 use crate::themes::theme::WarpTheme;
 use crate::ui_components::blended_colors::{neutral_2, neutral_3};
 use crate::ui_components::buttons::icon_button_with_color;
@@ -669,10 +659,6 @@ impl CodeReviewView {
         self.active_repo.as_ref().map(|repo| &repo.repo_path)
     }
 
-    pub(crate) fn repo_is_local(&self) -> Option<bool> {
-        self.repo_path().map(LocalOrRemotePath::is_local)
-    }
-
     fn to_standardized_path(&self, repo_relative_path: &str) -> Option<StandardizedPath> {
         if Path::new(repo_relative_path).is_absolute() {
             Some(StandardizedPath::from_local_absolute_unchecked(Path::new(
@@ -730,7 +716,7 @@ impl CodeReviewView {
             // UI after LSP installation succeeds or fails.
             #[cfg(feature = "local_fs")]
             {
-
+                use crate::persisted_workspace::{PersistedWorkspace, PersistedWorkspaceEvent};
 
                 // PersistedWorkspace handles spawning the server after install;
                 // we only subscribe to refresh the footer UI.
@@ -791,7 +777,6 @@ impl CodeReviewView {
         ctx: &mut ViewContext<Self>,
     ) {
         match event {
-            CodeFooterViewEvent::RunTabConfigSkill { .. } => {}
             CodeFooterViewEvent::RestartAllServers { servers } => {
                 for server in servers {
                     server.update(ctx, |server, ctx| {
@@ -865,7 +850,7 @@ impl CodeReviewView {
         server_type: Option<lsp::supported_servers::LSPServerType>,
         ctx: &mut ViewContext<Self>,
     ) {
-
+        use crate::persisted_workspace::{LspTask, PersistedWorkspace};
 
         let server_type =
             server_type.or_else(|| lsp::LanguageId::from_path(path).map(|id| id.server_type()));
@@ -910,7 +895,7 @@ impl CodeReviewView {
         server_type: Option<lsp::supported_servers::LSPServerType>,
         ctx: &mut ViewContext<Self>,
     ) {
-
+        use crate::persisted_workspace::{LspTask, PersistedWorkspace};
 
         let server_type =
             server_type.or_else(|| lsp::LanguageId::from_path(path).map(|id| id.server_type()));
@@ -1349,7 +1334,7 @@ impl CodeReviewView {
             // Tracked diff loading starts in `on_open`, after this view is
             // subscribed to `diff_state_model`, so the completion event can
             // be observed and logged.
-            view.invalidate_all(None, None, ctx);
+            view.invalidate_all(None, ctx);
         }
 
         view
@@ -1367,7 +1352,7 @@ impl CodeReviewView {
     }
 
     pub fn debug_review_comment_state(&self, ctx: &AppContext) -> CodeReviewCommentDebugState {
-        let comment_list = self.comment_list_view.as_ref(ctx).debug_state(ctx);
+        let comment_list = self.comment_list_view.as_ref(ctx).debug_state();
 
         CodeReviewCommentDebugState {
             repo_path: self.repo_path().cloned(),
@@ -1567,7 +1552,7 @@ impl CodeReviewView {
             model.set_diff_mode(mode, false, true, preferred_session, ctx);
         });
         self.update_diff_selector_selection(ctx);
-        self.invalidate_all(None, None, ctx);
+        self.invalidate_all(None, ctx);
     }
 
     fn handle_find_event(
@@ -1719,13 +1704,13 @@ impl CodeReviewView {
                         me.update_review_comment(updated, ctx);
                     }
                 } else {
+                    let head = me.get_current_head(ctx);
                     let new_comment = AttachedReviewComment {
                         id: CommentId::new(),
                         content: comment_text.clone(),
                         target: AttachedReviewCommentTarget::General,
                         last_update_time: chrono::Local::now(),
-                        
-                        
+                        head,
                         outdated: false,
                         origin: CommentOrigin::Native,
                     };
@@ -2266,11 +2251,8 @@ impl CodeReviewView {
                 self.fetch_branches_and_setup_dropdown(ctx);
                 self.update_diff_selector_selection(ctx);
             }
-            DiffStateModelEvent::NewDiffsComputed {
-                diffs,
-                load_duration,
-            } => {
-                self.invalidate_all(diffs.as_ref().map(|d| d.as_ref()), *load_duration, ctx);
+            DiffStateModelEvent::NewDiffsComputed { diffs, .. } => {
+                self.invalidate_all(diffs.as_ref().map(|d| d.as_ref()), ctx);
                 if FeatureFlag::GitOperationsInCodeReview.is_enabled() {
                     self.update_git_operations_ui(ctx);
                 }
@@ -2324,7 +2306,6 @@ impl CodeReviewView {
                 self.update_diff_selector_selection(ctx);
             }
             DiffStateModelEvent::GitOpCompleted(_)
-            | DiffStateModelEvent::CommitMessageGenerated(_)
             | DiffStateModelEvent::BranchCommittedFilesReceived(_) => {
                 // Handled by GitDialog's own subscription.
             }
@@ -2421,7 +2402,6 @@ impl CodeReviewView {
     fn invalidate_all(
         &mut self,
         diff_data: Option<&GitDiffWithBaseContent>,
-        load_duration: Option<Duration>,
         ctx: &mut ViewContext<Self>,
     ) {
         if self.active_repo.is_none() {
@@ -2491,8 +2471,6 @@ impl CodeReviewView {
         self.viewported_list_state = Self::create_list_state(ctx);
 
         let file_states_vec = self.build_view_state_for_file_diffs(&diff_data.files, ctx);
-        let is_local = self.repo_is_local();
-        let diff_mode = self.diff_state_model.as_ref(ctx).diff_mode(ctx);
 
         if let Some(repo) = self.active_repo.as_mut() {
             repo.state = CodeReviewViewState::Loaded(LoadedState {
@@ -2730,14 +2708,6 @@ impl CodeReviewView {
 
     fn delete_comment_by_id(&mut self, id: CommentId, ctx: &mut ViewContext<Self>) {
         if let Some(model) = self.active_comment_model.clone() {
-            let is_imported = model
-                .read(ctx, |batch, _| {
-                    batch
-                        .get_review_comment_by_id(id)
-                        .map(|c| c.origin.is_imported_from_github())
-                })
-                .unwrap_or(false);
-
             model.update(ctx, |batch, ctx| {
                 batch.delete_comment(id, ctx);
             });
@@ -3159,10 +3129,11 @@ impl CodeReviewView {
                         "Attempted to attach code review comment to a LocalCodeEditorView without a file path"
                     );
                     return;
-                };                let comment_with_file_context = AttachedReviewComment::from_editor_review_comment(
+                };
+                let head = self.get_current_head(ctx);
+                let comment_with_file_context = AttachedReviewComment::from_editor_review_comment(
                     comment.clone(),
                     file_location,
-                    base,
                     head,
                 );
                 self.update_review_comment(comment_with_file_context, ctx);
@@ -3540,18 +3511,7 @@ impl CodeReviewView {
 
         if fallback_count > 0 {}
 
-        if !newly_imported_ids.is_empty() {
-            let (active_count, outdated_count) = relocated_comments
-                .iter()
-                .filter(|c| newly_imported_ids.contains(&c.id))
-                .fold((0usize, 0usize), |(active, outdated), c| {
-                    if c.outdated {
-                        (active, outdated + 1)
-                    } else {
-                        (active + 1, outdated)
-                    }
-                });
-        }
+        if !newly_imported_ids.is_empty() {}
 
         model.update(ctx, |batch, ctx| {
             batch.upsert_comments(relocated_comments, ctx);
@@ -4003,6 +3963,28 @@ impl CodeReviewView {
                 .finish(),
             );
 
+        if let Some(repo_path) = self.repo_path() {
+            // Check for initialized project-scoped rules.
+            if let Some(rules) =
+                ProjectContextModel::as_ref(app).find_applicable_project_rules(repo_path)
+                && let Some(first_rule) = rules.active_rules.first()
+                && let Some(file_name) = first_rule.path.file_name()
+            {
+                zero_state_column.add_child(
+                    Container::new(
+                        Text::new(
+                            format!("Repo is initialized with a {file_name} file."),
+                            appearance.ui_font_family(),
+                            12.,
+                        )
+                        .with_color(theme.sub_text_color(theme.surface_2()).into())
+                        .finish(),
+                    )
+                    .with_margin_top(8.)
+                    .finish(),
+                );
+            }
+        }
 
         let zero_state_content = Container::new(zero_state_column.finish()).finish();
 
@@ -4117,11 +4099,7 @@ impl CodeReviewView {
         ctx: &mut ViewContext<Self>,
     ) {
         match result {
-            ReviewSubmissionResult::Success {
-                comment_count,
-                file_count,
-                destination,
-            } => {
+            ReviewSubmissionResult::Success => {
                 log::info!("Successfully submitted review comments to terminal");
 
                 self.clear_review_comments(ctx);
@@ -4142,7 +4120,6 @@ impl CodeReviewView {
             }
         }
     }
-
 
     /// TODO(CODE-1649): de-duplicate entries in the diff set.
     fn collect_diff_set(
@@ -5144,11 +5121,6 @@ impl CodeReviewView {
         format!("diff_removed_{}", ctx.view_id())
     }
 
-    #[cfg(feature = "local_fs")]
-    fn attach_diff_not_allowed_toast_id(&self, ctx: &mut ViewContext<Self>) -> String {
-        format!("attach_diff_not_allowed_{}", ctx.view_id())
-    }
-
     fn attach_context_not_allowed_toast_id(&self, ctx: &mut ViewContext<Self>) -> String {
         format!("attach_context_not_allowed_{}", ctx.view_id())
     }
@@ -5569,13 +5541,12 @@ impl CodeReviewView {
                 // Multi-line: send a line-range reference with format note.
                 build_selection_line_range_prompt(&file_path, start_line, end_line)
             };
-            if let Some(routing) = terminal_view.update(ctx, |tv, ctx| {
-                tv.try_send_text_to_cli_agent_or_rich_input(prompt, ctx)
-            }) {
-                let destination = match routing {
-                    CliAgentRouting::RichInput => CodeReviewContextDestination::RichInput,
-                    CliAgentRouting::Pty => CodeReviewContextDestination::Pty,
-                };
+            if terminal_view
+                .update(ctx, |tv, ctx| {
+                    tv.try_send_text_to_cli_agent_or_rich_input(prompt, ctx)
+                })
+                .is_some()
+            {
                 return;
             }
 
@@ -5630,30 +5601,34 @@ impl CodeReviewView {
     /// Insert diff set as context in the terminal input (either all files or a specific file)
     #[cfg(feature = "local_fs")]
     fn insert_diff_as_context(&mut self, scope: DiffSetScope, ctx: &mut ViewContext<Self>) {
-        let Some(terminal_view) = self.attach_target_terminal(ctx) else {
-            return;
-        };
-        if terminal_view
-            .read(ctx, |tv, ctx| tv.active_cli_agent(ctx))
-            .is_none()
-        {
-            return;
+        if let Some(terminal_view) = self.attach_target_terminal(ctx) {
+            let active_cli_agent = terminal_view.read(ctx, |tv, ctx| tv.active_cli_agent(ctx));
+
+            // CLI agent path: write per-file hunk ranges to the PTY (or rich input if open).
+            if active_cli_agent.is_some() {
+                if let CodeReviewViewState::Loaded(state) = self.state() {
+                    let files_to_process = match &scope {
+                        DiffSetScope::All => state
+                            .file_states
+                            .values()
+                            .map(|fs| &fs.file_diff)
+                            .collect_vec(),
+                        DiffSetScope::File(target_path) => state
+                            .file_states
+                            .values()
+                            .filter(|fs| fs.file_diff.file_path == *target_path)
+                            .map(|fs| &fs.file_diff)
+                            .collect_vec(),
+                    };
+                    let file_diffs =
+                        convert_file_diffs_to_diffset_hunks(files_to_process.into_iter());
+                    terminal_view.update(ctx, |tv, ctx| {
+                        tv.send_diff_context_to_cli_agent_or_rich_input(&file_diffs, ctx);
+                    });
+                }
+                return;
+            }
         }
-        let CodeReviewViewState::Loaded(state) = self.state() else {
-            return;
-        };
-        let files_to_process = state
-            .file_states
-            .values()
-            .map(|fs| &fs.file_diff)
-            .filter(|file_diff| match &scope {
-                DiffSetScope::All => true,
-                DiffSetScope::File(target_path) => file_diff.file_path == *target_path,
-            });
-        let file_diffs = convert_file_diffs_to_diffset_hunks(files_to_process);
-        terminal_view.update(ctx, |tv, ctx| {
-            tv.send_diff_context_to_cli_agent_or_rich_input(&file_diffs, ctx);
-        });
     }
 
     #[cfg(not(feature = "local_fs"))]
@@ -5661,7 +5636,12 @@ impl CodeReviewView {
         report_error!("insert_diff_as_context is not supported without the local_fs feature");
     }
 
-
+    fn get_current_head(&self, ctx: &ViewContext<Self>) -> Option<CurrentHead> {
+        self.diff_state_model
+            .as_ref(ctx)
+            .get_current_branch_name(ctx)
+            .map(CurrentHead::BranchName)
+    }
 
     /// Configures the code review view to display and scroll to a specific imported comment.
     /// Sets the diff base, expands the comment list, and queues a jump to the comment location.
@@ -5682,10 +5662,10 @@ impl CodeReviewView {
             diff_state_model.set_diff_mode_and_fetch_base(diff_mode, preferred_session, ctx);
         });
         self.update_diff_selector_selection(ctx);
-        self.invalidate_all(None, None, ctx);
+        self.invalidate_all(None, ctx);
     }
 
-    /// Insert diff hunk as an inline attachment in the terminal input
+    /// Sends a diff hunk's location to the active CLI agent, running command, or input buffer.
     fn insert_diff_hunk_as_context(
         &mut self,
         file_path: String,
@@ -5709,7 +5689,7 @@ impl CodeReviewView {
                     // Use repo-relative path strings so the prompt avoids machine-specific paths.
                     let start_line = line_range.start.as_usize() + 1;
                     let end_line = line_range.end.as_usize();
-                    let routing = terminal_view.update(ctx, |tv, ctx| {
+                    terminal_view.update(ctx, |tv, ctx| {
                         tv.send_diff_hunk_to_cli_agent_or_rich_input(
                             &file_path,
                             start_line,
@@ -5717,12 +5697,8 @@ impl CodeReviewView {
                             lines_added,
                             lines_removed,
                             ctx,
-                        )
+                        );
                     });
-                    let destination = match routing {
-                        Some(CliAgentRouting::RichInput) => CodeReviewContextDestination::RichInput,
-                        _ => CodeReviewContextDestination::Pty,
-                    };
                 }
                 return;
             }
@@ -5740,26 +5716,14 @@ impl CodeReviewView {
                 });
                 return;
             }
-            if self
-                .extract_diff_hunk_data(&file_path, &line_range)
-                .is_some()
-            {
-                // Create a descriptive key using filename and line range
-                let filename = file_path.clone();
-                // Use 1-indexed, inclusive line numbers for the user visible range.
-
-                let diff_hunk_key =
-                    format!("{filename}:{}-{}", line_range.start + 1, line_range.end);
-
-                let attachment_reference = format!("<change:{diff_hunk_key}>",);
-
-                // Insert the reference into the terminal input and lock into agent mode
-                terminal_view.update(ctx, |terminal_view, ctx| {
-                    terminal_view.input().update(ctx, |input, ctx| {
-                        input.append_to_buffer(&format!("{attachment_reference} "), ctx);
-                    });
+            let full_path = repo_path.join(&file_path);
+            let start_line = line_range.start.as_usize() + 1;
+            let end_line = line_range.end.as_usize();
+            terminal_view.update(ctx, |terminal_view, ctx| {
+                terminal_view.input().update(ctx, |input, ctx| {
+                    input.append_to_buffer(&format!("{full_path}:{start_line}-{end_line} "), ctx);
                 });
-            }
+            });
         }
     }
 
@@ -5838,22 +5802,6 @@ impl CodeReviewView {
             }
         }
         None
-    }
-
-    /// Format a diff hunk into a standard diff format string
-    fn format_diff_hunk_content(&self, hunk: &DiffHunk) -> String {
-        let mut diff_lines = Vec::new();
-
-        for line in &hunk.lines {
-            match line.line_type {
-                DiffLineType::Add => diff_lines.push(format!("+{}", line.text)),
-                DiffLineType::Delete => diff_lines.push(format!("-{}", line.text)),
-                DiffLineType::Context => diff_lines.push(line.text.clone()),
-                DiffLineType::HunkHeader => continue,
-            }
-        }
-
-        diff_lines.join("\n")
     }
 
     fn save_files(&mut self, paths: &[String], ctx: &mut ViewContext<Self>) {
@@ -6415,8 +6363,7 @@ impl CodeReviewView {
 
         let has_changes = matches!(self.state(), CodeReviewViewState::Loaded(loaded) if !loaded.to_diff_stats().has_no_changes());
 
-        let is_ai_enabled = AISettings::as_ref(ctx).is_any_ai_enabled(ctx);
-        if is_ai_enabled && FeatureFlag::DiffSetAsContext.is_enabled() && has_changes {
+        if FeatureFlag::DiffSetAsContext.is_enabled() && has_changes {
             items.push(
                 MenuItemFields::new("Add diff set as context")
                     .with_icon(Icon::Paperclip)
@@ -6869,16 +6816,6 @@ impl TypedActionView for CodeReviewView {
             }
             CodeReviewAction::ToggleMaximize => {
                 // Determine if we're minimizing or maximizing
-                let is_currently_maximized = self
-                    .focus_handle
-                    .as_ref()
-                    .is_some_and(|h| h.is_maximized(ctx));
-
-                let state_change = if is_currently_maximized {
-                    PaneStateChange::Minimized
-                } else {
-                    PaneStateChange::Maximized
-                };
 
                 ctx.emit(CodeReviewViewEvent::Pane(PaneEvent::ToggleMaximized));
             }
@@ -7109,7 +7046,7 @@ impl TypedActionView for CodeReviewView {
                 ctx.notify();
             }
             CodeReviewAction::SubmitReviewComments => {
-                if self.comment_list_view.as_ref(ctx).can_send(ctx) {
+                if self.comment_list_view.as_ref(ctx).can_send() {
                     self.handle_submit_review_with_comments(ctx);
                     ctx.notify();
                 }

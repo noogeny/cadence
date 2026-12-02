@@ -1,26 +1,18 @@
 use std::collections::HashMap;
-use std::ops::Range;
 
 use warp_editor::render::model::LineCount;
 
-use crate::code_review::comments::AttachedReviewComment;
+use std::ops::Range;
+
 use crate::code_review::diff_state::{DiffLineType, FileDiff};
 
-/// A diff hunk sent to a CLI agent as review context.
+/// A diff hunk summarized for sending to a CLI agent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiffSetHunk {
     pub line_range: Range<LineCount>,
     pub diff_content: String,
     pub lines_added: u32,
     pub lines_removed: u32,
-}
-
-/// A batch of review comments submitted to a CLI agent.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AgentReviewCommentBatch {
-    pub comments: Vec<AttachedReviewComment>,
-    /// Diff hunks that have comments attached to them, keyed by repo-relative file path.
-    pub diff_set: HashMap<String, Vec<DiffSetHunk>>,
 }
 
 /// Converts file diffs into a map keyed by repo-relative path strings.
@@ -75,4 +67,3 @@ where
 
     file_diffs
 }
-

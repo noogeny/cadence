@@ -331,10 +331,6 @@ impl ThemeChooser {
         }
     }
 
-    pub fn record_open_theme(&mut self, ctx: &mut ViewContext<Self>) -> bool {
-        true
-    }
-
     pub fn open_theme_creator_modal(&mut self, ctx: &mut ViewContext<Self>) {
         ctx.emit(ThemeChooserEvent::OpenThemeCreatorModal);
     }

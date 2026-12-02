@@ -1,12 +1,10 @@
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::coloru_with_opacity;
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::theme::{AnsiColorIdentifier, Fill, WarpTheme};
+use warp_core::ui::theme::{Fill, WarpTheme};
 use warpui::Element;
 use warpui::color::ColorU;
 use warpui::elements::{ConstrainedBox, Container, CornerRadius, Radius};
 
-use crate::ui_components::blended_colors;
 use crate::ui_components::icons::Icon;
 
 /// Padding around the status icon.
@@ -20,10 +18,10 @@ pub enum ConversationStatus {
     Success,
     /// The last turn completed with an error.
     Error,
-    /// The last turn was cancelled by the user.
-    Cancelled,
     /// The agent is blocked waiting on the user.
-    Blocked { blocked_action: String },
+    Blocked {
+        blocked_action: String,
+    },
 }
 
 impl std::fmt::Display for ConversationStatus {
@@ -32,7 +30,6 @@ impl std::fmt::Display for ConversationStatus {
             ConversationStatus::InProgress => write!(f, "In progress"),
             ConversationStatus::Success => write!(f, "Done"),
             ConversationStatus::Error => write!(f, "Error"),
-            ConversationStatus::Cancelled => write!(f, "Cancelled"),
             ConversationStatus::Blocked { .. } => write!(f, "Blocked"),
         }
     }
@@ -40,24 +37,7 @@ impl std::fmt::Display for ConversationStatus {
 
 impl ConversationStatus {
     pub fn render_icon(&self, appearance: &Appearance) -> warpui::elements::Icon {
-        let normal = &appearance.theme().terminal_colors().normal;
-        let (icon, color) = match self {
-            ConversationStatus::InProgress => {
-                (Icon::Circle, AnsiColorIdentifier::Magenta.to_ansi_color(normal))
-            }
-            ConversationStatus::Success => {
-                (Icon::Check, AnsiColorIdentifier::Green.to_ansi_color(normal))
-            }
-            ConversationStatus::Error => {
-                (Icon::Triangle, AnsiColorIdentifier::Red.to_ansi_color(normal))
-            }
-            ConversationStatus::Cancelled => {
-                (Icon::StopFilled, blended_colors::neutral_5(appearance.theme()))
-            }
-            ConversationStatus::Blocked { .. } => {
-                (Icon::StopFilled, AnsiColorIdentifier::Yellow.to_ansi_color(normal))
-            }
-        };
+        let (icon, color) = self.status_icon_and_color(appearance.theme());
         warpui::elements::Icon::new(icon.into(), color)
     }
 
@@ -66,25 +46,8 @@ impl ConversationStatus {
             ConversationStatus::InProgress => (Icon::ClockLoader, theme.ansi_fg_magenta()),
             ConversationStatus::Success => (Icon::Check, theme.ansi_fg_green()),
             ConversationStatus::Error => (Icon::Triangle, theme.ansi_fg_red()),
-            ConversationStatus::Cancelled => (Icon::StopFilled, internal_colors::neutral_5(theme)),
             ConversationStatus::Blocked { .. } => (Icon::StopFilled, theme.ansi_fg_yellow()),
         }
-    }
-
-    pub fn is_in_progress(&self) -> bool {
-        matches!(self, ConversationStatus::InProgress)
-    }
-
-    pub fn is_blocked(&self) -> bool {
-        matches!(self, ConversationStatus::Blocked { .. })
-    }
-
-    /// True iff the run is finished and cannot resume on its own.
-    pub fn is_done(&self) -> bool {
-        matches!(
-            self,
-            ConversationStatus::Success | ConversationStatus::Error | ConversationStatus::Cancelled
-        )
     }
 }
 

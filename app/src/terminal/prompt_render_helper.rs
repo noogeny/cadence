@@ -87,25 +87,8 @@ pub fn should_render_prompt_on_same_line(
         return false;
     }
 
-    let should_render_ps1 = should_render_ps1_prompt(terminal_model, app);
-
-    if FeatureFlag::AgentView.is_enabled() {
-        should_render_ps1
-    } else {
-        let session_settings = SessionSettings::as_ref(app);
-        should_render_ps1
-            || session_settings
-                .saved_prompt
-                .value()
-                .same_line_prompt_enabled()
-    }
+    should_render_ps1_prompt(terminal_model, app)
 }
-
-/// Returns `true` if the shell or AI prompt should be rendered using the editors
-/// `EditorDecoratorElements` API.
-///
-/// The AI prompt is unconditionally rendered above the input.
-
 
 pub(in crate::terminal) struct PromptAndPadding {
     pub element: PromptAndPaddingElement,
@@ -164,8 +147,6 @@ pub struct PromptRenderHelper {
     prompt_view: ViewHandle<PromptDisplay>,
     prompt_selection_state_handle: SelectionHandle,
     input_render_state_model_handle: ModelHandle<InputRenderStateModel>,
-
-
 }
 
 #[derive(Clone, Copy)]
@@ -184,8 +165,6 @@ impl fmt::Display for PromptSide {
 }
 
 impl PromptRenderHelper {
-
-
     pub(in crate::terminal) fn new(
         sessions: ModelHandle<Sessions>,
         prompt_view_handle: ViewHandle<PromptDisplay>,
@@ -198,8 +177,10 @@ impl PromptRenderHelper {
             prompt_view: prompt_view_handle,
             prompt_selection_state_handle,
             prompt_parent_view_id: parent_view_id,
-            input_render_state_model_handle,        }
+            input_render_state_model_handle,
+        }
     }
+
     pub fn prompt_view(&self) -> &ViewHandle<PromptDisplay> {
         &self.prompt_view
     }
@@ -397,7 +378,9 @@ impl PromptRenderHelper {
             InputSettings::as_ref(app).is_universal_developer_input_enabled(app);
         let render_prompt_on_same_line =
             should_render_prompt_on_same_line(is_universal_input, model, app);
-        let padding_right = {
+        let padding_right = if should_render_prompt_on_same_line(is_universal_input, model, app) {
+            LPROMPT_RIGHT_PADDING_SAME_LINE_PROMPT
+        } else {
             *TERMINAL_VIEW_PADDING_LEFT
         };
         // If the active block hasn't received the precmd message, we're waiting for the next

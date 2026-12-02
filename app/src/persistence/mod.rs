@@ -15,14 +15,12 @@ pub use persistence::schema;
 #[cfg(feature = "integration_tests")]
 pub mod testing;
 
-use crate::persisted_workspace::EnablementState;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 
-use ai::project_context::model::ProjectRulePath;
 use ai::workspace::WorkspaceMetadata as CodeWorkspaceMetadata;
 use chrono::{DateTime, Local};
 use instant::Instant;
@@ -36,21 +34,18 @@ pub use sqlite::database_file_path_for_current_scope;
 pub use sqlite::database_file_path_for_scope;
 #[cfg(any(feature = "local_fs", feature = "integration_tests"))]
 pub use sqlite::establish_ro_connection;
-use uuid::Uuid;
 use warp_core::command::ExitCode;
 use warp_errors::report_error;
-use warp_multi_agent_api as api;
-use warpui::{AppContext, Entity, SingletonEntity};
+use warpui::{Entity, SingletonEntity};
 
-use self::model::{AgentConversation, AgentConversationData, Project};
-
-
+use self::model::Project;
 
 use crate::app_state::AppState;
 use crate::auth::auth_manager::PersistedCurrentUserInformation;
+use crate::persisted_workspace::EnablementState;
 use crate::suggestions::ignored_suggestions_model::SuggestionType;
 use crate::terminal::history::PersistedCommand;
-use crate::terminal::model::block::{SerializedAgentViewVisibility, SerializedBlock};
+use crate::terminal::model::block::SerializedBlock;
 use crate::terminal::model::session::SessionId;
 use crate::workspaces::user_profiles::UserProfileWithUID;
 use crate::workspaces::workspace::{Workspace as WorkspaceMetadata, WorkspaceUid};
@@ -123,29 +118,6 @@ impl PersistedDataScope {
     fn user_profiles(self) -> bool {
         self != PersistedDataScope::CodebaseIndicesOnly
     }
-
-    /// Pending object actions, which only the GUI consumes.
-    fn gui_only_data(self) -> bool {
-        matches!(self, PersistedDataScope::Full)
-    }
-}
-
-/// A conversation whose `summary` column had to be derived from its task
-/// snapshot at read time (rows written before the column existed, or rows
-/// whose stored summary failed to parse). Sent to the SQLite writer thread
-/// so the derivation happens only once per row.
-#[derive(Debug)]
-pub struct ConversationSummaryBackfill {
-    pub conversation_id: String,
-    /// Serialized [`model::AgentConversationSummary`].
-    pub summary_json: String,
-    /// The `summary` column value observed at read time (`None` or invalid
-    /// JSON). The backfill only applies while the column still holds this
-    /// value, so it never overwrites a newer write.
-    pub previous_summary: Option<String>,
-    /// The row's pre-backfill `last_modified_at`, restored after the
-    /// update trigger bumps it.
-    pub last_modified_at: chrono::NaiveDateTime,
 }
 
 /// Initializes the persistence "subsystem".
@@ -156,7 +128,6 @@ pub struct ConversationSummaryBackfill {
 #[tracing::instrument(name = "persistence::initialize", skip_all, fields(tags.cloud_agent = true))]
 #[cfg_attr(not(feature = "local_fs"), allow(unused_variables))]
 pub fn initialize(
-    ctx: &mut AppContext,
     scope: PersistenceScope,
     data_scope: PersistedDataScope,
 ) -> (Option<Box<PersistedData>>, Option<WriterHandles>) {
@@ -165,7 +136,7 @@ pub fn initialize(
     let _ = CURRENT_SCOPE.set(scope.clone());
     cfg_if::cfg_if! {
         if #[cfg(feature = "local_fs")] {
-            sqlite::initialize(ctx, scope, data_scope)
+            sqlite::initialize(scope, data_scope)
         } else {
             (None, None)
         }
@@ -174,32 +145,8 @@ pub fn initialize(
 
 // Remove sqlite database as part of Logout v0.
 // TODO: Implement per user scoping of sqlite.
-#[cfg_attr(not(feature = "local_fs"), allow(unused_variables))]
-pub fn remove(sender: &Option<SyncSender<ModelEvent>>) {
-    cfg_if::cfg_if! {
-        if #[cfg(feature = "local_fs")] {
-            if let Some(sender) = sender.clone() {
-                sqlite::remove(sender);
-            }
-        } else {
-            log::info!("Local filesystem persistence is not enabled.");
-        }
-    }
-}
 
 // Reconstruct sqlite database as part of Logout v0.
-#[cfg_attr(not(feature = "local_fs"), allow(unused_variables))]
-pub fn reconstruct(sender: &Option<SyncSender<ModelEvent>>) {
-    cfg_if::cfg_if! {
-        if #[cfg(feature = "local_fs")] {
-            if let Some(sender) = sender.clone() {
-                sqlite::reconstruct(sender);
-            }
-        } else {
-            log::info!("Local filesystem persistence is not enabled.");
-        }
-    }
-}
 
 /// Holds interfaces to the writer thread.
 pub struct WriterHandles {
@@ -279,6 +226,7 @@ pub struct PersistedData {
     pub current_workspace_uid: Option<WorkspaceUid>,
     pub command_history: Vec<PersistedCommand>,
     pub user_profiles: Vec<UserProfileWithUID>,
+
     pub codebase_indices: Vec<CodeWorkspaceMetadata>,
     pub workspace_language_servers: HashMap<PathBuf, HashMap<LSPServerType, EnablementState>>,
     pub projects: Vec<Project>,
@@ -303,7 +251,6 @@ pub struct StartedCommandMetadata {
     pub hostname: Option<String>,
     pub session_id: Option<SessionId>,
     pub git_branch: Option<String>,
-    pub is_agent_executed: bool,
 }
 
 #[derive(Debug)]
@@ -350,11 +297,6 @@ pub enum ModelEvent {
     /// Close the SQLite writer thread when the app is about to quit.
     Terminate,
 
-
-
-
-
-
     UpsertCurrentUserInformation {
         user_information: PersistedCurrentUserInformation,
     },
@@ -370,9 +312,6 @@ pub enum ModelEvent {
     DeleteProject {
         path: String,
     },
-
-
-
     AddIgnoredSuggestion {
         suggestion: String,
         suggestion_type: SuggestionType,
@@ -381,15 +320,9 @@ pub enum ModelEvent {
         suggestion: String,
         suggestion_type: SuggestionType,
     },
-
-
-
-
     UpsertWorkspaceLanguageServer {
         workspace_path: PathBuf,
         lsp_type: LSPServerType,
         enabled: EnablementState,
     },
-
-
 }

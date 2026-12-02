@@ -15,7 +15,6 @@ use lazy_static::lazy_static;
 use warp_core::ui::theme::WarpTheme;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
-
 use crate::launch_configs::launch_config::LaunchConfig;
 use crate::tab_configs::{TabConfig, TabConfigError};
 use crate::themes::theme::{ThemeKind, WarpThemeConfig};
@@ -52,18 +51,12 @@ lazy_static! {
 #[derive(Clone)]
 pub enum WarpConfigUpdateEvent {
     Themes,
-    #[cfg_attr(not(feature = "local_fs"), expect(dead_code))]
-    LocalUserWorkflows,
     LaunchConfigs,
     #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
     TabConfigs,
     /// Emitted when one or more tab config files failed to parse.
     #[cfg_attr(target_family = "wasm", allow(dead_code))]
     TabConfigErrors(Vec<TabConfigError>),
-    /// The local `custom_model_routers/` custom model routers were created, modified, or deleted.
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
-    ModelConfigs,
-
     /// The settings file (`settings.toml`) was created, modified, or deleted.
     #[cfg_attr(not(feature = "local_fs"), expect(dead_code))]
     Settings,
@@ -89,9 +82,6 @@ pub struct WarpConfig {
     #[cfg_attr(target_family = "wasm", allow(dead_code))]
     tab_config_errors: Vec<TabConfigError>,
     theme_config: WarpThemeConfig,
-
-
-
 }
 
 /// Platform-independent parts of WarpConfig.
@@ -118,8 +108,6 @@ impl WarpConfig {
     pub fn theme_config(&self) -> &WarpThemeConfig {
         &self.theme_config
     }
-
-
 
     /// Saving the newly created launch configuration to the WarpConfig that we currently
     /// have.
@@ -186,13 +174,6 @@ pub fn launch_configs_dir() -> PathBuf {
 /// Returns the path to the directory containing the user's tab configs.
 pub fn tab_configs_dir() -> PathBuf {
     base_dir().join("tab_configs")
-}
-
-/// Returns the path to the directory containing the user's custom model router
-/// configs (`~/.warp/custom_model_routers/`). Each file defines a single router.
-#[cfg_attr(target_family = "wasm", expect(dead_code))]
-pub fn custom_model_routers_dir() -> PathBuf {
-    base_dir().join("custom_model_routers")
 }
 
 /// Returns the path to the directory containing the built-in default tab configs.

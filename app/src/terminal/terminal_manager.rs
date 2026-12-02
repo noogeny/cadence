@@ -14,14 +14,12 @@ use super::session_settings::SessionSettings;
 use super::settings::TerminalSettings;
 use super::view::{WARP_PROMPT_HEIGHT_LINES, create_size_info_for_blocklist};
 use super::{BlockPadding, ShellLaunchState, SizeInfo, TerminalModel, color};
-use crate::PrivacySettings;
-
 
 use crate::appearance::Appearance;
 use crate::pane_group::pane::DetachType;
 use crate::settings::{BlockVisibilitySettings, DebugSettings, InputModeSettings};
-use crate::terminal::shell_recovery::{CloudShellRecoveryRequest, ShellReplacementRequest};
 use crate::terminal::model::block::SerializedBlockListItem;
+use crate::terminal::shell_recovery::ShellReplacementRequest;
 
 pub trait TerminalManager: Any {
     /// Returns the backing terminal model.
@@ -34,13 +32,6 @@ pub trait TerminalManager: Any {
     /// Implementations should preserve state on [`DetachType::HiddenForClose`] or
     /// [`DetachType::Moved`] and clean up only on [`DetachType::Closed`].
     fn on_view_detached(&self, _detach_type: DetachType, _app: &mut AppContext) {}
-    fn recover_cloud_shell(
-        &mut self,
-        _request: CloudShellRecoveryRequest,
-        _ctx: &mut ModelContext<Box<dyn TerminalManager>>,
-    ) -> bool {
-        false
-    }
 
     fn replace_shell(
         &mut self,
@@ -155,6 +146,7 @@ pub(super) fn create_terminal_model(
     let sizes = compute_block_size(initial_size, &block_spacing, ctx);
 
     let obfuscate_secrets = get_secret_obfuscation_mode(ctx);
+
     TerminalModel::new(
         restored_blocks.map(|v| v.as_slice()),
         sizes,
@@ -167,12 +159,10 @@ pub(super) fn create_terminal_model(
         honor_ps1,
         is_inverted,
         obfuscate_secrets,
-        is_ai_ugc_telemetry_enabled,
         startup_directory,
         shell_state,
     )
 }
-
 
 pub(super) fn terminal_colors_list(ctx: &AppContext) -> color::List {
     let appearance = Appearance::as_ref(ctx);

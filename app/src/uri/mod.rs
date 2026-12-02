@@ -13,26 +13,18 @@ use std::str::FromStr;
 
 use anyhow::{Result, anyhow, ensure};
 use itertools::Itertools;
-use session_sharing_protocol::common::SessionId;
 use url::Url;
-#[cfg(not(target_family = "wasm"))]
-use warp_errors::report_error;
 use warp_util::path::LineAndColumnArg;
 use warpui::notification::UserNotification;
 use warpui::platform::TerminationMode;
-use warpui::{AppContext, EntityId, SingletonEntity as _, TypedActionView, ViewHandle, WindowId};
+use warpui::{AppContext, SingletonEntity as _, TypedActionView, WindowId};
 
 use self::docker::open_docker_container;
 
-
-
-
 use crate::features::FeatureFlag;
 use crate::launch_configs::launch_config::LaunchConfig;
-use crate::root_view::{
-    NewWorkspaceSource, OpenLaunchConfigArg, open_new_window_get_handles,
-    open_new_with_workspace_source,
-};
+
+use crate::root_view::{OpenLaunchConfigArg, open_new_window_get_handles};
 use crate::server::telemetry::LaunchConfigUiLocation;
 use crate::settings_view::{SettingsSection, settings_widget_deeplink_target};
 use crate::tab_configs::TabConfig;
@@ -45,13 +37,11 @@ use crate::view_components::DismissibleToast;
 
 use crate::workspace::util::PaneViewLocator;
 use crate::workspace::{
-    ToastStack, Workspace, WorkspaceAction, WorkspaceRegistry,
-    active_terminal_in_window,
+    ToastStack, Workspace, WorkspaceAction, WorkspaceRegistry, active_terminal_in_window,
 };
 use crate::{ChannelState, OpenPath, quake_mode_window_id, quake_mode_window_is_open, safe_info};
 
 const DESKTOP_REDIRECT_URI_PATH: &str = "/desktop_redirect";
-
 
 /// Args for the `warp://settings` deeplink family, dispatched to the
 /// `root_view:open_settings_in_{existing,new}_window` actions.
@@ -67,32 +57,23 @@ pub enum OpenSettingsArgs {
     },
 }
 
-
-
-
 #[derive(Debug, PartialEq, Eq)]
 pub enum UriHost {
-
-
+    Auth,
+    Team,
     /// A host prefix for all actions (e.g.: new tab, new window).
     Action,
     /// A host prefix for all actions that involve launch configurations
     Launch,
-
-
     /// Supports opening warp's settings panel via URI
     Settings,
     /// A host prefix for a general-purpose home/landing page. Unlike other intent URIs, the home
     /// page behavior may change over time and vary from platform to platform.
     Home,
-
-
-
     /// Opens a saved tab config in an existing window or a new one.
     TabConfig,
     /// Focuses a specific terminal pane by its persistent session UUID.
     Session,
-
 }
 
 impl FromStr for UriHost {
@@ -100,6 +81,8 @@ impl FromStr for UriHost {
 
     fn from_str(s: &str) -> Result<Self> {
         match s {
+            "auth" => Ok(Self::Auth),
+            "team" => Ok(Self::Team),
             "action" => Ok(Self::Action),
             "launch" => Ok(Self::Launch),
             "settings" => Ok(Self::Settings),
@@ -115,6 +98,49 @@ impl UriHost {
     fn handle(&self, primary_window_id: Option<WindowId>, url: &Url, ctx: &mut AppContext) {
         // Handle host
         match self {
+            UriHost::Auth => {
+                ctx.window_ids()
+                    .collect_vec()
+                    .into_iter()
+                    .for_each(|window_id| {
+                        let Some(root_view_id) = ctx.root_view_id(window_id) else {
+                            return;
+                        };
+                        safe_info!(
+                            safe: ("Dispatched auth url to window {window_id}"),
+                            full: ("Dispatched auth url {url} to window {window_id}")
+                        );
+                        ctx.dispatch_action(
+                            window_id,
+                            &[root_view_id],
+                            "root_view:handle_incoming_auth_url",
+                            &url.clone(),
+                            log::Level::Info,
+                        );
+                    });
+            }
+            UriHost::Team => {
+                match url.path_segments().into_iter().flatten().last() {
+                    // If the last segment of the URL is "settings", open the team settings page.
+                    Some("settings") => {
+                        open_window_with_action(
+                            primary_window_id,
+                            "root_view:open_team_settings_page",
+                            ctx,
+                        );
+                    }
+                    // Otherwise default to previous behavior.
+                    _ => {
+                        // TODO: Parse URL to ensure the user is logged into the right account
+                        // Shows the user the settings view of their newly joined team within the app.
+                        open_window_with_action(
+                            primary_window_id,
+                            "root_view:handle_team_intent_link_action",
+                            ctx,
+                        );
+                    }
+                };
+            }
             UriHost::Action => {
                 match Action::parse(url) {
                     Ok(action) => action.handle(primary_window_id, url, ctx),
@@ -155,8 +181,13 @@ impl UriHost {
                 // - warp://settings - opens a settings tab on the default page
                 // - warp://settings?q={query} - opens settings with the search bar pre-filled
                 // - warp://settings?widget={widget_id} - opens settings scrolled to a widget
+                // - warp://settings/teams?invite={email} - opens team settings with invite modal
+                // - warp://settings/billing_and_usage - opens billing and usage settings page
+                // - warp://settings/environments - opens environments settings page
+                // - warp://settings/mcp - opens MCP servers settings page
                 // - warp://settings/platform - opens platform settings page
                 // - warp://settings/appearance - opens appearance settings page (themes, fonts, etc.)
+                // - warp://settings/warp_agent - opens the Warp Agent settings page (inference / API keys)
                 let query_string: HashMap<_, _> = url.query_pairs().collect();
                 // A bare `warp://settings` (or a trailing slash) yields an empty path
                 // segment; treat that as "no sub-page" so the query-param routing below
@@ -170,6 +201,7 @@ impl UriHost {
                     .map(|s| s.to_string());
 
                 match settings_sub_page.as_deref() {
+                    Some("teams") => {}
                     // No special sub-page: route the bare host, the `q` (search) and
                     // `widget` (scroll-to) query params, and the simple section
                     // sub-pages (e.g. billing_and_usage, platform, appearance,
@@ -290,10 +322,19 @@ impl UriHost {
     #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
     fn window_behavior_hint(&self) -> WindowBehaviorHint {
         use WindowBehaviorHint as W;
-        match self {            // This will actually be handled by [`Action::window_behavior_hint`].
-            Self::Action => W::Nothing,            // Handler picks the window itself based on `?new_window=true`.
+        match self {
+            Self::Auth => W::ShowPrimaryWindow(WindowActivationFallbackBehavior::NewWindow {
+                replace_existing: true,
+            }),
+            Self::Team | Self::Settings => W::default(),
+            // These URLs always open new windows.
+            Self::Launch | Self::Home => W::Nothing,
+            // This will actually be handled by [`Action::window_behavior_hint`].
+            Self::Action => W::Nothing,
+            // Handler picks the window itself based on `?new_window=true`.
             Self::TabConfig => W::Nothing,
-            Self::Session => W::Nothing,        }
+            Self::Session => W::Nothing,
+        }
     }
 }
 
@@ -597,7 +638,6 @@ fn parse_open_file_editor_url(url: &Url) -> Result<(PathBuf, Option<LineAndColum
     ))
 }
 
-
 #[derive(Debug)]
 enum Action {
     NewTab,
@@ -608,12 +648,6 @@ enum Action {
     },
     Docker,
     OpenRepo,
-
-
-
-
-
-
 }
 
 impl Action {
@@ -708,9 +742,7 @@ impl Action {
     fn window_behavior_hint(&self) -> WindowBehaviorHint {
         use WindowBehaviorHint as W;
         match self {
-            Self::Docker
-            | Self::OpenFileEditor { .. }
-            | Self::OpenRepo => W::default(),
+            Self::Docker | Self::OpenFileEditor { .. } | Self::OpenRepo => W::default(),
             Self::NewTab => W::ShowPrimaryWindow(WindowActivationFallbackBehavior::Notify {
                 title: "New tab created".to_owned(),
                 description: "Go to Cadence to see your new tab.".to_owned(),
@@ -1030,47 +1062,6 @@ fn open_window_with_action(active_window_id: Option<WindowId>, action: &str, ctx
     }
 }
 
-fn find_workspace_for_terminal_view(
-    terminal_view_id: EntityId,
-    ctx: &mut AppContext,
-) -> Option<(WindowId, ViewHandle<Workspace>)> {
-    for window_id in ctx.window_ids() {
-        let Some(workspaces) = ctx.views_of_type::<Workspace>(window_id) else {
-            continue;
-        };
-        for workspace in workspaces {
-            let contains_terminal = workspace
-                .as_ref(ctx)
-                .list_tab_pane_groups(ctx)
-                .iter()
-                .any(|group| group.terminal_ids.contains(&terminal_view_id));
-            if contains_terminal {
-                return Some((window_id, workspace));
-            }
-        }
-    }
-
-    None
-}
-
-fn active_terminal_view_id_in_window(window_id: WindowId, ctx: &AppContext) -> Option<EntityId> {
-    let workspaces = ctx.views_of_type::<Workspace>(window_id)?;
-    let workspace = workspaces.first()?;
-    workspace.read(ctx, |workspace, w_ctx| {
-        let pane_group = workspace.active_tab_pane_group().as_ref(w_ctx);
-        pane_group
-            .active_session_view(w_ctx)
-            .map(|terminal_view| terminal_view.id())
-            .or_else(|| {
-                pane_group
-                    .terminal_views(w_ctx)
-                    .first()
-                    .map(|view| view.id())
-            })
-    })
-}
-
-
 /// Helper function to dispatch an action to an existing window
 /// or create new window if none exist.
 fn dispatch_action_in_new_or_existing_window<T: 'static>(
@@ -1100,6 +1091,7 @@ fn dispatch_action_in_new_or_existing_window<T: 'static>(
 
 fn settings_section_for_simple_subpage(subpage: &str) -> Option<SettingsSection> {
     match subpage {
+        "billing_and_usage" => Some(SettingsSection::BillingAndUsage),
         "appearance" => Some(SettingsSection::Appearance),
         _ => None,
     }
@@ -1126,11 +1118,12 @@ fn validate_custom_uri(url: &Url) -> Result<UriHost> {
     let host_allows_arbitrary_path = match host {
         UriHost::Action
         | UriHost::Launch
+        | UriHost::Team
         | UriHost::Settings
         | UriHost::TabConfig
         | UriHost::Session => true,
         // Auth and Home only allow the desktop redirect path
-        UriHost::Home => false,
+        UriHost::Auth | UriHost::Home => false,
     };
 
     ensure!(

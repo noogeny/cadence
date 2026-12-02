@@ -2,7 +2,6 @@ use ai::skills::SkillReference;
 use warpui::elements::ChildView;
 use warpui::{AppContext, Element, Entity, ModelHandle, View, ViewContext, ViewHandle};
 
-
 use crate::search::slash_command_menu::SlashCommandId;
 use crate::terminal::input::buffer_model::InputBufferModel;
 use crate::terminal::input::inline_menu::{InlineMenuEvent, InlineMenuPositioner, InlineMenuView};
@@ -63,9 +62,6 @@ pub struct InlineSlashCommandView {
 }
 
 impl InlineSlashCommandView {
-
-
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         slash_command_model: &ModelHandle<SlashCommandModel>,
         positioner: &ModelHandle<InlineMenuPositioner>,
@@ -159,6 +155,7 @@ impl InlineSlashCommandView {
             input_buffer_model,
         }
     }
+
     fn run_query_for_current_slash_filter(&mut self, ctx: &mut ViewContext<Self>) {
         let Some(filter) = self
             .input_buffer_model

@@ -396,9 +396,6 @@ pub enum FeatureFlag {
     /// Enables the prompt chip that displays the GitHub PR for the current branch.
     GithubPrPromptChip,
 
-    /// A button on the homepage for easily creating new projects.
-    CreateProjectFlow,
-
     /// Enables vim keybindings in the code editor.
     VimCodeEditor,
 
@@ -921,10 +918,6 @@ pub enum FeatureFlag {
     /// misclassification bug reports (see PR #12586). Re-enable via
     /// `DOGFOOD_FLAGS` once the underlying issues are resolved.
     NldPromptHistoryMatch,
-
-    /// Gates the custom model router feature, which allows users to define
-    /// their own model routers.
-    CustomModelRouters,
 
     /// Enables state-mutating recovery for abnormal terminal lifecycle sequences.
     TerminalLifecycleRecovery,

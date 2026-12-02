@@ -54,11 +54,6 @@ enum PtyWrite {
         /// The bytes to be written.
         bytes: Cow<'static, [u8]>,
     },
-    AgentInput {
-        /// The bytes to be written.
-        bytes: Cow<'static, [u8]>,
-        
-    },
     RunNativeShellCompletions {
         command: String,
         shell_type: ShellType,
@@ -493,14 +488,6 @@ impl<T: EventLoopSender> PtyController<T> {
 
             // Explicitly start the block now that the command is executed.
             let outcome = match source {
-                CommandExecutionSource::AI { metadata } => {
-                    model.start_command_execution_with_ai_metadata(metadata)
-                }
-                CommandExecutionSource::SharedSession {
-                    participant_id,
-                    ai_metadata,
-                    ..
-                } => model.start_command_execution_for_shared_session(participant_id, ai_metadata),
                 CommandExecutionSource::User | CommandExecutionSource::QueuedCommand => {
                     model.start_command_execution()
                 }
@@ -560,8 +547,6 @@ impl<T: EventLoopSender> PtyController<T> {
     /// ioctl system call and updates the terminal model as appropriate.
     pub fn resize_pty(&self, size_update: SizeUpdate, ctx: &mut ModelContext<Self>) {
         // Send a message to the PTY event loop to resize the PTY.
-        // We also need to resize when rows/cols changed without a pane size change
-        // (e.g. ViewerSizeReported on the sharer side).
         if size_update.pane_size_changed()
             || size_update.is_refresh()
             || size_update.rows_or_columns_changed()
@@ -569,7 +554,6 @@ impl<T: EventLoopSender> PtyController<T> {
             self.send_message_to_event_loop(Message::Resize(size_update.new_size), ctx);
         }
     }
-
 
     /// Writes user input to the PTY.
     ///
@@ -614,11 +598,6 @@ impl<T: EventLoopSender> PtyController<T> {
                 on_write_fn,
                 Some(shell_type),
             ),
-            PtyWrite::AgentInput { bytes, mode } => {
-                let decorated_bytes =
-                    mode.decorate_bytes(bytes.into_owned(), self.is_bracketed_paste_enabled);
-                (decorated_bytes.into(), false, None, None)
-            }
             PtyWrite::Bytes { bytes } => (bytes, false, None, None),
             PtyWrite::RunNativeShellCompletions {
                 command,

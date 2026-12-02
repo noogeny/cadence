@@ -1,5 +1,4 @@
 use std::cmp::Ordering;
-use std::path::PathBuf;
 
 use chrono::Utc;
 use ordered_float::OrderedFloat;
@@ -13,13 +12,10 @@ pub use warp_graphql::billing::{
     AiCreditsUsageSource,
 };
 
-use super::gql_convert::{ToAgentModeCommandExecutionPredicates, ToPathBufs};
 use super::team::{DiscoverableTeam, MembershipRole, Team};
-
 
 use crate::auth::UserUid;
 use crate::server::ids::ServerId;
-use crate::settings::AgentModeCommandExecutionPredicate;
 
 #[derive(Clone, Copy, Hash, Debug, PartialEq, Eq)]
 pub struct WorkspaceUid(ServerId);
@@ -51,7 +47,6 @@ pub struct Workspace {
     pub billing_cycle_usage: Option<BillingCycleUsageData>,
     pub has_billing_history: bool,
     pub settings: WorkspaceSettings,
-
     pub invite_link_domain_restrictions: Vec<InviteLinkDomainRestriction>,
     pub pending_email_invites: Vec<EmailInvite>,
     // If the team is eligible for discovery, then show toggle for setting discoverability to the team's admin
@@ -61,6 +56,33 @@ pub struct Workspace {
 }
 
 impl Workspace {
+    pub fn from_local_cache(uid: WorkspaceUid, name: String, teams: Option<Vec<Team>>) -> Self {
+        // Derive the workspace billing metadata from the first team's cached billing
+        // metadata, if available. This ensures the workspace-level billing info is
+        // consistent with team-level data loaded from the cache.
+        let billing_metadata = teams
+            .as_ref()
+            .and_then(|t| t.first())
+            .map(|team| team.billing_metadata.clone())
+            .unwrap_or_default();
+        Self {
+            uid,
+            name,
+            stripe_customer_id: Default::default(),
+            teams: teams.unwrap_or_default(),
+            open_teams: Default::default(),
+            billing_metadata,
+            bonus_grants_purchased_this_month: Default::default(),
+            billing_cycle_usage: None,
+            has_billing_history: false,
+            settings: Default::default(), // TODO: persistence wrapper instead of default
+            invite_link_domain_restrictions: Default::default(),
+            pending_email_invites: Default::default(),
+            is_eligible_for_discovery: false,
+            members: Default::default(),
+            total_requests_used_since_last_refresh: 0,
+        }
+    }
 
     fn get_member_by_email(&self, email: &str) -> Option<&WorkspaceMember> {
         self.members.iter().find(|member| member.email == email)
@@ -111,10 +133,6 @@ impl Workspace {
                 .members
                 .first()
                 .is_some_and(|m| m.email == current_user_email)
-    }
-
-    pub fn is_custom_llm_enabled(&self) -> bool {
-        self.settings.llm_settings.enabled
     }
 
     pub fn are_overages_toggleable(&self) -> bool {
@@ -506,13 +524,6 @@ pub struct UsageVisibility {
     pub max_prior_cycles: MaxPriorCycles,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub enum HostEnablementSetting {
-    Enforce,
-    #[default]
-    RespectUserSetting,
-}
-
 /// This struct is the rust representation of `Tier` from the GraphQL Schema.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -555,26 +566,6 @@ pub struct BillingMetadata {
     pub ai_overages: Option<AiOverages>,
 }
 
-/// The effective account outcome used to route users after account-first signup.
-///
-/// Paid status and free AI availability are resolved from fresh server-authored
-/// data during post-auth onboarding.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FtueAccountClass {
-    Paid,
-    FreeIcp,
-    FreeStandard,
-}
-
-impl FtueAccountClass {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            FtueAccountClass::Paid => "paid",
-            FtueAccountClass::FreeIcp => "free_icp",
-            FtueAccountClass::FreeStandard => "free_standard",
-        }
-    }
-}
 #[derive(Clone, Debug, Default)]
 pub struct BonusGrantsPurchased {
     pub total_credits_purchased: i32,
@@ -868,29 +859,6 @@ impl BillingMetadata {
 mod tests;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct LlmHostSettings {
-    pub enabled: bool,
-    pub enablement_setting: HostEnablementSetting,
-    /// Full resource name of the GCP workload identity provider that Gemini Enterprise
-    /// (GEAP) credential minting exchanges Warp OIDC JWTs against. Only populated on the
-    /// `GeminiEnterprise` host entry; `None` for other hosts and for workspace caches
-    /// written before this field existed.
-    #[serde(default)]
-    pub gcp_audience: Option<String>,
-    /// Email of the GCP service account that Gemini Enterprise credential minting
-    /// impersonates after the STS exchange. `None` (or empty) means the federated token
-    /// is used directly.
-    #[serde(default)]
-    pub gcp_sa_email: Option<String>,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct LlmSettings {
-    pub enabled: bool,
-
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct TelemetrySettings {
     pub force_enabled: bool,
 }
@@ -928,66 +896,6 @@ pub struct AiPermissionsSettings {
     pub remote_session_regex_list: Vec<Regex>,
 }
 
-/// The AI autonomy policy an admin has imposed, in the shape the enforcement paths
-/// consume: `None` on a field means no admin override, so the user's execution profile
-/// decides.
-///
-/// Both admin layers lower into this one type. The workspace layer stores it directly on
-/// [`WorkspaceSettings`]; a team's effective policy arrives as [`TeamAiAutonomySettings`]
-/// and converts via its `From` impl. The team shape's extra structure —
-/// [`EnforceableSetting`]'s `is_enforced_by_workspace` and [`SplitListSetting`]'s
-/// per-layer entries — records which admin layer contributed a value, which is an admin-UI
-/// concern rather than part of the policy, so it does not survive the conversion.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct AiAutonomySettings {
-
-
-    pub read_files_allowlist: Option<Vec<PathBuf>>,
-
-    pub execute_commands_allowlist: Option<Vec<AgentModeCommandExecutionPredicate>>,
-    pub execute_commands_denylist: Option<Vec<AgentModeCommandExecutionPredicate>>,
-
-
-}
-
-impl AiAutonomySettings {
-    pub fn has_any_overrides(&self) -> bool { self.read_files_allowlist.is_some()
-            || self.execute_commands_allowlist.is_some()
-            || self.execute_commands_denylist.is_some()
-            }
-
-    pub fn has_override_for_code_diffs(&self) -> bool {
-        self.apply_code_diffs_setting.is_some()
-    }
-
-    pub fn has_override_for_read_files(&self) -> bool {
-        self.read_files_setting.is_some()
-    }
-
-    pub fn has_override_for_read_files_allowlist(&self) -> bool {
-        self.read_files_allowlist.is_some()
-    }
-
-    pub fn has_override_for_execute_commands(&self) -> bool {
-        self.execute_commands_setting.is_some()
-    }
-
-    pub fn has_override_for_execute_commands_allowlist(&self) -> bool {
-        self.execute_commands_allowlist.is_some()
-    }
-
-    pub fn has_override_for_execute_commands_denylist(&self) -> bool {
-        self.execute_commands_denylist.is_some()
-    }
-
-    pub fn has_override_for_write_to_pty(&self) -> bool {
-        self.write_to_pty_setting.is_some()
-    }
-
-    pub fn has_override_for_computer_use(&self) -> bool {
-        self.computer_use_setting.is_some()
-    }
-}
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct LinkSharingSettings {
     pub anyone_with_link_sharing_enabled: bool,
@@ -1063,27 +971,18 @@ pub struct CodebaseContextSettings {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct SandboxedAgentSettings {
-    pub execute_commands_denylist: Option<Vec<AgentModeCommandExecutionPredicate>>,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct WorkspaceSettings {
-    pub llm_settings: LlmSettings,
-    pub team_byo: Option<TeamByoSettings>,
     pub telemetry_settings: TelemetrySettings,
     pub ugc_collection_settings: UgcCollectionSettings,
     pub cloud_conversation_storage_settings: CloudConversationStorageSettings,
     pub link_sharing_settings: LinkSharingSettings,
     pub secret_redaction_settings: SecretRedactionSettings,
     pub ai_permissions_settings: AiPermissionsSettings,
-    pub ai_autonomy_settings: AiAutonomySettings,
     pub is_invite_link_enabled: bool,
     pub is_discoverable: bool,
     pub usage_based_pricing_settings: UsageBasedPricingSettings,
     pub addon_credits_settings: AddonCreditsSettings,
     pub codebase_context_settings: CodebaseContextSettings,
-    pub sandboxed_agent_settings: Option<SandboxedAgentSettings>,
     /// The team-level agent attribution setting. When `Enable` or `Disable`, the
     /// user toggle is locked. When `RespectUserSetting` (or absent), the user can choose.
     #[serde(default)]
@@ -1151,71 +1050,9 @@ pub struct TeamSecretRedactionSettings {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct TeamAiAutonomySettings {
-
-
-
-
-
-
-    pub read_files_allowlist: SplitListSetting<String>,
-    pub execute_commands_allowlist: SplitListSetting<String>,
-    pub execute_commands_denylist: SplitListSetting<String>,
-}
-
-impl From<&TeamAiAutonomySettings> for AiAutonomySettings {
-    /// Lowers a team's effective autonomy policy into the shape enforcement reads.
-    ///
-    /// A list counts as an override when any admin layer configured it, which is not the
-    /// same question as whether the merged result is empty — see
-    /// [`SplitListSetting::is_configured`].
-    ///
-    /// `create_plans` is dropped. It exists only on the team side; `AIExecutionProfile`
-    /// carries no create-plans permission for it to override, so there is nothing to
-    /// lower it into.
-    fn from(team: &TeamAiAutonomySettings) -> Self {
-        fn override_list<T>(
-            list: &SplitListSetting<String>,
-            convert: impl FnOnce(Vec<String>) -> Vec<T>,
-        ) -> Option<Vec<T>> {
-            if list.is_configured() {
-                Some(convert(list.values.clone()))
-            } else {
-                None
-            }
-        }
-
-        Self {
-            
-            
-            read_files_allowlist: override_list(
-                &team.read_files_allowlist,
-                ToPathBufs::to_path_bufs,
-            ),
-            
-            execute_commands_allowlist: override_list(
-                &team.execute_commands_allowlist,
-                ToAgentModeCommandExecutionPredicates::to_predicates,
-            ),
-            execute_commands_denylist: override_list(
-                &team.execute_commands_denylist,
-                ToAgentModeCommandExecutionPredicates::to_predicates,
-            ),
-            
-            
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct TeamLinkSharingSettings {
     pub anyone_with_link_sharing_enabled: EnforceableSetting<bool>,
     pub direct_link_sharing_enabled: EnforceableSetting<bool>,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct TeamSandboxedAgentSettings {
-    pub execute_commands_denylist: SplitListSetting<String>,
 }
 
 /// The effective settings that apply to a team, combining the workspace layer
@@ -1236,10 +1073,7 @@ pub struct TeamSettings {
     pub codebase_context: EnforceableSetting<AdminEnablementSetting>,
     pub ai_permissions: TeamAiPermissionsSettings,
     pub secret_redaction: TeamSecretRedactionSettings,
-    pub ai_autonomy: TeamAiAutonomySettings,
     pub link_sharing: TeamLinkSharingSettings,
-    pub sandboxed_agent: TeamSandboxedAgentSettings,
-    pub llm_settings: LlmSettings,
     pub telemetry_settings: TelemetrySettings,
     pub usage_based_pricing_settings: UsageBasedPricingSettings,
     pub addon_credits_settings: AddonCreditsSettings,
@@ -1249,39 +1083,4 @@ pub struct TeamSettings {
     pub enable_warp_attribution: AdminEnablementSetting,
     #[serde(default)]
     pub default_host_slug: Option<String>,
-    pub team_byo: Option<TeamByoSettings>,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct TeamByoSettings {
-    pub first_party_enabled: bool,
-    pub endpoints_enabled: bool,
-    pub allow_user_keys: bool,
-    pub allow_user_endpoints: bool,
-    pub first_party_keys: Vec<ByoFirstPartyKey>,
-    pub endpoints: Vec<ByoEndpointMetadata>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ByoFirstPartyKey {
-
-    pub credential_uid: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ByoEndpointMetadata {
-    pub uid: String,
-    pub name: String,
-    pub enabled: bool,
-    pub credential_uid: String,
-    pub models: Vec<ByoEndpointModelMetadata>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ByoEndpointModelMetadata {
-    pub config_key: String,
-    pub slug: String,
-    pub alias: Option<String>,
-    pub display_name: String,
-    pub enabled: bool,
 }

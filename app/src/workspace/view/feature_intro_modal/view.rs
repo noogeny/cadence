@@ -13,7 +13,6 @@ use warpui::{
 };
 
 use crate::appearance::Appearance;
-use crate::settings_view::SettingsSection;
 use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{
     ActionButton, ActionButtonTheme, ButtonSize, NakedTheme, PrimaryTheme,
@@ -40,12 +39,8 @@ impl FeatureIntroId {
 }
 
 #[derive(Clone, Copy)]
-pub enum FeatureIntroCtaTarget {
-    SettingsWidget {
-        page: SettingsSection,
-        widget_id: fn() -> &'static str,
-    },
-}
+pub enum FeatureIntroCtaTarget {}
+
 /// A data-driven description of a single feature-intro popover. New feature
 /// announcements are added by appending an entry to [`FEATURE_INTROS`]; no new
 /// view, model, settings, or workspace wiring is required.

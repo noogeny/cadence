@@ -115,27 +115,6 @@ pub(crate) fn stage_legacy_background_backdrop(ctx: &mut AppContext) {
     });
 }
 
-pub(crate) fn migrate_legacy_background_backdrop(ctx: &mut AppContext) {
-    WindowSettings::handle(ctx).update(ctx, |settings, ctx| {
-        if settings.background_backdrop.is_value_explicitly_set() {
-            return;
-        }
-        if *settings.legacy_override_blur_texture {
-            report_if_error!(
-                settings
-                    .background_backdrop
-                    .set_value(WindowBackdrop::Acrylic, ctx)
-            );
-        } else {
-            report_if_error!(settings.background_backdrop.load_value(
-                WindowBackdrop::None,
-                false,
-                ctx
-            ));
-        }
-    });
-}
-
 impl ZoomLevel {
     /// Available zoom values (percent): 50, 60, 70, 80, 90, 100, 110, 125, 150, 175, 200, 225, 250, 300, 350.
     /// This corresponds to a zoom factor range of [0.5, 3.5].

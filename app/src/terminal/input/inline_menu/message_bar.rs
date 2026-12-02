@@ -4,7 +4,6 @@ use warpui::prelude::Container;
 use warpui::scene::Border;
 use warpui::{AppContext, Entity, ModelHandle, SingletonEntity, View, ViewContext};
 
-
 use crate::terminal::input::inline_menu::model::InlineMenuModel;
 use crate::terminal::input::inline_menu::{
     InlineMenuAction, InlineMenuMessageProvider, InlineMenuPositioner,
@@ -17,7 +16,7 @@ pub struct InlineMenuMessageBarArgs<A: InlineMenuAction, T: 'static + Send + Syn
     pub positioner: ModelHandle<InlineMenuPositioner>,
 }
 
-/// Renders contextual hint text at the bottom of the agent view status bar.
+/// Renders contextual hint text at the bottom of an inline menu.
 pub struct InlineMenuMessageBar<A: InlineMenuAction, T: 'static + Send + Sync = ()> {
     inline_menu_model: ModelHandle<InlineMenuModel<A, T>>,
     positioner: ModelHandle<InlineMenuPositioner>,
@@ -69,24 +68,22 @@ impl<A: InlineMenuAction, T: 'static + Send + Sync> View for InlineMenuMessageBa
             .expect("Empty message producer always returns Some().");
 
         let message_bar = render_standard_message_bar(message, None, app);
-        {
-            let is_rendering_below_input = self
-                .positioner
-                .as_ref(app)
-                .should_render_inline_menu_below_input();
-            Container::new(message_bar)
-                .with_border(
-                    Border::new(INLINE_MENU_BORDER_WIDTH)
-                        .with_sides(
-                            is_rendering_below_input,
-                            false,
-                            !is_rendering_below_input,
-                            false,
-                        )
-                        .with_border_fill(Appearance::as_ref(app).theme().outline()),
-                )
-                .finish()
-        }
+        let is_rendering_below_input = self
+            .positioner
+            .as_ref(app)
+            .should_render_inline_menu_below_input();
+        Container::new(message_bar)
+            .with_border(
+                Border::new(INLINE_MENU_BORDER_WIDTH)
+                    .with_sides(
+                        is_rendering_below_input,
+                        false,
+                        !is_rendering_below_input,
+                        false,
+                    )
+                    .with_border_fill(Appearance::as_ref(app).theme().outline()),
+            )
+            .finish()
     }
 }
 

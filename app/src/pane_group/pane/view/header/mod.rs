@@ -502,7 +502,7 @@ impl<P: BackingView> PaneHeader<P> {
             required_controls.add_child(close_button);
         }
 
-        let mut optional_controls = Flex::row()
+        let optional_controls = Flex::row()
             .with_main_axis_alignment(MainAxisAlignment::End)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_main_axis_size(MainAxisSize::Min);
@@ -525,12 +525,7 @@ impl<P: BackingView> PaneHeader<P> {
     }
 
     /// Adds overlay children to the stack (overflow menu and sharing dialog).
-    fn add_overlays_to_stack(
-        &self,
-        stack: &mut Stack,
-        should_display_overflow_menu_button: bool,
-        app: &AppContext,
-    ) {
+    fn add_overlays_to_stack(&self, stack: &mut Stack, should_display_overflow_menu_button: bool) {
         match self.open_overlay {
             OpenOverlay::OverflowMenu => {
                 if should_display_overflow_menu_button {
@@ -780,7 +775,7 @@ impl<P: BackingView> View for PaneHeader<P> {
 
         // Always add overlays — they only render when open_overlay != None,
         // which requires a button click to trigger.
-        self.add_overlays_to_stack(&mut stack, has_overflow_items, app);
+        self.add_overlays_to_stack(&mut stack, has_overflow_items);
 
         if show_active_pane_indicator {
             add_active_pane_indicator_to_stack(&mut stack, appearance);

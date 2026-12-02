@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use warpui::{AppContext, Entity, ModelContext, SingletonEntity, WindowId};
+use warpui::{Entity, ModelContext, SingletonEntity, WindowId};
 
 use super::view::feature_intro_modal::FeatureIntroId;
 
@@ -131,8 +131,6 @@ impl OneTimeModalModel {
     pub fn mark_build_plan_migration_modal_dismissed(&mut self, _ctx: &mut ModelContext<Self>) {}
     pub fn force_open_build_plan_migration_modal(&mut self, _ctx: &mut ModelContext<Self>) {}
 }
-
-pub fn mark_free_ai_removal_notice_seen(_app: &mut AppContext) {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OneTimeModalEvent {

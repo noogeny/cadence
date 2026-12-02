@@ -35,8 +35,6 @@ pub enum AuthManagerEvent {
     },
 }
 
-pub type LoginGatedFeature = &'static str;
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PersistedCurrentUserInformation {
     pub email: String,
@@ -64,46 +62,11 @@ impl AuthManager {
         Self
     }
 
-    pub fn initialize_user_from_auth_payload(
-        &mut self,
-        _payload: AuthRedirectPayload,
-        _ctx: &mut ModelContext<Self>,
-    ) {
-    }
-
-    pub fn resume_interrupted_auth_payload(
-        &mut self,
-        _payload: AuthRedirectPayload,
-        _ctx: &mut ModelContext<Self>,
-    ) {
-    }
-
-    pub fn initialize_user_from_session_cookie(&self, _ctx: &mut ModelContext<Self>) {}
-
     pub fn refresh_user(&self, _ctx: &mut ModelContext<Self>) {}
 
     pub fn authenticate_api_key(&self, _api_key: String, _ctx: &mut ModelContext<Self>) {}
 
-    pub fn authorize_device(&self, _ctx: &mut ModelContext<Self>) {}
-
     pub fn set_needs_reauth(&self, _needs_reauth: bool, _ctx: &mut ModelContext<Self>) {}
-
-    pub fn create_anonymous_user(
-        &mut self,
-        _referral_code: Option<String>,
-        _ctx: &mut ModelContext<Self>,
-    ) {
-    }
-
-    pub fn attempt_login_gated_feature(
-        &self,
-        _feature: LoginGatedFeature,
-        _auth_view_variant: AuthViewVariant,
-        _ctx: &mut ModelContext<Self>,
-    ) {
-    }
-
-    pub fn anonymous_user_hit_drive_object_limit(&self, _ctx: &mut ModelContext<Self>) {}
 
     pub fn initiate_anonymous_user_linking(
         &self,
@@ -112,32 +75,11 @@ impl AuthManager {
     ) {
     }
 
-    pub fn open_url_maybe_with_anonymous_token(
-        &self,
-        _ctx: &mut ModelContext<Self>,
-        _url_fn: Box<dyn FnOnce(Option<&str>) -> String>,
-    ) {
-    }
-
-    pub fn copy_anonymous_user_linking_url_to_clipboard(&self, _ctx: &mut ModelContext<Self>) {}
-
     pub fn sign_up_url(&mut self) -> String {
         String::new()
     }
 
     pub fn sign_in_url(&mut self) -> String {
-        String::new()
-    }
-
-    pub fn upgrade_url(&mut self) -> String {
-        String::new()
-    }
-
-    pub fn login_options_url(&mut self, _custom_token: &str) -> String {
-        String::new()
-    }
-
-    pub fn link_sso_url(&mut self, _email: &str) -> String {
         String::new()
     }
 

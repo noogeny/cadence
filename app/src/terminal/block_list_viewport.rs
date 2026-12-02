@@ -5,7 +5,6 @@ use std::sync::MutexGuard;
 use pathfinder_geometry::vector::Vector2F;
 use serde::{Deserialize, Serialize};
 use sum_tree::{Cursor, SeekBias};
-use warp_core::features::FeatureFlag;
 use warpui::elements::ClippedScrollStateHandle;
 use warpui::units::{IntoLines, IntoPixels, Lines, Pixels};
 use warpui::{AppContext, ModelHandle};
@@ -13,7 +12,7 @@ use warpui::{AppContext, ModelHandle};
 use super::block_list_element::{
     GridType, SnackbarHeader, SnackbarHeaderState, SnackbarPoint, VisibleItem,
 };
-use super::model::block::{Block, BlockSection, TranscriptScope};
+use super::model::block::{Block, BlockSection};
 use super::model::blocks::{
     BlockHeight, BlockHeightItem, BlockHeightSummary, BlockList, BlockListPoint, SelectionRange,
     TotalIndex,
@@ -26,7 +25,6 @@ use super::{
     heights_approx_gte, heights_approx_lt, heights_approx_lte,
 };
 use crate::terminal::input::inline_menu::InlineMenuPositioner;
-use crate::terminal::model::blocks::RichContentItem;
 use crate::terminal::model::index::Point as IndexPoint;
 
 /// Wraps a scroll position for the purposes of centralizing update logic.
@@ -104,12 +102,7 @@ impl ScrollLines {
                 //
                 // Otherwise we want to use scroll bottom so that the block that is growing
                 // above you doesn't make you lose your position when you are scrolled down.
-                if is_long_running
-                    && scroll_top
-                        < active_block
-                            .height(block_list.transcript_scope())
-                            .into_lines()
-                {
+                if is_long_running && scroll_top < active_block.height().into_lines() {
                     ScrollLines::ScrollTop(scroll_top)
                 } else {
                     ScrollLines::ScrollBottom(
@@ -230,10 +223,6 @@ pub enum ScrollPositionUpdate {
     ScrollToTopOfRichContent {
         index: TotalIndex,
     },
-    AfterEnterAgentView,
-    AfterExitAgentView {
-        saved_position: ScrollPosition,
-    },
 }
 
 /// The direction that blocks flow in the viewport.
@@ -343,7 +332,6 @@ pub struct ViewportIter<'a> {
 
     /// The current input mode.
     input_mode: InputMode,
-    transcript_scope: &'a TranscriptScope,
 
     /// The y-offset of the current block in lines from the viewport origin.
     top_of_current_block: Lines,
@@ -509,7 +497,6 @@ impl<'a> ViewportState<'a> {
                 ViewportIter {
                     block_heights_iter: Box::new(cursor),
                     input_mode: self.input_mode,
-                    transcript_scope: self.block_list.transcript_scope(),
                     top_of_current_block: top_of_block,
                     bottom_offset,
                     start_block_index: block_index,
@@ -529,7 +516,6 @@ impl<'a> ViewportState<'a> {
                 ViewportIter {
                     block_heights_iter: Box::new(cursor.rev()),
                     input_mode: self.input_mode,
-                    transcript_scope: self.block_list.transcript_scope(),
                     top_of_current_block: top_of_block,
                     bottom_offset,
                     start_block_index: block_index,
@@ -692,11 +678,9 @@ impl<'a> ViewportState<'a> {
                 {
                     Some(height) => Some(height.into_lines()),
                     None => index.and_then(|last_index| {
-                        self.block_list.block_at(last_index).map(|block| {
-                            block
-                                .height(self.block_list.transcript_scope())
-                                .into_lines()
-                        })
+                        self.block_list
+                            .block_at(last_index)
+                            .map(|block| block.height().into_lines())
                     }),
                 };
 
@@ -846,7 +830,7 @@ impl<'a> ViewportState<'a> {
             ScrollPositionUpdate::AfterHome => ScrollPosition::FixedAtPosition {
                 scroll_lines: self.scroll_lines_from_scroll_top(Lines::zero()),
             },
-            ScrollPositionUpdate::AfterEnd | ScrollPositionUpdate::AfterEnterAgentView => {
+            ScrollPositionUpdate::AfterEnd => {
                 if matches!(
                     self.input_mode,
                     InputMode::PinnedToBottom | InputMode::Waterfall
@@ -891,7 +875,6 @@ impl<'a> ViewportState<'a> {
                     scroll_lines: self.scroll_lines_from_scroll_top(scroll_top),
                 }
             }
-            ScrollPositionUpdate::AfterExitAgentView { saved_position } => saved_position,
         }
     }
 
@@ -1548,9 +1531,7 @@ impl<'a> ViewportState<'a> {
         let block_height = self
             .block_list
             .block_at(block_index)
-            .map_or(Lines::zero(), |b| {
-                b.height(self.block_list.transcript_scope())
-            });
+            .map_or(Lines::zero(), |b| b.height());
         top_of_block + block_height
     }
 
@@ -2012,14 +1993,7 @@ impl Iterator for ViewportIter<'_> {
                 }
             }
 
-            match item {
-                
-                _ => {
-                    if !FeatureFlag::AgentView.is_enabled() || block_height.as_f64() > 0. {
-                        return next;
-                    }
-                }
-            }
+            return next;
         }
     }
 }

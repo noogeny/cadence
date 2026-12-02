@@ -1,5 +1,5 @@
-//! Shared git "action" orchestration: the commit-chain, push, create-PR, and
-//! view-PR workflows behind the code-review git buttons.
+//! Shared git "action" orchestration: the commit-chain and push workflows behind
+//! the code-review git buttons.
 //!
 //! These compose the single-command primitives in [`crate::util::git`] into the
 //! end-to-end actions a button triggers.
@@ -16,11 +16,13 @@
 use std::path::Path;
 
 use crate::code_review::diff_state::CommitChainMode;
+
 use crate::util::git::{self, Commit, PrInfo};
 
 /// Runs the commit chain — always commits, then optionally pushes, then
 /// optionally creates a PR per `mode` — and returns the post-chain delta
-/// (refreshed unpushed commits + upstream ref) plus any created PR.
+/// (refreshed unpushed commits + upstream ref) plus any created PR. The delta
+/// is computed once after the whole chain settles.
 pub async fn run_commit_chain(
     repo_path: &Path,
     mode: CommitChainMode,

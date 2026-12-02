@@ -48,14 +48,16 @@ pub(super) fn similar_history_next_commands(
     exit_code: ExitCode,
     shell_host: Option<&ShellHost>,
 ) -> Vec<crate::persistence::model::Command> {
-    let Ok(same_commands_from_history) = crate::persistence::commands::get_same_commands_from_history(
-        conn,
-        command,
-        pwd,
-        exit_code,
-        shell_host,
-        MAX_NUM_SIMILAR_HISTORY_CONTEXT,
-    ) else {
+    let Ok(same_commands_from_history) =
+        crate::persistence::commands::get_same_commands_from_history(
+            conn,
+            command,
+            pwd,
+            exit_code,
+            shell_host,
+            MAX_NUM_SIMILAR_HISTORY_CONTEXT,
+        )
+    else {
         return vec![];
     };
     same_commands_from_history

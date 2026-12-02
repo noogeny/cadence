@@ -1,4 +1,3 @@
-use crate::agent_status::STATUS_ELEMENT_PADDING;
 use chrono::{DateTime, Local};
 use ordered_float::OrderedFloat;
 use warp_core::ui::Icon;
@@ -16,6 +15,9 @@ use crate::search::{ItemHighlightState, SearchItem};
 use crate::terminal::input::inline_history::data_source::AcceptHistoryItem;
 use crate::terminal::input::inline_menu::styles as inline_styles;
 use crate::util::time_format::format_approx_duration_from_now_utc;
+
+/// Padding around the command icon in a history row.
+const ICON_PADDING: f32 = 2.;
 
 #[derive(Debug, Clone)]
 pub struct InlineHistoryItem {
@@ -62,7 +64,7 @@ impl SearchItem for InlineHistoryItem {
                 .with_height(icon_size)
                 .finish(),
         )
-        .with_uniform_padding(STATUS_ELEMENT_PADDING)
+        .with_uniform_padding(ICON_PADDING)
         .with_background(coloru_with_opacity(icon_color.into(), 10))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
             inline_styles::ITEM_CORNER_RADIUS,
@@ -88,16 +90,18 @@ impl SearchItem for InlineHistoryItem {
         let secondary_text_color =
             inline_styles::secondary_text_color(theme, background_color.into());
 
-        let match_indices: Vec<usize> = (0..self.prefix_match_len).collect();
+        let mut text = Text::new_inline(
+            self.command.clone(),
+            appearance.monospace_font_family(),
+            font_size,
+        )
+        .with_color(primary_text_color.into())
+        .with_clip(ClipConfig::ellipsis());
 
-        let mut text = Text::new_inline(self.command.clone(), appearance.monospace_font_family(), font_size)
-            .with_color(primary_text_color.into())
-            .with_clip(ClipConfig::ellipsis());
-
-        if !match_indices.is_empty() {
+        if self.prefix_match_len > 0 {
             text = text.with_single_highlight(
                 Highlight::new().with_properties(Properties::default().weight(Weight::Bold)),
-                match_indices,
+                (0..self.prefix_match_len).collect(),
             );
         }
 
@@ -141,7 +145,7 @@ impl SearchItem for InlineHistoryItem {
     }
 
     fn accept_result(&self) -> Self::Action {
-        AcceptHistoryItem::Command {
+        AcceptHistoryItem {
             command: self.command.clone(),
         }
     }

@@ -268,7 +268,6 @@ impl MenuVariant {
 pub(crate) enum MenuTooltipPosition {
     #[default]
     Right,
-    Above,
 }
 
 pub type CustomMenuItemLabelFn =
@@ -805,11 +804,6 @@ impl<A: Action + Clone> MenuItemFields<A> {
         self
     }
 
-    pub(crate) fn with_tooltip_position(mut self, position: MenuTooltipPosition) -> Self {
-        self.any.tooltip_position = position;
-        self
-    }
-
     /// Adds a right-aligned secondary label with custom font properties to this menu item.
     pub fn with_right_side_label(
         mut self,
@@ -1307,12 +1301,6 @@ impl AnyMenuItemFields {
                         ParentOffsetBounds::WindowByPosition,
                         ParentAnchor::MiddleRight,
                         ChildAnchor::MiddleLeft,
-                    ),
-                    MenuTooltipPosition::Above => OffsetPositioning::offset_from_parent(
-                        vec2f(0., -4.),
-                        ParentOffsetBounds::WindowByPosition,
-                        ParentAnchor::TopMiddle,
-                        ChildAnchor::BottomMiddle,
                     ),
                 };
                 let mut stack = Stack::new();
@@ -2460,18 +2448,6 @@ impl AnyMenu {
         self.submenu_width = width;
     }
 
-    pub fn set_width_match_position_id(&mut self, position_id: Option<String>) {
-        self.width_match_position_id = position_id;
-    }
-
-    pub fn set_border(&mut self, border: Option<Border>) {
-        self.border = border;
-    }
-
-    pub fn set_flatten_bottom_corners(&mut self, flatten: bool) {
-        self.flatten_bottom_corners = flatten;
-    }
-
     /// Set a pinned footer element
     /// **inside** the `Dismiss`, so clicks on it never trigger the dismiss handler.
     /// Use `on_click` (not `on_mouse_down`) on interactive elements in the footer.
@@ -2484,15 +2460,6 @@ impl AnyMenu {
 
     pub fn clear_pinned_footer_builder(&mut self) {
         self.pinned_footer_builder = None;
-    }
-
-    /// Set a pinned header element rendered above the scrollable items
-    /// **inside** the `Dismiss`, so clicks on it never trigger the dismiss handler.
-    pub fn set_pinned_header_builder<F>(&mut self, builder: F)
-    where
-        F: Fn(&AppContext) -> Box<dyn Element> + 'static,
-    {
-        self.pinned_header_builder = Some(Box::new(builder));
     }
 
     pub fn clear_pinned_header_builder(&mut self) {
@@ -2564,11 +2531,6 @@ impl AnyMenu {
 
     pub fn select_next(&mut self, ctx: &mut dyn MenuViewContext) {
         self.select(SelectAction::Next, ctx);
-    }
-
-    /// Select the first selectable item in the menu. No-op if no item is selectable.
-    pub fn select_first(&mut self, ctx: &mut dyn MenuViewContext) {
-        self.menu.select_first_selectable(ctx);
     }
 
     fn handle_action(&mut self, action: &MenuAction, ctx: &mut dyn MenuViewContext) {

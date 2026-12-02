@@ -22,11 +22,10 @@ use warpui::platform::Cursor;
 use warpui::ui_components::components::UiComponent;
 use warpui::{Action, View, ViewContext};
 
-
 use crate::appearance::Appearance;
 use crate::context_chips::display_chip::{chip_container, udi_font_size};
 use crate::context_chips::renderer::{ChipDragState, Renderer as ContextChipRenderer};
-use crate::context_chips::{ChipAvailability, ContextChipKind, spacing};
+use crate::context_chips::{ContextChipKind, spacing};
 use crate::ui_components::icons;
 
 const USED_CHIPS_POSITION_ID: &str = "chip_cfg_used";
@@ -42,8 +41,6 @@ pub enum ConfigurableItem {
 }
 
 impl ConfigurableItem {
-
-
     pub fn chip_kind(&self) -> Option<&ContextChipKind> {
         match self {
             Self::ContextChip(r) => Some(r.chip_kind()),
@@ -100,9 +97,8 @@ impl ConfigurableItem {
 /// voice input, image attach, file explorer, view changes, compose, etc.)
 /// inside the configurator.
 pub struct ControlItemRenderer {
-
-    custom_label: Option<String>,
-    custom_icon: Option<crate::ui_components::icons::Icon>,
+    label: String,
+    icon: crate::ui_components::icons::Icon,
     /// An opaque string identifier for round-tripping items through the configurator.
     /// Used by the header toolbar editor to recover the `HeaderToolbarItemKind`.
     identifier: Option<String>,
@@ -113,12 +109,10 @@ pub struct ControlItemRenderer {
 }
 
 impl ControlItemRenderer {
-
     pub fn new_with_label_and_icon(label: String, icon: crate::ui_components::icons::Icon) -> Self {
         Self {
-            
-            custom_label: Some(label),
-            custom_icon: Some(icon),
+            label,
+            icon,
             identifier: None,
             removable: true,
             draggable_state: Default::default(),
@@ -164,21 +158,7 @@ impl ControlItemRenderer {
     }
 
     pub(crate) fn display_label(&self) -> &str {
-        if let Some(label) = &self.custom_label {
-            label
-        } else if let Some(kind) = &self.kind {
-            kind.display_label()
-        } else {
-            "Unknown"
-        }
-    }
-
-    fn display_icon(&self) -> Option<crate::ui_components::icons::Icon> {
-        if let Some(icon) = self.custom_icon {
-            Some(icon)
-        } else {
-            self.kind.as_ref().and_then(|k| k.icon())
-        }
+        &self.label
     }
 
     fn render_internal(
@@ -189,7 +169,7 @@ impl ControlItemRenderer {
     ) -> Box<dyn Element> {
         let font_size = udi_font_size(appearance);
         let label = self.display_label().to_string();
-        let icon = self.display_icon();
+        let icon = self.icon;
         let is_dragging = matches!(drag_state, ChipDragState::Draggable { is_dragging: true });
         let mut hoverable = Hoverable::new(self.tooltip_state_handle.clone(), move |mouse_state| {
             let show_hover = mouse_state.is_hovered() && !is_dragging;
@@ -203,18 +183,16 @@ impl ControlItemRenderer {
 
             let mut content = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center);
 
-            if let Some(icon) = icon {
-                content.add_child(
-                    Container::new(
-                        ConstrainedBox::new(icon.to_warpui_icon(Fill::Solid(color)).finish())
-                            .with_height(font_size)
-                            .with_width(font_size)
-                            .finish(),
-                    )
-                    .with_margin_right(spacing::UDI_CHIP_ICON_GAP)
-                    .finish(),
-                );
-            }
+            content.add_child(
+                Container::new(
+                    ConstrainedBox::new(icon.to_warpui_icon(Fill::Solid(color)).finish())
+                        .with_height(font_size)
+                        .with_width(font_size)
+                        .finish(),
+                )
+                .with_margin_right(spacing::UDI_CHIP_ICON_GAP)
+                .finish(),
+            );
             let text = Text::new_inline(label.clone(), appearance.ui_font_family(), font_size)
                 .with_color(color)
                 .with_line_height_ratio(appearance.line_height_ratio())
@@ -348,7 +326,6 @@ impl ChipConfigurator {
             .collect();
     }
 
-
     pub fn reset(&mut self) {
         self.used_chips.clear();
         self.left_chips.clear();
@@ -365,8 +342,6 @@ impl ChipConfigurator {
             || !self.right_chips.is_empty()
             || !self.unused_chips.is_empty()
     }
-
-
 
     pub fn handle_action<V: View>(
         &mut self,

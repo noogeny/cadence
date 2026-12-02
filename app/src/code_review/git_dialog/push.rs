@@ -23,7 +23,6 @@ use crate::code_review::git_dialog::{
     GitDialog, GitDialogAction, GitDialogEvent, GitDialogMode, render_branch_section,
     render_chevron_icon, render_file_list, show_toast, user_facing_git_error,
 };
-use crate::code_review::telemetry_event::GitDialogStatus;
 use crate::ui_components::icons::Icon;
 use crate::util::git::Commit;
 
@@ -109,15 +108,10 @@ pub(super) fn start_confirm(me: &mut GitDialog, ctx: &mut ViewContext<GitDialog>
 
 /// Shared push completion: toast + telemetry + close.
 pub(super) fn finish_push(
-    me: &GitDialog,
     publish: bool,
     result: anyhow::Result<()>,
     ctx: &mut ViewContext<GitDialog>,
 ) {
-    let (status, error) = match &result {
-        Ok(_) => (GitDialogStatus::Succeeded, None),
-        Err(err) => (GitDialogStatus::Failed, Some(err.to_string())),
-    };
     match result {
         Ok(_) => {
             let toast_msg = if publish {

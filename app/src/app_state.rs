@@ -7,17 +7,13 @@ use serde::{Deserialize, Serialize};
 use warpui::platform::FullscreenState;
 use warpui::{AppContext, SingletonEntity as _};
 
-
-
-
-
-
 use crate::code::editor_management::CodeSource;
 use crate::root_view::quake_mode_window_id;
 use crate::server::ids::ServerId;
 use crate::settings_view::SettingsSection;
 use crate::tab::SelectedTabColor;
 use crate::terminal::ShellLaunchData;
+use crate::terminal::model::block::SerializedBlockListItem;
 use crate::themes::theme::AnsiColorIdentifier;
 use crate::workspace::WorkspaceRegistry;
 use crate::workspace::tab_group::TabGroupId;
@@ -27,18 +23,11 @@ use crate::workspace::view::left_panel::ToolPanelView;
 pub struct AppState {
     pub windows: Vec<WindowSnapshot>,
     pub active_window_index: Option<usize>,
-
-    pub running_mcp_servers: Vec<uuid::Uuid>,
+    pub block_lists: Arc<HashMap<PaneUuid, Vec<SerializedBlockListItem>>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PaneUuid(pub Vec<u8>);
-
-/// Wrapper for persisting agent management filters to restore.
-#[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PersistedAgentManagementFilters {
-
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct WindowSnapshot {
@@ -49,14 +38,12 @@ pub struct WindowSnapshot {
     pub fullscreen_state: FullscreenState,
     pub quake_mode: bool,
     pub universal_search_width: Option<f32>,
-    pub warp_ai_width: Option<f32>,
     pub voltron_width: Option<f32>,
     pub warp_drive_index_width: Option<f32>,
     pub left_panel_open: bool,
     pub vertical_tabs_panel_open: bool,
     pub left_panel_width: Option<f32>,
     pub right_panel_width: Option<f32>,
-    pub agent_management_filters: Option<PersistedAgentManagementFilters>,
     /// Tab groups defined in this window. Group order is implicit from
     /// member tabs' positions, so no explicit ordering is persisted.
     pub tab_groups: Vec<TabGroupSnapshot>,
@@ -136,15 +123,10 @@ pub struct LeafSnapshot {
 pub enum LeafContents {
     Terminal(TerminalPaneSnapshot),
     Notebook(NotebookPaneSnapshot),
-
     Code(CodePaneSnapShot),
 
     Settings(SettingsPaneSnapshot),
-
-
-
     CodeReview(CodeReviewPaneSnapshot),
-
     /// The in-app network log pane. Not persisted across restarts because the
     /// backing log is an in-memory ring buffer that starts empty on launch.
     NetworkLog,
@@ -179,7 +161,6 @@ impl LeafContents {
     }
 }
 
-
 /// Snapshot of the contents of a terminal pane.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TerminalPaneSnapshot {
@@ -198,7 +179,6 @@ pub enum NotebookPaneSnapshot {
         path: Option<PathBuf>,
     },
 }
-
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CodePaneTabSnapshot {
@@ -223,7 +203,6 @@ pub enum SettingsPaneSnapshot {
     },
 }
 
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum CodeReviewPaneSnapshot {
     Local {
@@ -238,6 +217,7 @@ pub enum LeftPanelDisplayedTab {
     FileTree,
     GlobalSearch,
     WarpDrive,
+    /// Legacy; restored as the file tree.
     ConversationListView,
 }
 
@@ -246,7 +226,6 @@ impl From<ToolPanelView> for LeftPanelDisplayedTab {
         match view {
             ToolPanelView::ProjectExplorer => LeftPanelDisplayedTab::FileTree,
             ToolPanelView::GlobalSearch { .. } => LeftPanelDisplayedTab::GlobalSearch,
-            ToolPanelView::ConversationListView => LeftPanelDisplayedTab::ConversationListView,
         }
     }
 }
@@ -315,8 +294,7 @@ pub fn get_app_state(app: &AppContext) -> AppState {
     AppState {
         windows,
         active_window_index,
-        
-        running_mcp_servers: Vec::new(),
+        block_lists: Default::default(),
     }
 }
 

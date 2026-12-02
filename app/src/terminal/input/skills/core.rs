@@ -1,4 +1,3 @@
-use crate::skills::SkillManager;
 use ai::skills::{SkillProvider, SkillReference, SkillScope};
 use fuzzy_match::{FuzzyMatchResult, match_indices_case_insensitive};
 use ordered_float::OrderedFloat;
@@ -6,7 +5,7 @@ use warp_core::ui::icons::Icon;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{AppContext, EntityId, SingletonEntity as _};
 
-
+use crate::skills::SkillManager;
 use crate::terminal::cli_agent_sessions::{CLIAgentInputState, CLIAgentSessionsModel};
 pub const LOCAL_SKILLS_REMOTE_EXECUTION_ERROR_MESSAGE: &str = "Local skills cannot run on a remote machine. Try forking the conversation locally and running the skill.";
 
