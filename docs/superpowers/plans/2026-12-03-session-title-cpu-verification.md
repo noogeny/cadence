@@ -24,8 +24,23 @@ passed all 69 selected tests; strict GUI/all-targets/tests Clippy passed. Scoped
 The production Release package `0.1.0+git.07afe7ecb3f5` passed native version and strict codesign
 verification. The signed binary is 116,015,776 bytes, with SHA256 recorded in
 `/private/tmp/cadence-title-restoration-validation.json`. Diagnostic path strings are absent from the
-production binary. The package is prepared; installation and GUI read-back remain pending desktop
-unlock and safe closure of the existing CLI client.
+production binary. The package is installed at `/Applications/Cadence.app`; its version and SHA256
+were verified after launch, and the About page displayed the same build. All 37 command rows from
+the pre-install backup remain byte-for-byte equal as SQLite row values. Integrity and foreign-key
+checks passed, with one window, one tab, one terminal pane and 141 migrations. Both test applications
+and their workers were stopped before installation; the existing CLI client had already exited.
+
+The independent GUI fixture verified the following title changes without restarting the session:
+
+| Available title source                       | Displayed title                | Result |
+| -------------------------------------------- | ------------------------------ | ------ |
+| No CLI name; generic terminal title           | 核验 TSP 发布后的服务健康       | Passed |
+| Meaningful terminal title; no CLI name         | TSP 签发链路验证                | Passed |
+| Independent CLI name and a terminal title      | TSP 发布与签发核验              | Passed |
+
+Screenshots and AX window titles agreed. Receipts are `gui-title-acceptance.json` and
+`installed-acceptance.json` in the fixture directory below. The original app bundle and a consistent
+database backup are retained there for rollback.
 
 ## CPU evidence and limits
 
@@ -47,8 +62,38 @@ The instrumented test bundle uses a separate app identity, data profile and synt
 It records incoming session status, rich-status support, overlay layout and the photon mode actually
 painted. The required comparison keeps the same InProgress session, database, window and output
 rate, changing only the overlay between full photon, static border at the same requested frame rate,
-and no animated border. Visible GUI acceptance and this controlled comparison remain pending desktop
-unlock. Test code is confined to the managed checkout and is excluded from production commits.
+and no animated border. After desktop unlock, GUI acceptance and the controlled comparison passed.
+Test changes were reverted in the managed checkout before production packaging, and diagnostic path
+strings were verified absent from the installed binary.
+
+## Controlled CPU comparison
+
+The same session remained InProgress with rich status enabled throughout all phases. Its database
+SHA256 was unchanged. Each phase collected three three-second process CPU samples after warm-up,
+and the overlay acknowledged the requested paint mode. The window geometry and text contents were
+held fixed for the static phases; the output phases replayed the same terminal content at 10Hz.
+
+| Terminal output       | Border and repaint mode                 | Mean app CPU |
+| --------------------- | --------------------------------------- | ------------ |
+| Static                | No animated border                      | 1.99%        |
+| Static                | Full photon, 24ms repaint requests       | 19.23%       |
+| Static                | Static border, same 24ms repaint requests | 18.76%       |
+| Static                | No animated border, repeated            | 1.55%        |
+| 10Hz synthetic replay | Full photon, 24ms repaint requests       | 31.08%       |
+| 10Hz synthetic replay | No animated border                      | 11.12%       |
+
+The near-equal full-photon and static-border results at the same requested frame rate identify
+window-wide repaint scheduling as the principal additional cost in this fixture. Photon geometry
+alone showed a small difference relative to sample variation. Output processing and redraws also
+consume CPU: disabling the photon while replaying output still averaged 11.12%. The original
+screenshot's entire CPU percentage cannot be assigned to one component from these fixture numbers.
+They are bounded observations on this machine, not a guarantee for every window or CLI workload.
+
+The CPU issue is diagnosed; production animation scheduling is unchanged. The next performance
+change should reduce unnecessary window-wide repaint work while preserving session status and
+title behavior. Raw samples, per-phase model status, paint acknowledgments and the database hash are
+in `verified-results.json`.
 
 Evidence and fixtures are under `/private/tmp/cadence-cpu-audit-20261203/`. The user application's
-existing process and CLI session were preserved throughout this follow-up.
+existing CLI session was preserved during testing. After it exited, the idle app was quit with
+window preservation for the verified installation, then relaunched successfully.
