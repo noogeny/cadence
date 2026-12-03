@@ -3,7 +3,6 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use instant::Instant;
-
 use pathfinder_color::ColorU;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
@@ -16,9 +15,9 @@ use warpui::{
     SizeConstraint,
 };
 
-/// Repaint interval (~42 fps) while a tab card is actively animating.
+/// Caps the timer at ~15 fps because the status overlay repaints the entire window.
 /// When no tab is running or blocked, this overlay is not mounted and incurs zero timer overhead.
-const ANIMATION_FRAME_INTERVAL: Duration = Duration::from_millis(24);
+const ANIMATION_FRAME_INTERVAL: Duration = Duration::from_millis(66);
 /// Seconds per full clockwise revolution of the running photon beam.
 const PHOTON_LAP_SECS: f32 = 2.4;
 /// Fraction of total card perimeter occupied by the fading photon comet tail.

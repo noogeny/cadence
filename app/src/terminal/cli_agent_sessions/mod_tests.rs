@@ -150,6 +150,62 @@ fn generic_terminal_title_does_not_shadow_local_fallback() {
 }
 
 #[test]
+fn codex_prompt_with_repository_suffix_uses_local_fallback() {
+    let context = CLIAgentSessionContext {
+        initial_query: Some(
+            "已经给 people.sre.qinqiong_fg_staging 服务缩容了，看看影响".to_owned(),
+        ),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        context
+            .display_title_with_osc(
+                "已经给 people.sre.qinqiong_fg_staging 服务缩容了，看看影响 | qinqiong_feature_gating",
+                "/Users/bytedance/lark_workspace/code_repos/qinqiong_feature_gating",
+            )
+            .as_deref(),
+        Some("已经给 people.sre.qinqiong_fg_staging 服务缩容了")
+    );
+}
+
+#[test]
+fn terminal_summary_with_repository_suffix_precedes_local_fallback() {
+    let context = CLIAgentSessionContext {
+        fallback_title: Some("检查服务缩容".to_owned()),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        context
+            .display_title_with_osc(
+                "✦ 服务缩容影响核验 | qinqiong_feature_gating",
+                "/tmp/qinqiong_feature_gating"
+            )
+            .as_deref(),
+        Some("服务缩容影响核验")
+    );
+}
+
+#[test]
+fn terminal_title_separator_without_repository_suffix_is_preserved() {
+    let context = CLIAgentSessionContext::default();
+
+    assert_eq!(
+        context
+            .display_title_with_osc("Build | deploy", "/tmp/project")
+            .as_deref(),
+        Some("Build | deploy")
+    );
+    assert_eq!(
+        context
+            .display_title_with_osc("Build | Codex", "/tmp/project")
+            .as_deref(),
+        Some("Build | Codex")
+    );
+}
+
+#[test]
 fn missing_codex_metadata_preserves_the_last_session_name() {
     App::test((), |mut app| async move {
         app.add_singleton_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));

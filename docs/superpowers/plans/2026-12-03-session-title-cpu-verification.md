@@ -97,3 +97,50 @@ in `verified-results.json`.
 Evidence and fixtures are under `/private/tmp/cadence-cpu-audit-20261203/`. The user application's
 existing CLI session was preserved during testing. After it exited, the idle app was quit with
 window preservation for the verified installation, then relaunched successfully.
+
+## Follow-up: decorated CLI defaults and repaint cadence
+
+The original synthetic title fixture did not reproduce Codex's decorated default title. A title in
+the form `first prompt | repository` bypassed the first-prompt filter and shadowed the local fallback.
+The selection now removes a suffix only when it matches the working directory or its basename,
+then applies the existing default-title filter. Independent CLI names retain priority; unrelated
+title separators, including `Build | Codex`, remain intact. No model request was added.
+
+A read-only query of the reported real thread confirmed that its `name`, `title`, first user message
+and index name all contain the same initial prompt. There is no independent summary name in these
+fields. The fallback still uses the existing local prompt condensation, not semantic summarization
+of assistant output. The real database was not renamed or modified.
+
+Two new regressions failed before the fix. The final 181 relevant nextest tests and strict GUI,
+all-targets/tests Clippy passed. Scoped Rust formatting ran once after code and lint changes.
+The isolated GUI also verified the actual decorated-default shape, followed by a meaningful OSC
+name and an independent database name, without restarting the session. AX titles and screenshots
+agreed in all three phases. The user application's existing Codex client was preserved.
+
+The production animation timer is now capped at 66 ms (about 15 fps), rather than 24 ms (about
+42 fps). The photon revolution and amber pulse still use elapsed time and retain their original
+periods. This reduces whole-window repaint requests; it does not introduce a separate ticker or
+change session polling, output processing or status selection.
+
+The controlled comparison used one Release probe, a fixed window, InProgress/rich-status metadata,
+and three three-second CPU samples per phase after warm-up. Both modes painted the same photon.
+The database hash remained fixed within each old/new pair. Process CPU counters were converted
+using the machine's Mach timebase (125/3), cross-checked against `ps` cumulative CPU time.
+
+| Terminal output       | Timer interval | Mean app CPU |
+| --------------------- | -------------- | ------------ |
+| Static                | 24 ms          | 21.89%       |
+| Static                | 66 ms          | 8.78%        |
+| 10 Hz synthetic replay | 24 ms          | 29.79%       |
+| 10 Hz synthetic replay | 66 ms          | 15.25%       |
+
+The reductions are approximately 60% and 49% in this fixture. Remaining output and repaint cost
+is expected; these observations do not predict every real CLI workload. The lower timer cadence
+also reduces animation smoothness while static text is displayed.
+
+The initial raw-Mach-unit samples were rejected. One replay control write briefly exposed an empty
+file and terminated the test CLI; those samples were rejected too. The accepted streaming rerun
+uses atomic control-file replacement and verifies that the same replay process remains alive.
+Receipts are `verified-static-{old,new}.json`, `atomic-stream-{old,new}.json` and `gui-*.json` under
+`/private/tmp/cadence-title-cpu-round3/`. Diagnostic modifications are confined to the probe checkout
+and must be removed before formal packaging.

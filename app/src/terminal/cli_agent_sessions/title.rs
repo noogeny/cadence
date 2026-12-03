@@ -102,10 +102,7 @@ pub(super) fn condense_prompt_to_title(raw: &str) -> Option<String> {
     }
 }
 
-fn is_generic_cli_agent_osc_title(cleaned: &str, working_directory: &str) -> bool {
-    if cleaned.is_empty() {
-        return true;
-    }
+fn is_working_directory_title(cleaned: &str, working_directory: &str) -> bool {
     let wd = working_directory.trim().trim_end_matches('/');
     if !wd.is_empty() {
         if cleaned == wd {
@@ -118,6 +115,13 @@ fn is_generic_cli_agent_osc_title(cleaned: &str, working_directory: &str) -> boo
         {
             return true;
         }
+    }
+    false
+}
+
+fn is_generic_cli_agent_osc_title(cleaned: &str, working_directory: &str) -> bool {
+    if cleaned.is_empty() || is_working_directory_title(cleaned, working_directory) {
+        return true;
     }
     let lower = cleaned.to_ascii_lowercase();
     matches!(
@@ -174,6 +178,11 @@ pub(super) fn meaningful_cli_agent_osc_title(
                 )
         })
         .trim();
+    // Codex appends the working directory to its OSC title, including first-prompt defaults.
+    let stripped = stripped
+        .rsplit_once(" | ")
+        .filter(|(_, suffix)| is_working_directory_title(suffix.trim(), working_directory))
+        .map_or(stripped, |(title, _)| title.trim());
     if is_generic_cli_agent_osc_title(stripped, working_directory) {
         return None;
     }
