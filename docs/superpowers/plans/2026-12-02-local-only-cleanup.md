@@ -94,8 +94,8 @@ Primary paths: `crates/warp_core/src/paths.rs`, app persistence/configuration in
 Verified implementation commit: `3b4272b462d7771762fee745f851198165f47a53`.
 Verified package version: `0.1.0+git.3b4272b462d7`.
 The signed Release is installed at `/Applications/Cadence.app` and the scoped runtime acceptance
-gates are complete. Later commits update only this evidence document; application, crate, manifest
-and script sources match the verified implementation commit.
+gates are complete. Cleanup evidence updates through `6f6730f5b` changed only this document;
+application, crate, manifest and script sources at that delivery matched the verified implementation.
 
 | Check | Result | Evidence |
 | ----- | ------ | -------- |
@@ -121,7 +121,7 @@ and script sources match the verified implementation commit.
 | GUI test cleanup | Temporary terminal, Skill and Settings tabs closed; one original window/tab/terminal pane remains | `final-gui-restoration.json`; current SQLite and process inventory |
 
 Runtime evidence files are under `/tmp/cadence-cleanup-benchmark/`.
-Signed package: `/Users/bytedance/.codex/worktrees/8689/cadence/target/release-cadence/Cadence.app`.
+Preserved signed cleanup package: `/private/tmp/cadence-cleanup-benchmark/cleanup-Cadence-3b4272b.app`.
 Signed executable SHA256: `d99750a472be906dd88b41c61154c9f285c0f3e19ad86ae8f0580c7a292024ae`.
 
 ## Comparable build measurement

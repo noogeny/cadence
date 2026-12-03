@@ -234,7 +234,8 @@ pub fn query_codex_thread_snapshot(
         .map(|(_, _, _, rp)| rp.clone())
         .filter(|rp| !rp.is_empty());
     let db_title = thread_info.map(|(n, t, f, _)| (n, t, f));
-    let title = resolve_codex_display_title(&parent_id, db_title);
+    let index_name = lookup_session_index_thread_name(&parent_id);
+    let title = resolve_codex_display_title(index_name.as_deref(), db_title);
     let subagents = query_subagents_for_parent(db.0, &parent_id, limit);
     let mut live_status = rollout_path
         .as_deref()
@@ -405,26 +406,25 @@ fn lookup_session_index_thread_name(thread_id: &str) -> Option<String> {
 }
 
 fn resolve_codex_display_title(
-    thread_id: &str,
+    index_name: Option<&str>,
     db_fields: Option<(String, String, String)>,
 ) -> Option<String> {
-    let index_name = lookup_session_index_thread_name(thread_id);
     let (db_name, db_title, first_msg) = db_fields.unwrap_or_default();
     let normalized_first = normalize_whitespace(&first_msg);
 
-    // Only treat a Codex thread name/title as an explicit summary when it differs from
-    // the raw first user prompt. Returning `None` otherwise allows Codex's live OSC
-    // terminal title to take precedence instead of being shadowed by the raw prompt.
-    for candidate in [
-        index_name.as_deref(),
-        Some(db_name.as_str()),
-        Some(db_title.as_str()),
-    ]
-    .into_iter()
-    .flatten()
+    // Codex seeds names with complete or ellipsized first prompts; neither is a session summary.
+    for candidate in [index_name, Some(db_name.as_str()), Some(db_title.as_str())]
+        .into_iter()
+        .flatten()
     {
         let trimmed = normalize_whitespace(candidate);
-        if !trimmed.is_empty() && trimmed != normalized_first {
+        let is_initial_prompt = trimmed == normalized_first
+            || trimmed
+                .strip_suffix('…')
+                .or_else(|| trimmed.strip_suffix("..."))
+                .map(str::trim_end)
+                .is_some_and(|prefix| !prefix.is_empty() && normalized_first.starts_with(prefix));
+        if !trimmed.is_empty() && !is_initial_prompt {
             return Some(trimmed);
         }
     }
@@ -652,24 +652,5 @@ fn parse_depth_from_source(source_json: &str) -> Option<u8> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn formats_codex_subagent_names_and_depth() {
-        assert_eq!(
-            format_codex_subagent_name("Tesla", "security-check", "/root/security_created_at"),
-            "Tesla (security-check)"
-        );
-        assert_eq!(
-            format_codex_subagent_name("Bohr", "default", "/root/review_hotkill_codegen"),
-            "Bohr"
-        );
-        assert_eq!(
-            format_codex_subagent_title("", "", "/root/review_hotkill_codegen").as_deref(),
-            Some("review_hotkill_codegen")
-        );
-        let src = r#"{"subagent":{"thread_spawn":{"parent_thread_id":"p1","depth":2,"agent_nickname":"Bohr"}}}"#;
-        assert_eq!(parse_depth_from_source(src), Some(2));
-    }
-}
+#[path = "codex_subagent_sync_tests.rs"]
+mod tests;
