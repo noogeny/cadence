@@ -86,7 +86,7 @@ Primary paths: `crates/warp_core/src/paths.rs`, app persistence/configuration in
 - [x] Exercise real OpenSSH and Cadence daemon handshakes using an isolated local SSH fixture.
 - [x] Observe the application process and descendants for upstream cloud connections while exercising those workflows; distinguish intentional CLI/LSP traffic.
 - [x] Write a benchmark and acceptance report with baseline/final commits, timings, byte sizes, cache conditions and exact evidence limits.
-- [ ] Refresh remote state after pushing this final evidence update and verify a clean worktree.
+- [x] Refresh remote state after pushing the runtime evidence update and verify a clean worktree.
 - [x] Audit every ledger requirement against final current evidence before marking the goal complete.
 
 ## Current acceptance evidence
@@ -201,5 +201,7 @@ in the workflow observation. Those belong to the explicitly launched external CL
 startup observation and daemon observation found no outbound sockets. Private configuration copies,
 database contents and detailed process observations remain local in the evidence directory.
 
-All six cleanup and runtime acceptance requirements have evidence above. The final remaining action
-is to commit/push this document and verify the remote head and clean worktree.
+All six cleanup and runtime acceptance requirements have evidence above. Runtime evidence commit
+`fad11a296` was pushed to `origin/master`; live `ls-remote` matched local HEAD and the worktree was
+clean. Publication verification is retained in `runtime-evidence-published.json`; final delivery
+verification is retained in `final-delivery.json` alongside the runtime receipts.
