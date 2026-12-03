@@ -4,6 +4,7 @@ pub mod codex_subagent_sync;
 pub mod event;
 pub mod listener;
 pub(crate) mod plugin_manager;
+mod title;
 
 use std::collections::{HashMap, HashSet};
 
@@ -12,6 +13,9 @@ use warp_core::execution_mode::AppExecutionMode;
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use self::listener::CLIAgentSessionListener;
+use self::title::{
+    condense_prompt_to_title, is_initial_prompt_title, meaningful_cli_agent_osc_title,
+};
 use super::CLIAgent;
 use crate::agent_status::ConversationStatus;
 
@@ -76,6 +80,10 @@ pub struct CLIAgentSessionContext {
     /// Concise session title synced from agent-local metadata (e.g. Antigravity title,
     /// Codex thread name, Claude Code session summary). Never cleared by permission flows.
     pub session_title: Option<String>,
+    /// First user query from the CLI's persistent session metadata.
+    pub initial_query: Option<String>,
+    /// Cached local title used while the CLI has no independent session name.
+    pub fallback_title: Option<String>,
     pub query: Option<String>,
     pub response: Option<String>,
     pub subagents: Vec<CLIAgentSubagent>,
@@ -83,7 +91,27 @@ pub struct CLIAgentSessionContext {
 
 impl CLIAgentSessionContext {
     pub(crate) fn display_title(&self) -> Option<String> {
-        self.title_like_text().or_else(|| self.latest_user_prompt())
+        self.title_like_text()
+            .or_else(|| self.fallback_title.clone())
+            .or_else(|| {
+                self.initial_query
+                    .as_deref()
+                    .and_then(condense_prompt_to_title)
+            })
+            .or_else(|| self.query.as_deref().and_then(condense_prompt_to_title))
+    }
+
+    pub(crate) fn display_title_with_osc(&self, shell_title: &str, cwd: &str) -> Option<String> {
+        self.title_like_text()
+            .or_else(|| {
+                meaningful_cli_agent_osc_title(shell_title, cwd).filter(|title| {
+                    self.initial_query
+                        .as_deref()
+                        .or(self.query.as_deref())
+                        .is_none_or(|query| !is_initial_prompt_title(title, query))
+                })
+            })
+            .or_else(|| self.display_title())
     }
 
     pub(crate) fn latest_user_prompt(&self) -> Option<String> {
@@ -496,12 +524,16 @@ impl CLIAgentSessionsModel {
     pub fn sync_codex_session_status(
         &mut self,
         terminal_view_id: EntityId,
-        session_id: Option<String>,
-        session_title: Option<String>,
-        live_status: Option<codex_subagent_sync::CodexLiveStatus>,
-        subagents: Vec<CLIAgentSubagent>,
+        snapshot: codex_subagent_sync::CodexThreadSnapshot,
         ctx: &mut ModelContext<Self>,
     ) {
+        let codex_subagent_sync::CodexThreadSnapshot {
+            thread_id: session_id,
+            title: session_title,
+            first_user_message: initial_query,
+            live_status,
+            subagents,
+        } = snapshot;
         let Some(session) = self.sessions.get_mut(&terminal_view_id) else {
             return;
         };
@@ -519,6 +551,11 @@ impl CLIAgentSessionsModel {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
+        let next_initial_query = initial_query
+            .as_deref()
+            .map(str::trim)
+            .filter(|query| !query.is_empty())
+            .map(str::to_owned);
 
         let next_status = live_status.map(|st| match st {
             codex_subagent_sync::CodexLiveStatus::InProgress => CLIAgentSessionStatus::InProgress,
@@ -530,22 +567,30 @@ impl CLIAgentSessionsModel {
         });
 
         let id_changed = next_id.is_some() && session.session_context.session_id.is_none();
+        let has_title_metadata = next_title.is_some() || next_initial_query.is_some();
         let title_changed =
-            next_title.is_some() && session.session_context.session_title != next_title;
+            has_title_metadata && session.session_context.session_title != next_title;
+        let query_changed = next_initial_query.is_some()
+            && session.session_context.initial_query != next_initial_query;
         let subagents_changed = session.session_context.subagents != subagents;
         let status_changed = next_status
             .as_ref()
             .is_some_and(|st| &session.status != st || !session.received_rich_notification);
 
-        if !id_changed && !title_changed && !subagents_changed && !status_changed {
+        if !id_changed && !title_changed && !query_changed && !subagents_changed && !status_changed
+        {
             return;
         }
 
         if id_changed {
             session.session_context.session_id = next_id;
         }
-        if let Some(title) = next_title {
-            session.session_context.session_title = Some(title);
+        if has_title_metadata {
+            session.session_context.session_title = next_title;
+        }
+        if let Some(query) = next_initial_query {
+            session.session_context.fallback_title = condense_prompt_to_title(&query);
+            session.session_context.initial_query = Some(query);
         }
         session.session_context.subagents = subagents;
 

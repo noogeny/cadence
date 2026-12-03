@@ -6,6 +6,7 @@ use std::ptr;
 use chrono::{DateTime, TimeZone, Utc};
 
 use super::CLIAgentSubagent;
+use super::title::{is_initial_prompt_title, normalize_whitespace};
 
 /// Live turn execution state inferred from a Codex thread's local rollout JSONL file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +21,7 @@ pub enum CodexLiveStatus {
 pub struct CodexThreadSnapshot {
     pub thread_id: Option<String>,
     pub title: Option<String>,
+    pub first_user_message: Option<String>,
     pub live_status: Option<CodexLiveStatus>,
     pub subagents: Vec<CLIAgentSubagent>,
 }
@@ -233,6 +235,10 @@ pub fn query_codex_thread_snapshot(
         .as_ref()
         .map(|(_, _, _, rp)| rp.clone())
         .filter(|rp| !rp.is_empty());
+    let first_user_message = thread_info
+        .as_ref()
+        .map(|(_, _, message, _)| message.trim().to_owned())
+        .filter(|message| !message.is_empty());
     let db_title = thread_info.map(|(n, t, f, _)| (n, t, f));
     let index_name = lookup_session_index_thread_name(&parent_id);
     let title = resolve_codex_display_title(index_name.as_deref(), db_title);
@@ -247,6 +253,7 @@ pub fn query_codex_thread_snapshot(
     CodexThreadSnapshot {
         thread_id: Some(parent_id),
         title,
+        first_user_message,
         live_status,
         subagents,
     }
@@ -410,7 +417,6 @@ fn resolve_codex_display_title(
     db_fields: Option<(String, String, String)>,
 ) -> Option<String> {
     let (db_name, db_title, first_msg) = db_fields.unwrap_or_default();
-    let normalized_first = normalize_whitespace(&first_msg);
 
     // Codex seeds names with complete or ellipsized first prompts; neither is a session summary.
     for candidate in [index_name, Some(db_name.as_str()), Some(db_title.as_str())]
@@ -418,111 +424,12 @@ fn resolve_codex_display_title(
         .flatten()
     {
         let trimmed = normalize_whitespace(candidate);
-        let is_initial_prompt = trimmed == normalized_first
-            || trimmed
-                .strip_suffix('…')
-                .or_else(|| trimmed.strip_suffix("..."))
-                .map(str::trim_end)
-                .is_some_and(|prefix| !prefix.is_empty() && normalized_first.starts_with(prefix));
-        if !trimmed.is_empty() && !is_initial_prompt {
+        if !trimmed.is_empty() && !is_initial_prompt_title(&trimmed, &first_msg) {
             return Some(trimmed);
         }
     }
 
     None
-}
-
-fn normalize_whitespace(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// Condenses a verbose first user prompt into a clean, readable sidebar/tab title
-/// when the agent has not yet written a dedicated summary name.
-pub(crate) fn condense_prompt_to_title(raw: &str) -> Option<String> {
-    // Strip markdown formatting noise (bold, headings, inline code).
-    let cleaned = raw
-        .replace("**", "")
-        .replace("__", "")
-        .replace('`', "")
-        .replace('\r', "\n");
-    let first_line = cleaned
-        .lines()
-        .map(str::trim)
-        .map(|l| l.trim_start_matches(['#', '-', '*', '>', ' ']).trim())
-        .find(|l| !l.is_empty())?;
-
-    let mut text = normalize_whitespace(first_line);
-    for prefix in [
-        "请帮我查一下",
-        "请帮我查下",
-        "请帮我看一下",
-        "请帮我看下",
-        "帮我查一下",
-        "帮我查下",
-        "帮我看一下",
-        "帮我看下",
-        "请帮我",
-        "麻烦帮我",
-        "帮我",
-        "请问一下",
-        "请问",
-        "能不能帮我",
-        "我想问一下",
-        "我想问下",
-        "Please help me ",
-        "Can you help me ",
-        "Help me ",
-        "Please ",
-    ] {
-        if let Some(rest) = text.strip_prefix(prefix) {
-            let trimmed_rest = rest.trim_start_matches(['，', ',', '：', ':', ' ']);
-            if trimmed_rest.chars().count() >= 4 {
-                text = trimmed_rest.to_owned();
-                break;
-            }
-        }
-    }
-
-    // Prefer the first self-contained clause when the prompt is a multi-clause sentence.
-    if text.chars().count() > 22
-        && let Some(clause) = text
-            .split(['，', '。', '！', '？', '；', ';', '\n'])
-            .map(str::trim)
-            .find(|c| c.chars().count() >= 4)
-    {
-        text = clause.to_owned();
-    }
-
-    // Strip conversational question tails so raw prompts read like crisp topic titles.
-    let mut trimmed = text
-        .trim()
-        .trim_end_matches(['？', '?', '！', '!', '。'])
-        .trim();
-    for suffix in [
-        "是怎么样的",
-        "是怎样的",
-        "是什么样的",
-        "怎么样",
-        "咋样",
-        "吗",
-        "呀",
-        "呢",
-        "啊",
-    ] {
-        if let Some(stem) = trimmed.strip_suffix(suffix) {
-            let stem = stem.trim();
-            if stem.chars().count() >= 4 {
-                trimmed = stem;
-                break;
-            }
-        }
-    }
-
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed.to_owned())
-    }
 }
 
 fn query_subagents_for_parent(

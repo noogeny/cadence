@@ -1,3 +1,6 @@
+use std::ffi::CString;
+use std::ptr;
+
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
 use warpui::{App, EntityId};
 
@@ -67,6 +70,168 @@ fn cli_agent_session_context_title_helpers_ignore_empty_text() {
 
     assert_eq!(context.title_like_text(), None);
     assert_eq!(context.latest_user_prompt(), None);
+}
+
+#[test]
+fn display_title_condenses_a_prompt_when_no_session_name_is_available() {
+    let context = CLIAgentSessionContext {
+        query: Some("请帮我核验 TSP 发布后的服务健康，核对签发链路和回退记录是否正常".to_owned()),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        context.display_title().as_deref(),
+        Some("核验 TSP 发布后的服务健康")
+    );
+}
+
+#[test]
+fn explicit_session_title_precedes_terminal_title_and_local_fallback() {
+    let context = CLIAgentSessionContext {
+        session_title: Some("TSP 发布与签发核验".to_owned()),
+        fallback_title: Some("核验服务健康".to_owned()),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        context
+            .display_title_with_osc("其他终端标题", "/tmp")
+            .as_deref(),
+        Some("TSP 发布与签发核验")
+    );
+}
+
+#[test]
+fn meaningful_terminal_title_precedes_local_fallback() {
+    let context = CLIAgentSessionContext {
+        fallback_title: Some("核验服务健康".to_owned()),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        context
+            .display_title_with_osc("✦ TSP 签发链路验证", "/tmp")
+            .as_deref(),
+        Some("TSP 签发链路验证")
+    );
+}
+
+#[test]
+fn truncated_prompt_terminal_title_does_not_shadow_local_fallback() {
+    let context = CLIAgentSessionContext {
+        initial_query: Some(
+            "请帮我核验 TSP 发布后的服务健康，核对签发链路和回退记录是否正常".to_owned(),
+        ),
+        fallback_title: Some("核验 TSP 发布后的服务健康".to_owned()),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        context
+            .display_title_with_osc("✦ 请帮我核验 TSP 发布后的服务健康，核对签发链路和…", "/tmp")
+            .as_deref(),
+        Some("核验 TSP 发布后的服务健康")
+    );
+}
+
+#[test]
+fn generic_terminal_title_does_not_shadow_local_fallback() {
+    let context = CLIAgentSessionContext {
+        fallback_title: Some("核验服务健康".to_owned()),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        context
+            .display_title_with_osc("sdp_platform", "/tmp/sdp_platform")
+            .as_deref(),
+        Some("核验服务健康")
+    );
+}
+
+#[test]
+fn missing_codex_metadata_preserves_the_last_session_name() {
+    App::test((), |mut app| async move {
+        app.add_singleton_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));
+        let model = app.add_singleton_model(|_| CLIAgentSessionsModel::new());
+        let view_id = EntityId::new();
+        model.update(&mut app, |m, ctx| {
+            let mut session = cli_agent_session(CLIAgentSessionStatus::InProgress, true);
+            session.agent = CLIAgent::Codex;
+            session.session_context.session_title = Some("TSP 发布验收".to_owned());
+            m.set_session(view_id, session, ctx);
+            m.sync_codex_session_status(
+                view_id,
+                super::codex_subagent_sync::CodexThreadSnapshot::default(),
+                ctx,
+            );
+        });
+
+        let title = model.read(&app, |m, _| {
+            m.session(view_id).unwrap().session_context.display_title()
+        });
+        assert_eq!(title.as_deref(), Some("TSP 发布验收"));
+    });
+}
+
+#[test]
+fn codex_metadata_supplies_a_local_title_without_a_generated_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.sqlite");
+    let path_c = CString::new(path.to_str().unwrap()).unwrap();
+    let mut db = ptr::null_mut();
+    assert_eq!(
+        unsafe { libsqlite3_sys::sqlite3_open(path_c.as_ptr(), &mut db) },
+        libsqlite3_sys::SQLITE_OK
+    );
+    let sql = CString::new(
+        r#"
+        CREATE TABLE threads(id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT,
+            rollout_path TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at INTEGER,
+            agent_nickname TEXT, agent_role TEXT, agent_path TEXT, preview TEXT);
+        CREATE TABLE thread_spawn_edges(parent_thread_id TEXT, child_thread_id TEXT, status TEXT);
+        INSERT INTO threads VALUES ('cadence-local-title-regression',
+            '请帮我核验 TSP 发布后的服务健康，核对签发链路和…',
+            '请帮我核验 TSP 发布后的服务健康，核对签发链路和回退记录是否正常',
+            '请帮我核验 TSP 发布后的服务健康，核对签发链路和回退记录是否正常',
+            '', '/tmp', 'cli', 0, 0, '', '', '', '');
+    "#,
+    )
+    .unwrap();
+    assert_eq!(
+        unsafe {
+            libsqlite3_sys::sqlite3_exec(db, sql.as_ptr(), None, ptr::null_mut(), ptr::null_mut())
+        },
+        libsqlite3_sys::SQLITE_OK
+    );
+    assert_eq!(
+        unsafe { libsqlite3_sys::sqlite3_close(db) },
+        libsqlite3_sys::SQLITE_OK
+    );
+
+    let snapshot = super::codex_subagent_sync::query_codex_thread_snapshot(
+        &path,
+        None,
+        Some("cadence-local-title-regression"),
+        chrono::DateTime::from_timestamp(0, 0).unwrap(),
+        12,
+    );
+    App::test((), |mut app| async move {
+        app.add_singleton_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));
+        let model = app.add_singleton_model(|_| CLIAgentSessionsModel::new());
+        let view_id = EntityId::new();
+        model.update(&mut app, |m, ctx| {
+            let mut session = cli_agent_session(CLIAgentSessionStatus::InProgress, true);
+            session.agent = CLIAgent::Codex;
+            m.set_session(view_id, session, ctx);
+            m.sync_codex_session_status(view_id, snapshot, ctx);
+        });
+
+        let title = model.read(&app, |m, _| {
+            m.session(view_id).unwrap().session_context.display_title()
+        });
+        assert_eq!(title.as_deref(), Some("核验 TSP 发布后的服务健康"));
+    });
 }
 
 #[test]

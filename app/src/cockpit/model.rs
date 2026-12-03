@@ -486,15 +486,12 @@ impl LocalCockpitModel {
 
         let summary = cli_session
             .session_context
-            .title_like_text()
-            .or_else(|| {
-                cli_session
-                    .session_context
-                    .latest_user_prompt()
-                    .and_then(|raw| {
-                        crate::terminal::cli_agent_sessions::codex_subagent_sync::condense_prompt_to_title(&raw)
-                    })
-            })
+            .display_title_with_osc(
+                matching_tab.as_ref().map_or("", |tab| tab.title.as_str()),
+                cwd.as_deref()
+                    .and_then(std::path::Path::to_str)
+                    .unwrap_or_default(),
+            )
             .or_else(|| {
                 cli_session
                     .session_context

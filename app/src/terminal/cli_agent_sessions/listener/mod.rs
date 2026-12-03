@@ -302,10 +302,7 @@ impl CLIAgentSessionListener {
                         CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions_model, ctx| {
                             sessions_model.sync_codex_session_status(
                                 terminal_view_id,
-                                snapshot.thread_id,
-                                snapshot.title,
-                                snapshot.live_status,
-                                snapshot.subagents,
+                                snapshot,
                                 ctx,
                             );
                         });

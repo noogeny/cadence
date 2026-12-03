@@ -1,10 +1,24 @@
-use warpui::AppContext;
+use warpui::{AppContext, SingletonEntity};
 
 use crate::context_chips::display_chip::GitLineChanges;
 use crate::context_chips::{ContextChipKind, git_line_changes_from_chips};
 use crate::terminal::TerminalView;
+use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 
 impl TerminalView {
+    pub(crate) fn cli_agent_display_title(&self, ctx: &AppContext) -> Option<String> {
+        let session = CLIAgentSessionsModel::as_ref(ctx)
+            .session(self.view_id)
+            .filter(|session| session.listener.is_some())?;
+        let cwd = self
+            .prompt_chip_value(&ContextChipKind::WorkingDirectory, ctx)
+            .or_else(|| session.session_context.cwd.clone())
+            .unwrap_or_default();
+        session
+            .session_context
+            .display_title_with_osc(&self.terminal_title, &cwd)
+    }
+
     fn prompt_chip_value(&self, chip_kind: &ContextChipKind, ctx: &AppContext) -> Option<String> {
         self.current_prompt
             .as_ref(ctx)

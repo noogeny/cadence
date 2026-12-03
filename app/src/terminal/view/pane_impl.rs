@@ -361,9 +361,9 @@ impl TerminalView {
             session
                 .session_context
                 .latest_user_prompt()
-                .or_else(|| session.session_context.title_like_text())
+                .or_else(|| self.cli_agent_display_title(ctx))
         } else {
-            session.session_context.title_like_text()
+            self.cli_agent_display_title(ctx)
         }
     }
 }
